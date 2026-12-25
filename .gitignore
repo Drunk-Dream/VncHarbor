@@ -1,0 +1,34 @@
+# .NET / Visual Studio
+[Bb]in/
+[Oo]bj/
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+TestResults/
+artifacts/
+publish/
+*.coverage
+*.coveragexml
+
+# IDE local settings
+.idea/
+.vscode/
+
+# Local runtime data, secrets and screenshots (never store actual data in repo)
+/local/
+/data/
+/snapshots/
+/screenshots/
+/credentials/
+*.passwd
+*.secret
+*.pfx
+*.p12
+.env
+.env.*
+!.env.example
+appsettings.Local.json
+connections.local.json
+*.log
