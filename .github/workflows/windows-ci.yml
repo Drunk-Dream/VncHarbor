@@ -1,0 +1,74 @@
+name: Windows cloud build
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vncharbor-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-test-package:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+      - name: Install .NET 10
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Toolchain
+        run: dotnet --info
+      - name: Restore
+        run: dotnet restore VncHarbor.slnx
+      - name: Build
+        run: dotnet build VncHarbor.slnx -c Release --no-restore
+      - name: Unit tests
+        run: dotnet test VncHarbor.slnx -c Release --no-build --no-restore --logger trx --results-directory TestResults
+      - name: Publish self-contained Windows x64
+        run: dotnet publish src/VncHarbor.App/VncHarbor.App.csproj -c Release -r win-x64 --self-contained true -o artifacts/publish
+      - name: Package portable ZIP
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = Join-Path $PWD 'artifacts/publish/VncHarbor.App.exe'
+          if (!(Test-Path $exe)) { throw "Published executable was not found: $exe" }
+          Compress-Archive -Path artifacts/publish/* -DestinationPath artifacts/VncHarbor-win-x64.zip
+          $hash = (Get-FileHash artifacts/VncHarbor-win-x64.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  VncHarbor-win-x64.zip" | Set-Content artifacts/VncHarbor-win-x64.zip.sha256 -Encoding ascii
+      - name: Upload portable package
+        uses: actions/upload-artifact@v4
+        with:
+          name: VncHarbor-win-x64-portable
+          path: |
+            artifacts/VncHarbor-win-x64.zip
+            artifacts/VncHarbor-win-x64.zip.sha256
+          if-no-files-found: error
+          retention-days: 14
+      - name: Smoke test published app from clean extraction
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Join-Path $env:RUNNER_TEMP 'VncHarbor-smoke'
+          Expand-Archive -Path artifacts/VncHarbor-win-x64.zip -DestinationPath $dir
+          $exe = Join-Path $dir 'VncHarbor.App.exe'
+          $proc = Start-Process -FilePath $exe -ArgumentList '--smoke-test' -WorkingDirectory $dir -PassThru
+          if (!$proc.WaitForExit(45000)) {
+            Stop-Process -Id $proc.Id -Force
+            throw "Published app smoke test timed out."
+          }
+          Write-Host "Published app smoke exit code: $($proc.ExitCode)"
+          if ($proc.ExitCode -ne 0) { throw "App smoke test failed (exit code $($proc.ExitCode))." }
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: TestResults/**/*.trx
+          if-no-files-found: ignore
+          retention-days: 14
