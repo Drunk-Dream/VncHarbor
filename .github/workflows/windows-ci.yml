@@ -13,15 +13,23 @@ concurrency:
 
 jobs:
   build-test-package:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: windows-2025
     timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@v5
         with:
-          # Validate the exact source commit; the generated PR merge ref may not exist yet.
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          # Fetch the same-repository head branch; checkout's SHA parser assumes 40 hex characters.
+          ref: ${{ github.event_name == 'pull_request' && format('refs/heads/{0}', github.head_ref) || github.ref }}
           persist-credentials: false
+      - name: Verify checked-out source commit
+        shell: pwsh
+        run: |
+          $actual = (git rev-parse HEAD).Trim()
+          $expected = '${{ github.event.pull_request.head.sha || github.sha }}'
+          Write-Host "Actual source commit: $actual"
+          if ($actual -ne $expected) { throw "Source moved; expected $expected, got $actual. Re-run for newest head." }
       - name: Install .NET 10
         uses: actions/setup-dotnet@v5
         with:
