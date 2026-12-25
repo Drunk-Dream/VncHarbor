@@ -57,13 +57,22 @@ jobs:
           $dir = Join-Path $env:RUNNER_TEMP 'VncHarbor-smoke'
           Expand-Archive -Path artifacts/VncHarbor-win-x64.zip -DestinationPath $dir
           $exe = Join-Path $dir 'VncHarbor.App.exe'
-          $proc = Start-Process -FilePath $exe -ArgumentList '--smoke-test' -WorkingDirectory $dir -PassThru
+          $shot = Join-Path $PWD 'artifacts/shell-preview.png'
+          $proc = Start-Process -FilePath $exe -ArgumentList @('--smoke-test', '--screenshot', ('"{0}"' -f $shot)) -WorkingDirectory $dir -PassThru
           if (!$proc.WaitForExit(45000)) {
             Stop-Process -Id $proc.Id -Force
             throw "Published app smoke test timed out."
           }
           Write-Host "Published app smoke exit code: $($proc.ExitCode)"
           if ($proc.ExitCode -ne 0) { throw "App smoke test failed (exit code $($proc.ExitCode))." }
+      - name: Upload synthetic shell preview
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shell-preview
+          path: artifacts/shell-preview.png
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@v4
