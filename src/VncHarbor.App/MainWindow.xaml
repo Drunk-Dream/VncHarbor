@@ -5,7 +5,7 @@
         WindowStartupLocation="CenterScreen" Background="{DynamicResource Canvas}"
         Foreground="{DynamicResource PrimaryText}" FontFamily="Segoe UI Variable Text, Segoe UI"
         FontSize="13" UseLayoutRounding="True" SnapsToDevicePixels="True">
-  <Grid>
+  <Grid Background="{DynamicResource Canvas}">
     <Grid.ColumnDefinitions>
       <ColumnDefinition Width="198"/>
       <ColumnDefinition Width="*"/>
