@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/VncHarbor.App/VncHarbor.App.csproj" />
+    <Project Path="src/VncHarbor.Core/VncHarbor.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/VncHarbor.Core.Tests/VncHarbor.Core.Tests.csproj" />
+  </Folder>
+</Solution>
