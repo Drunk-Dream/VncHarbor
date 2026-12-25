@@ -24,9 +24,9 @@
 
 ## 构建与试验（Issue #2）
  
-本分支用于验证全云端开发：Dot 自有子代理负责实现，GitHub Actions 的 Windows Runner 运行 .NET 10 构建、单元测试、Windows x64 自包含发布、便携 ZIP 打包与解压启动冒烟测试。首版仅为空主界面与工程骨架，暂不提供实际 VNC 连接功能。
+本分支用于验证全云端开发：Dot 自有子代理负责实现，GitHub Actions 的 Windows Runner 使用 .NET 11 SDK 构建目标 .NET 10 LTS、单元测试、Windows x64 自包含发布、便携 ZIP 打包与解压启动冒烟测试。首版仅为空主界面与工程骨架，暂不提供实际 VNC 连接功能。
  
-在 Windows 和 .NET 10 SDK 环境中可选手动复现（日常开发无需所有者本机执行）：
+在 Windows、.NET 11 SDK 和 .NET 10 Runtime 环境中可选手动复现（.NET 10 SDK 的 SourceLink 暂不能处理 SHA-256 Git 对象 ID）（日常开发无需所有者本机执行）：
  
 ```powershell
 dotnet restore VncHarbor.slnx
@@ -35,7 +35,7 @@ dotnet test VncHarbor.slnx -c Release --no-build --no-restore
 dotnet publish src/VncHarbor.App/VncHarbor.App.csproj -c Release -r win-x64 --self-contained true -o artifacts/publish
 ```
  
-PR 对应 Actions 页面在编译与测试通过后提供便携 ZIP 及 SHA-256。冒烟测试使用空白界面和本地用户数据路径，不访问真实 VNC 服务器；成功仅验证当前空壳启动与基础交互，后续连接、窗口捕获及真实设备测试仍按对应 Issue 验收。
+PR 对应 Actions 页面在编译与测试通过后提供便携 ZIP 及 SHA-256，开发产物自动保留 7 天。冒烟测试使用空白界面和本地用户数据路径，不访问真实 VNC 服务器；成功仅验证当前空壳启动与基础交互，后续连接、窗口捕获及真实设备测试仍按对应 Issue 验收。
  
 ## 开发协作
 
