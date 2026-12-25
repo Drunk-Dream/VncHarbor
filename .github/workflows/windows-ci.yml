@@ -18,9 +18,9 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7.0.1
         with:
-          # Fetch the same-repository head branch; checkout's SHA parser assumes 40 hex characters.
+          # v7.0.1 supports repositories using SHA-256 object IDs. Fetch same-repo head.
           ref: ${{ github.event_name == 'pull_request' && format('refs/heads/{0}', github.head_ref) || github.ref }}
           persist-credentials: false
       - name: Verify checked-out source commit
