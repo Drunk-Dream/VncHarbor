@@ -4,26 +4,28 @@
 
 ## v0.1 产品目标
 
-- 以卡片管理多个 VNC 连接（名称、地址、端口/显示编号、分组、最近连接时间）。
-- 安全保存每个连接的密码，双击卡片打开 TigerVNC 窗口；也允许每次手动认证。
-- 每台服务器保留一张最近有效桌面缩略图，断开后在卡片中显示，连接后自动更新。
-- Windows 本机运行，用户数据本地保存；不需要账号、云服务或自建 VNC Server。
+- 简洁美观的 Windows 11 Fluent 风格：卡片/列表视图、单层分组、收藏、跨分组搜索、名称/最近连接排序、浅色/深色/跟随系统主题。主页突出远程桌面预览，低频操作收纳到右键菜单或悬停，高级选项折叠。
+- 用户选择是否加密保存密码（默认不保存）；双击卡片打开独立 TigerVNC 窗口，已打开则恢复并激活现有窗口。同一连接卡片默认一个会话；状态点仅显示本地会话打开状态，不主动探测服务器。
+- 连接期间低频更新每条连接最近有效桌面缩略图，断开后保留；无有效图使用占位图，保存失败保留旧图；不设单连接关闭预览开关。
+- Viewer 默认不安装；可自动检测（含 Scoop）、手动指定路径，或用户主动下载/安装官方便携版。每个连接可设画质、压缩、只读等高级参数。
+- 主窗口关闭可选直接退出（默认）或最小化到托盘；保留已打开的 Viewer，会话重启后尽力识别。
+- Windows x64 便携 ZIP，解压即可运行，首版不做安装包。用户数据存本机 AppData，不需要账号、云服务或自建 VNC Server。
 
 ## 技术方案
 
 - C#、WPF、MVVM；优先使用机器可用的 .NET 10 LTS SDK（Windows x64），在首个工程 Issue 中确认工具链。
-- 系统安装的 TigerVNC Viewer (`vncviewer.exe`) 由独立进程启动；支持 Scoop 安装和手动选路径。初版不 fork、不嵌入 Viewer 窗口、不实现 RFB 协议。
+- TigerVNC Viewer (`vncviewer.exe`) 由独立进程启动；支持已安装版本的自动检测、手动路径和用户主动下载经验证的官方便携 Viewer，应用 ZIP 不捆绑第三方程序。初版不 fork、不嵌入 Viewer 窗口、不实现 RFB 协议。
 - JSON 保存非敏感配置；Windows DPAPI CurrentUser 或 Windows Credential Manager 保存凭据；临时凭据交接范围严格限制到该连接的子进程。
 - Windows Graphics Capture 优先捕获对应 Viewer 的最后有效桌面画面，按连接 ID 保存缩略图，失败时保留旧图或占位图，并支持清理。
 
 ## 初版工作范围
 
-连接列表、配置编辑、安全登录、启动/关闭独立 Viewer、最后画面预览、Windows 本地验证与打包。标签页内嵌、SSH 隧道管理、跨平台、云同步和集成其他后端留待以后单独立项。
+详细范围及验收以 [v0.1 父任务 #1](https://github.com/Drunk-Dream/VncHarbor/issues/1) 及子 Issue 为准。标签页内嵌、SSH 隧道管理、跨平台、云同步、多层分组和安装包暂不纳入；[个人 Scoop 仓库接入 #10](https://github.com/Drunk-Dream/VncHarbor/issues/10) 留待首版验收、公开发布和对应仓库授权之后。
 
 ## 开发协作
 
 - 以 [GitHub Issues](https://github.com/Drunk-Dream/VncHarbor/issues) 为任务与验收的权威来源；按 Issue 中的依赖顺序开发。
-- Codex 从根目录 `AGENTS.md` 读取协作约定，并从 `START_HERE.md` 读取当前交接入口。
+- 所有者与 Dot 对齐需求，Dot 维护 Issues、任务依赖、必要决策与交接；所有者手动启动本地 Codex，按 Issue 开发。Codex 从根目录 `AGENTS.md` 获取协作约定，从 `START_HERE.md` 获取交接入口，在对应 Issue 下报告进度、测试和待确认问题。
 - 本仓库在 v0.1 验收完成前保持私密。公开前由仓库所有者决定许可证及公开时机。TigerVNC 为独立第三方程序，若之后需要再分发或修改它，应另行评估其 GPL 义务。
 
 ## 参考资料
