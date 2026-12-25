@@ -18,6 +18,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+        with:
+          # Validate the exact source commit; the generated PR merge ref may not exist yet.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
       - name: Install .NET 10
         uses: actions/setup-dotnet@v5
         with:
