@@ -12,6 +12,7 @@ public partial class App : Application
     private ShellViewModel? viewModel;
     private ViewerSessions? sessions;
     private SingleInstance? instance;
+    private ManagerLifecycle? lifecycle;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -44,18 +45,22 @@ public partial class App : Application
             catch (ArgumentException ex) { Console.Error.WriteLine(ex.Message); Shutdown(2); return; }
         }
         var preview = Array.IndexOf(e.Args, "--preview-data") >= 0;
+        // Isolated extracted-app lifecycle tests never touch the real catalogue.
+        string? lifecycleTestDirectory = e.Args.Length == 2 && e.Args[0] == "--smoke-lifecycle" ? e.Args[1] : null;
+        ApplicationSettings? applicationSettings = null;
         ShellViewModel model;
         try
         {
             if (smokeTest || preview) model = new ShellViewModel();
             else
             {
-                var directoryPath = AppPaths.DataDirectory;
+                var directoryPath = lifecycleTestDirectory ?? AppPaths.DataDirectory;
+                applicationSettings = new ApplicationSettings(directoryPath);
                 instance = SingleInstance.TryAcquire(directoryPath);
                 if (instance == null)
                 {
                     if (!SingleInstance.RequestActivation(directoryPath))
-                        MessageBox.Show("VncHarbor is already running. Restore it from the taskbar or its Windows session.", "VncHarbor");
+                        MessageBox.Show("VncHarbor is already running. Restore it from the taskbar or system tray in its Windows session.", "VncHarbor");
                     Shutdown(0);
                     return;
                 }
@@ -81,7 +86,13 @@ public partial class App : Application
         model.PropertyChanged += ModelChanged;
         SystemEvents.UserPreferenceChanged += SystemPreferenceChanged;
         MainWindow = window;
-        instance?.Listen(() => Dispatcher.Invoke(() => ActivateManager(window)));
+        if (applicationSettings != null)
+        {
+            var manager = new ManagerLifecycle(window, applicationSettings, model.ShowNotice);
+            lifecycle = manager;
+            window.Lifecycle = manager;
+            instance!.Listen(() => Dispatcher.Invoke(manager.Restore));
+        }
         if (smokeTest)
         {
             // Leave exit-code control with the smoke routine rather than the window close.
@@ -94,6 +105,7 @@ public partial class App : Application
                     ViewerSmoke.Run(window, model, screenshots!);
                     PreviewSmoke.Run();
                     InstanceSmoke.Run();
+                    LifecycleSmoke.Run(window, model, screenshots!);
                     PreviewUiSmoke.Run(window, model, screenshots!);
                     screenshots!.Complete();
                     Shutdown(0);
@@ -110,18 +122,16 @@ public partial class App : Application
         SystemEvents.UserPreferenceChanged -= SystemPreferenceChanged;
         if (viewModel is not null)
             viewModel.PropertyChanged -= ModelChanged;
+        lifecycle?.Dispose();
         sessions?.Dispose();
         instance?.Dispose();
         base.OnExit(e);
     }
 
-    // Shared activation entry point for duplicate launches; the tray mode
-    // can reuse this when it is implemented.
-    private static bool ActivateManager(Window window)
+    protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
     {
-        if (!window.IsVisible) window.Show();
-        if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
-        return window.Activate();
+        base.OnSessionEnding(e);
+        if (!e.Cancel) lifecycle?.AllowSessionEnding();
     }
 
     private void ModelChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
