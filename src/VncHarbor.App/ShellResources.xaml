@@ -95,7 +95,13 @@
       <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="18"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
         <Path Style="{StaticResource LineIcon}" Data="{Binding Icon}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
         <TextBlock Grid.Column="1" Text="{Binding Name}" Margin="10,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-        <TextBlock Grid.Column="2" Text="{Binding Count}" Style="{StaticResource Caption}" Margin="6,0,0,0" VerticalAlignment="Center"/>
+        <TextBlock Grid.Column="2" Text="{Binding Count}" Margin="6,0,0,0" VerticalAlignment="Center">
+          <TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource Caption}">
+            <Style.Triggers><DataTrigger Binding="{Binding DataContext.IsCompact, RelativeSource={RelativeSource AncestorType=ItemsControl}}" Value="True">
+              <Setter Property="Visibility" Value="Collapsed"/>
+            </DataTrigger></Style.Triggers>
+          </Style></TextBlock.Style>
+        </TextBlock>
       </Grid>
     </Button>
   </DataTemplate>
@@ -169,6 +175,61 @@
   </DataTemplate>
   <ItemsPanelTemplate x:Key="Tiles"><local:TilePanel Gap="{StaticResource TileGap}"/></ItemsPanelTemplate>
   <ItemsPanelTemplate x:Key="Rows"><StackPanel/></ItemsPanelTemplate>
+
+  <!-- Neutral theme-aware scrollbar, with WPF Track retaining native thumb/page behavior. -->
+  <Style x:Key="ScrollPage" TargetType="RepeatButton">
+    <Setter Property="Focusable" Value="False"/>
+    <Setter Property="IsTabStop" Value="False"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RepeatButton">
+      <Border Background="Transparent"/>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style x:Key="ScrollThumb" TargetType="Thumb">
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Thumb">
+      <Border x:Name="Grip" Background="{DynamicResource MutedText}" Opacity=".55" CornerRadius="4" Margin="2"/>
+      <ControlTemplate.Triggers>
+        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Grip" Property="Opacity" Value=".9"/></Trigger>
+        <Trigger Property="IsDragging" Value="True"><Setter TargetName="Grip" Property="Opacity" Value="1"/><Setter TargetName="Grip" Property="Background" Value="{DynamicResource Accent}"/></Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <ControlTemplate x:Key="VerticalScrollTrack" TargetType="ScrollBar">
+    <Border x:Name="TrackFrame" Background="{DynamicResource Canvas}" BorderBrush="Transparent" BorderThickness="1">
+      <Track x:Name="PART_Track" Orientation="Vertical" IsDirectionReversed="True">
+        <Track.DecreaseRepeatButton><RepeatButton Command="{x:Static ScrollBar.PageUpCommand}" Style="{StaticResource ScrollPage}"/></Track.DecreaseRepeatButton>
+        <Track.Thumb><Thumb Style="{StaticResource ScrollThumb}"/></Track.Thumb>
+        <Track.IncreaseRepeatButton><RepeatButton Command="{x:Static ScrollBar.PageDownCommand}" Style="{StaticResource ScrollPage}"/></Track.IncreaseRepeatButton>
+      </Track>
+    </Border>
+    <ControlTemplate.Triggers>
+      <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="TrackFrame" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+      <Trigger Property="IsEnabled" Value="False"><Setter TargetName="TrackFrame" Property="Opacity" Value=".5"/></Trigger>
+    </ControlTemplate.Triggers>
+  </ControlTemplate>
+  <ControlTemplate x:Key="HorizontalScrollTrack" TargetType="ScrollBar">
+    <Border x:Name="TrackFrame" Background="{DynamicResource Canvas}" BorderBrush="Transparent" BorderThickness="1">
+      <Track x:Name="PART_Track" Orientation="Horizontal" IsDirectionReversed="False">
+        <Track.DecreaseRepeatButton><RepeatButton Command="{x:Static ScrollBar.PageLeftCommand}" Style="{StaticResource ScrollPage}"/></Track.DecreaseRepeatButton>
+        <Track.Thumb><Thumb Style="{StaticResource ScrollThumb}"/></Track.Thumb>
+        <Track.IncreaseRepeatButton><RepeatButton Command="{x:Static ScrollBar.PageRightCommand}" Style="{StaticResource ScrollPage}"/></Track.IncreaseRepeatButton>
+      </Track>
+    </Border>
+    <ControlTemplate.Triggers>
+      <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="TrackFrame" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+      <Trigger Property="IsEnabled" Value="False"><Setter TargetName="TrackFrame" Property="Opacity" Value=".5"/></Trigger>
+    </ControlTemplate.Triggers>
+  </ControlTemplate>
+  <Style TargetType="ScrollBar">
+    <Setter Property="Width" Value="14"/>
+    <Setter Property="Background" Value="{DynamicResource Canvas}"/>
+    <Setter Property="Template" Value="{StaticResource VerticalScrollTrack}"/>
+    <Style.Triggers>
+      <Trigger Property="Orientation" Value="Horizontal">
+        <Setter Property="Width" Value="Auto"/><Setter Property="Height" Value="14"/>
+        <Setter Property="Template" Value="{StaticResource HorizontalScrollTrack}"/>
+      </Trigger>
+    </Style.Triggers>
+  </Style>
   <Style x:Key="Catalogue" TargetType="ListBox">
     <Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="{DynamicResource PrimaryText}"/>
     <Setter Property="BorderThickness" Value="0"/><Setter Property="Padding" Value="0"/>

@@ -95,6 +95,14 @@ internal static class ShellSmoke
         Require(model.Items.Count == 12 && model.Items[0].MinutesAgo == fixtures.Min(c => c.MinutesAgo),"Most recent sort");
         ClickChoice(window.AppearanceButton,ShellViewModel.LightTheme);
         CheckRealized("cards");
+        var viewer = FindVisual<ScrollViewer>(window.ConnectionList);
+        Require(viewer is not null && viewer.ScrollableHeight > 0, "Card catalogue must scroll");
+        var scrollbar = viewer!.Template.FindName("PART_VerticalScrollBar",viewer) as System.Windows.Controls.Primitives.ScrollBar;
+        Require(scrollbar is {Width:14} && scrollbar.Template.FindName("PART_Track",scrollbar) is System.Windows.Controls.Primitives.Track,
+            "Vertical scrollbar template has no WPF track");
+        viewer.PageDown(); Sync();
+        Require(viewer.VerticalOffset > 0, "Card catalogue page scrolling");
+        viewer.ScrollToTop(); Sync();
         Capture("01-light-cards.png");
         if (single is not null) Save(root,single);
 
@@ -175,6 +183,13 @@ internal static class ShellSmoke
         Directory.CreateDirectory(Path.GetDirectoryName(absolute)!);
         using var output = File.Create(absolute);
         encoder.Save(output);
+    }
+    private static T? FindVisual<T>(DependencyObject root) where T : DependencyObject
+    {
+        if (root is T item) return item;
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+            if (FindVisual<T>(VisualTreeHelper.GetChild(root,i)) is { } child) return child;
+        return null;
     }
     private static void Require(bool condition,string error)
     {

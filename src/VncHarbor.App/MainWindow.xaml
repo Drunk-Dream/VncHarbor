@@ -41,7 +41,8 @@
         <Grid Grid.Column="1" x:Name="Commands"><Grid.ColumnDefinitions>
           <ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
         </Grid.ColumnDefinitions>
-          <Border x:Name="SearchFrame" Height="{StaticResource ControlHeight}" MaxWidth="290" HorizontalAlignment="Stretch" Background="{DynamicResource Surface}"
+          <Grid x:Name="SearchLane">
+          <Border x:Name="SearchFrame" Height="{StaticResource ControlHeight}" Width="290" MaxWidth="{Binding ActualWidth, ElementName=SearchLane}" HorizontalAlignment="Right" Background="{DynamicResource Surface}"
                   BorderThickness="1" CornerRadius="{StaticResource ControlRadius}">
             <Border.Style><Style TargetType="Border"><Setter Property="BorderBrush" Value="{DynamicResource Outline}"/>
               <Style.Triggers><Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger></Style.Triggers>
@@ -60,6 +61,7 @@
               </Grid>
             </Grid>
           </Border>
+          </Grid>
           <Button x:Name="SortButton" Grid.Column="1" Margin="5,0,3,0" Style="{StaticResource IconButton}" AutomationProperties.Name="Sort connections"
                   ToolTip="{Binding Sort, StringFormat='Sort: {0}'}" Click="ShowMenu">
             <Button.ContextMenu><ContextMenu Style="{StaticResource MenuSurface}" Opened="ReflectChoices">

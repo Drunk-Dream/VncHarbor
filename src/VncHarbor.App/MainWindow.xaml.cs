@@ -15,7 +15,7 @@ public partial class MainWindow : Window
     {
         var compact = width < 920;
         if (Model is { } model) model.IsCompact = compact;
-        SidebarWidth.Width = new GridLength(compact ? 168 : 190);
+        SidebarWidth.Width = new GridLength(compact ? 184 : 190);
         TitleLane.Width = compact ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
         Grid.SetColumnSpan(SectionHeading, compact ? 2 : 1);
         SectionHeading.HorizontalAlignment = HorizontalAlignment.Left;
@@ -67,7 +67,7 @@ public partial class MainWindow : Window
     private void OnListScrollChanged(object sender, ScrollChangedEventArgs e)
     {
         if (e.OriginalSource is ScrollViewer scroll)
-            TableHead.Margin = new Thickness(11,0,11 + (scroll.ComputedVerticalScrollBarVisibility == Visibility.Visible ? SystemParameters.VerticalScrollBarWidth : 0),6);
+            TableHead.Margin = new Thickness(11,0,11 + (scroll.ComputedVerticalScrollBarVisibility == Visibility.Visible ? (scroll.Template?.FindName("PART_VerticalScrollBar",scroll) is ScrollBar bar ? bar.ActualWidth : 14) : 0),6);
     }
     private void BeforeDetailsMenu(object sender, ContextMenuEventArgs e) { if (Model?.Selected is null) e.Handled = true; }
     private void ShowDetails(object sender, RoutedEventArgs e)
