@@ -50,8 +50,8 @@ internal static class ViewerSmoke
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         int launches = 0;
         bool missing = false;
-        var services = new ViewerSessions(Launch);
         var profiles = new[] { a, b, manual };
+        var services = new ViewerSessions(Launch);
 
         async Task<ViewerLaunch> Launch(ConnectionProfile profile, CancellationToken token)
         {

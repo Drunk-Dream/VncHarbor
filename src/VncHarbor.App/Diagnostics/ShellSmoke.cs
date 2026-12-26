@@ -427,7 +427,7 @@ internal static class ShellSmoke
             model = Restart();
             Require(model.Items.Single().Profile is { Port: 6102, RememberPassword: false, CredentialId: null } &&
                 services.Reads == 0 && services.Writes == 4, "Clear, replacement or secret read policy");
-            Console.WriteLine("Isolated editor, persistence, selection, backend and cleanup smoke passed.");
+            Console.WriteLine("Isolated editor, persistence, selection and cleanup smoke passed.");
         }
         finally
         {

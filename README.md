@@ -14,7 +14,7 @@
 ## 技术方案
 
 - C#、WPF、MVVM，应用目标 .NET 10 LTS（Windows x64）；构建使用 `global.json` 固定的 .NET 11 SDK，以兼容 SHA-256 Git 仓库的 SourceLink。界面遵循 [UI 设计规范](docs/UI_GUIDELINES.md)。
-- TigerVNC Viewer (`vncviewer.exe`) 由独立进程启动；支持已安装版本的自动检测、手动路径和用户主动下载经验证的官方便携 Viewer，应用 ZIP 不捆绑第三方程序。初版不 fork、不嵌入 Viewer 窗口、不实现 RFB 协议。
+- TigerVNC Viewer (`vncviewer.exe`) 由独立进程启动；支持检测和手动选择。应用 ZIP 不捆绑第三方程序，托管下载与更新见 #8。初版不 fork、不嵌入 Viewer 窗口、不实现 RFB 协议。
 - JSON 保存非敏感配置；Windows 凭据管理器按本机当前 Windows 用户、连接 ID 和密码版本保存通用凭据。同一用户下的其他进程也可能读取这些凭据。
 - Windows Graphics Capture 优先捕获对应 Viewer 的最后有效桌面画面，按连接 ID 保存缩略图，失败时保留旧图或占位图，并支持清理。
 
@@ -30,7 +30,10 @@
 - 非秘密数据保存在 `%LOCALAPPDATA%\VncHarbor\connections.json`。保存时原子替换，上一版保留为 `.bak`。损坏时提示并读取可用备份，无可用备份时显示空目录。下次保存会将损坏的原件另存为 `.damaged-*`。版本不支持、读取失败或其他窗口已修改时，先检查文件再重启。
 - 默认不保存密码，连接时由 TigerVNC 提示输入。勾选 Save password 后输入密码并保存。编辑时按配置显示保存状态，不读取或回填密码。留空保留原密码，输入新值替换，取消勾选并保存则清除。修改主机、端口或用户名后需重新输入或取消勾选。取消编辑不会改变已保存的密码。删除连接会删除对应凭据。
 - 保存时先写新版本，再发布配置并清理旧版本。两处存储无法同时提交。`connections.json.credential-pending` 只记录待核对的 ID，重启或再次保存时重试清理，请勿手动删除。清理失败时检查 Windows 凭据管理器和目录写权限。配置备份不备份密码。恢复旧文件、换用户或凭据失效后可重新编辑输入或改为手动认证。若目录丢失，可在凭据管理器中核对并移除不再需要的 `VncHarbor/<连接 ID>/<版本 ID>` 项。
-- 画质、压缩、只读为可选设置，默认沿用 Viewer。双击或 Enter 预留 Viewer 接口，尚不会启动进程、执行认证、更新连接时间或捕获桌面。会话、截图分别见 #5、#6。
+- 在 **Settings → TigerVNC Viewer** 查看检测结果。支持 [1.16.2 官方 Windows x64](https://sourceforge.net/projects/tigervnc/files/stable/1.16.2/) 的独立 `vncviewer64-1.16.2.exe`（含 Scoop）和安装版中的 `vncviewer.exe`。自动检查 Scoop 目录及 shim 指向的文件、Program Files、安装记录与本地 PATH。也可用 Browse 选择受信目录下的程序，保存的路径位于同目录的 `viewer.txt`。手动路径失效时重新选择或用 Auto-detect 恢复自动查找。每次启动前核验实际 exe 的 SHA-256，其他版本或内容不符的文件不会运行。应用不自动下载或安装。
+- 双击卡片或列表行、按 Enter 或选 Open。Starting 表示正在启动，Open 表示本地 Viewer 窗口已打开（包括认证或错误对话框），再次打开将尝试恢复并激活它。Closed 后可以重试。最近使用时间记录首次打开本地窗口的时间，不代表登录成功。Windows 可能限制前台切换，可从任务栏切换。退出管理器保留 Viewer，重启仅尝试恢复仍有匹配标记、进程身份和已验证路径的窗口。窗口已更换或无法验证时可能无法恢复。桌面捕获和托盘分别见 #6、#9。
+- 画质和压缩为 0–9，画质会关闭 Viewer 自动选择，压缩会启用自定义压缩级别。只读可显式开关。三项未设置时均保留 Viewer 默认值。选项在下一次启动时生效。
+- 保存密码后，仅在用户发起新会话且 Viewer 校验通过时读取。按 [1.16.2 认证逻辑](https://github.com/TigerVNC/tigervnc/blob/v1.16.2/vncviewer/UserDialog.cxx#L99-L113) 向子进程提供 `VNC_PASSWORD`，配置了用户名时同时提供 `VNC_USERNAME`。需要用户名但缺失时由 Viewer 提示。手动模式清除继承的这两个变量。凭据不可用或含非 ASCII 字符时回退手动输入，避免 Windows 窄字符环境变量转换损失。同一用户或高权限进程可能读取进程环境，Viewer 运行期间环境仍可能保留密码。需要避免此风险时请勿勾选 Save password。证书和安全提示交给 TigerVNC，请自行核对。
 
 ## 构建与验证
  
@@ -45,7 +48,7 @@ dotnet test VncHarbor.slnx -c Release --no-build --no-restore
 dotnet publish src/VncHarbor.App/VncHarbor.App.csproj -c Release -r win-x64 --self-contained true -o artifacts/publish
 ```
  
-PR 对应 Actions 页面在编译与测试通过后提供便携 ZIP 及 SHA-256，开发产物自动保留 7 天。`--preview-data` 使用内存中的合成目录。`--smoke-test --screenshot-dir <目录>` 检查卡片、列表、主题、布局与对话框，通过临时目录验证保存和重载，使用模拟 Viewer，另以随机测试 ID 在当前用户的 Windows 凭据管理器中写入、读取并清除合成测试凭据。不读写真实连接目录、不访问 VNC 服务器。CI 截图见 `shell-preview`。
+PR 对应 Actions 页面在编译与测试通过后提供便携 ZIP 及 SHA-256，开发产物自动保留 7 天。`--preview-data` 使用内存中的合成目录。`--smoke-test --screenshot-dir <目录>` 检查卡片、列表、主题、布局与对话框，通过临时目录验证保存和重载，通过便携程序自身创建无网络的合成子进程和窗口，检查打开、复用、恢复、关闭重连与凭据隔离。在当前用户的 Windows 凭据管理器中用随机测试 ID 写入、读取并清除合成凭据。CI 另在打包后尝试获取官方 Viewer，仅对通过校验的程序运行高级选项和 `--version`（不提供服务器地址）。可设置 `VNCHARBOR_TEST_VIEWER` 指向上述官方 exe 复现此项。不读写真实连接目录、不访问 VNC 服务器。CI 截图见 `shell-preview`。
  
 ## 开发协作
 
