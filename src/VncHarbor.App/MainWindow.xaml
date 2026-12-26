@@ -120,6 +120,9 @@
                    PreviewMouseRightButtonDown="SelectUnderPointer" MouseDoubleClick="OpenRow" PreviewKeyDown="RowKey">
             <ListBox.ContextMenu><ContextMenu Style="{StaticResource MenuSurface}">
               <MenuItem Header="Open" Click="OpenSelected"/>
+              <MenuItem x:Name="ManualConnectItem" Header="Connect manually" Click="OpenManual"
+                        ToolTip="Open without the saved password; keep the current password settings."
+                        ToolTipService.ShowOnDisabled="True"/>
               <MenuItem Header="Edit or move…" Click="EditSelected"/>
               <MenuItem Header="Copy connection…" Click="DuplicateSelected"/>
               <MenuItem Header="Favorite" x:Name="FavoriteItem" IsCheckable="True" Click="ToggleFavorite"/>

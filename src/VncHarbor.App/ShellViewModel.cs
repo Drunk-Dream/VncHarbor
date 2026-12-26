@@ -201,11 +201,11 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
         finally { deleting.Remove(profile.Id); }
     }
 
-    public Task OpenAsync(ConnectionProfile entry)
+    public Task OpenAsync(ConnectionProfile entry, bool manual = false)
     {
         if (viewer is null) ShowNotice("Viewer launch is disabled in preview mode.");
         else if (!deleting.Contains(entry.Id) && catalogue.Connections.Contains(entry))
-            return viewer.OpenAsync(entry);
+            return viewer.OpenAsync(entry,manual);
         return Task.CompletedTask;
     }
 

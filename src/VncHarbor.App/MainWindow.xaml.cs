@@ -97,7 +97,7 @@ public partial class MainWindow : Window
             return;
         }
         var dialog = new ViewerDialog(installation) { Owner = this };
-        if (dialog.ShowDialog() == true) Model?.ShowNotice("Viewer saved. Open a connection to use it.");
+        if (dialog.ShowDialog() == true) Model?.ShowNotice("Viewer settings saved. Open a connection to use it.");
         AppearanceButton.Focus();
     }
 
@@ -129,6 +129,7 @@ public partial class MainWindow : Window
             return;
         }
         FavoriteItem.IsChecked = item.IsFavorite;
+        ManualConnectItem.IsEnabled = item.Session == ViewerState.Closed;
     }
 
     private void NewConnection(object sender, RoutedEventArgs e)
@@ -171,6 +172,11 @@ public partial class MainWindow : Window
     private async void OpenSelected(object sender, RoutedEventArgs e)
     {
         if (Model is { Selected: { } tile } model) await model.OpenAsync(tile.Profile);
+    }
+
+    private async void OpenManual(object sender, RoutedEventArgs e)
+    {
+        if (Model is { Selected: { } tile } model) await model.OpenAsync(tile.Profile, manual:true);
     }
 
     private void RowKey(object sender, KeyEventArgs e)

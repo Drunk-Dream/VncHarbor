@@ -5,8 +5,8 @@
         Width="552" SizeToContent="Height" ResizeMode="NoResize">
   <Border x:Name="Root" Background="{DynamicResource Canvas}" Padding="{StaticResource PageInset}">
     <StackPanel>
-      <TextBlock Text="TigerVNC Viewer 1.16.2 · Windows x64" FontWeight="SemiBold" FontSize="{StaticResource TileTitleSize}"/>
-      <TextBlock Text="Detect an existing installation or choose an official Viewer from a trusted folder."
+      <TextBlock Text="Viewer installation" FontWeight="SemiBold" FontSize="{StaticResource TileTitleSize}"/>
+      <TextBlock Text="Detect from PATH, Scoop or installed locations, or browse to a local Viewer you trust."
                  Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,6,0,16"/>
       <DockPanel>
         <Button x:Name="BrowseButton" DockPanel.Dock="Right" Content="Browse…" Click="Browse"

@@ -41,19 +41,25 @@ public partial class ViewerDialog : Window
                 if (explicitAutomatic && path.Length == 0)
                 {
                     // Clearing a stale manual preference does not need a Viewer to
-                    // be installed today. Auto-detection is verified again at launch.
+                    // be installed today. Executable recognition runs again at launch.
                     manual = "";
-                    Feedback.Text = "No verified Viewer found. Save to auto-detect on future launches.";
+                    Feedback.Text = "No TigerVNC Viewer found. Save to auto-detect on future launches.";
                     SaveButton.IsEnabled = true;
                 }
                 else Feedback.Text = path.Length == 0
-                    ? "No verified Viewer found. Choose the official x64 executable."
-                    : "Cannot verify this file. Choose the official x64 Viewer or use auto-detect.";
+                    ? "No TigerVNC Viewer found. Browse to the Viewer executable."
+                    : "This file is not recognized as TigerVNC Viewer. Browse to the correct executable or use auto-detect.";
                 return;
             }
             manual = path;
             Location.Text = image.FileName;
-            Feedback.Text = $"Verified · {image.Source}" + (path.Length == 0 ? " · Auto-detect on launch" : "");
+            var mode = path.Length == 0 ? $"Detected · {image.Source}" : "Selected";
+            var version = string.IsNullOrWhiteSpace(image.Version) ? "Version unavailable" : $"Version {image.Version}";
+            var authentication = image.SupportsAutomaticPassword
+                ? "Saved-password integration available."
+                : "Use manual authentication with this version.";
+            Feedback.Text = $"{mode} · TigerVNC · {version}\n" +
+                (path.Length == 0 ? "Auto-detect on launch. " : "") + authentication;
             SaveButton.IsEnabled = true;
         }
         catch (Exception)
