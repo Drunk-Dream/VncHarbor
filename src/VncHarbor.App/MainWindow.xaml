@@ -26,7 +26,7 @@
         </DockPanel>
         <ScrollViewer Grid.Row="3" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
           <ItemsControl x:Name="GroupItems" ItemsSource="{Binding GroupNav}" ItemTemplate="{StaticResource NavEntryTemplate}"
-                        ContextMenuOpening="BeforeGroupMenu">
+                        ContextMenuOpening="BeforeGroupMenu" PreviewKeyDown="GroupKey">
             <ItemsControl.ContextMenu><ContextMenu Style="{StaticResource MenuSurface}">
               <MenuItem Header="Rename group…" Click="RenameGroup"/>
               <MenuItem Header="Delete group…" Click="DeleteGroup"/>

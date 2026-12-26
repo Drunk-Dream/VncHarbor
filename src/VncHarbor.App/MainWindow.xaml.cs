@@ -177,10 +177,25 @@ public partial class MainWindow : Window
 
     private void BeforeGroupMenu(object sender, ContextMenuEventArgs e)
     {
-        var container = e.OriginalSource is DependencyObject source
-            ? ItemsControl.ContainerFromElement(GroupItems, source) as FrameworkElement : null;
-        menuGroup = container?.DataContext is NavEntry nav ? Model?.Groups.SingleOrDefault(g => g.Id == nav.GroupId) : null;
+        menuGroup = GroupUnder(e.OriginalSource);
         e.Handled = menuGroup is null;
+    }
+
+    private ConnectionGroup? GroupUnder(object source)
+    {
+        var container = source is DependencyObject hit
+            ? ItemsControl.ContainerFromElement(GroupItems, hit) as FrameworkElement : null;
+        return container?.DataContext is NavEntry nav ? Model?.Groups.SingleOrDefault(g => g.Id == nav.GroupId) : null;
+    }
+
+    private void GroupKey(object sender, KeyEventArgs e)
+    {
+        if (Keyboard.Modifiers != ModifierKeys.None || e.Key is not (Key.F2 or Key.Delete) ||
+            GroupUnder(e.OriginalSource) is not { } group) return;
+        menuGroup = group;
+        if (e.Key == Key.F2) RenameGroup(sender,e);
+        else DeleteGroup(sender,e);
+        e.Handled = true;
     }
 
     private void NewGroup(object sender, RoutedEventArgs e)

@@ -1,6 +1,8 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Automation.Peers;
+using System.Windows.Automation.Provider;
 using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Input;
@@ -207,6 +209,8 @@ internal static class ShellSmoke
         void Shot(ConnectionDialog dialog, string file)
         {
             dialog.UpdateLayout();
+            window.Dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+            dialog.UpdateLayout();
             Require(dialog.SaveButton.IsVisible && dialog.HostBox.ActualWidth > 150 &&
                 dialog.PortBox.ActualWidth >= 90 && dialog.GroupBox.ActualWidth > 100, "Clipped editor fields");
             if (directory is not null) Save(dialog.Root, Path.Combine(directory, file));
@@ -217,17 +221,43 @@ internal static class ShellSmoke
             var model = Restart();
             Modal<GroupDialog>(() => Press(window.NewGroupButton), d =>
             {
-                d.GroupName.Text = "Lab";
+                d.GroupName.Text = "Lab draft";
                 Press(d.SaveButton);
             });
             Require(model.GroupNav.Single().Count == 0, "Empty group lost");
-            model.Navigate.Execute("Lab");
+            window.Dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+            var groupContainer = window.GroupItems.ItemContainerGenerator.ContainerFromIndex(0);
+            var groupButton = groupContainer is null ? null : FindVisual<Button>(groupContainer);
+            Require(groupButton is not null && AutomationProperties.GetName(groupButton) == "Lab draft", "Group keyboard target");
+            window.Activate();
+            bool focused = groupButton!.Focus();
+            var invoke = new ButtonAutomationPeer(groupButton).GetPattern(PatternInterface.Invoke) as IInvokeProvider;
+            Require(invoke is not null, "Group has no accessible Invoke pattern");
+            invoke!.Invoke();
+            window.Dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+            Require(model.ActiveSection == "Lab draft" &&
+                    ReferenceEquals(groupContainer,window.GroupItems.ItemContainerGenerator.ContainerFromIndex(0)) &&
+                    (!focused || groupButton.IsKeyboardFocusWithin), "Group navigation lost keyboard target");
+            Modal<GroupDialog>(() =>
+            {
+                var key = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(groupButton)!,
+                    Environment.TickCount, Key.F2) { RoutedEvent = Keyboard.PreviewKeyDownEvent };
+                groupButton.RaiseEvent(key);
+            }, d =>
+            {
+                Require(d.GroupName.Text == "Lab draft", "Rename targeted wrong group");
+                d.GroupName.Text = "Lab";
+                Press(d.SaveButton);
+            });
+            Require(model.ActiveSection == "Lab" && model.GroupNav.Single().Name == "Lab",
+                "Keyboard rename and navigation");
             Modal<ConnectionDialog>(() => Press(window.NewButton), d =>
             {
                 Require(!d.Advanced.IsExpanded && d.PortBox.Text == "5900" && d.GroupBox.Text == "Lab" &&
                     !d.SecretBox.IsEnabled && d.Remember.IsChecked == false && !d.Remember.IsEnabled,
                     "New profile defaults or credential controls");
                 Shot(d, "11-new-light.png");
+                Require(d.ActualHeight < 500, "Collapsed editor has unnecessary height");
                 d.NameBox.Text = "Orchid";
                 d.HostBox.Text = "2001:db8::42";
                 d.PortBox.Text = "65536";
@@ -244,8 +274,11 @@ internal static class ShellSmoke
             Modal<ConnectionDialog>(() => Choose("Edit or move…"), d =>
             {
                 Require(!d.Advanced.IsExpanded && d.Quality.SelectedIndex == 7, "Saved settings missing");
+                var collapsedHeight = d.ActualHeight;
                 d.Advanced.IsExpanded = true;
                 Shot(d, "12-edit-dark.png");
+                Require(d.ActualHeight > collapsedHeight + 30 && d.Quality.IsVisible && d.SaveButton.IsVisible,
+                    "Expanded editor should grow and retain action visibility");
                 d.NameBox.Text = "Cancelled";
                 d.DialogResult = false;
             });
@@ -282,9 +315,19 @@ internal static class ShellSmoke
             model.RemoveGroup(first.GroupId!.Value);
             Require(model.Groups.Count == 0 && model.Items.Count == 2 && model.Items.All(t => t.Profile.GroupId is null),
                 "Group removal must preserve profiles");
-            // Probe completes synchronously, including a simulated credential failure.
-            Require(model.RemoveAsync(edited).IsCompletedSuccessfully && services.Credential == second.Id &&
-                services.Preview == second.Id && model.Notice.Contains("credential"), "Cleanup isolation or feedback");
+            // Both cleanup providers are tried, even when one fails. Preserve the record
+            // across reload so the same ID can retry idempotent deletion.
+            Require(model.RemoveAsync(edited).IsCompletedSuccessfully &&
+                services.CredentialCalls.SequenceEqual(new[]{second.Id}) &&
+                services.PreviewCalls.SequenceEqual(new[]{second.Id}) && model.Notice.Contains("Connection kept") &&
+                model.Items.Any(t => t.Profile.Id == second.Id), "Cleanup isolation or preservation");
+            model = Restart();
+            var preserved = model.Items.Single(t => t.Profile.Id == second.Id).Profile;
+            Require(model.Items.Count == 2, "Failed cleanup must survive reload");
+            services.FailCredential = false;
+            Require(model.RemoveAsync(preserved).IsCompletedSuccessfully &&
+                services.CredentialCalls.SequenceEqual(new[]{second.Id, second.Id}) &&
+                services.PreviewCalls.SequenceEqual(new[]{second.Id, second.Id}), "Cleanup retry used wrong ID or call count");
             model = Restart();
             Require(model.Items.Single().Profile.Id == first.Id && model.Groups.Count == 0, "Deletion did not survive reload");
             Console.WriteLine("Isolated editor, persistence, selection, backend and cleanup smoke passed.");
@@ -298,7 +341,10 @@ internal static class ShellSmoke
 
     private sealed class Probe : IViewerBackend, ICredentialCleanup, IPreviewCleanup
     {
-        public Guid Opened, Credential, Preview;
+        public Guid Opened;
+        public bool FailCredential = true;
+        public List<Guid> CredentialCalls { get; } = [];
+        public List<Guid> PreviewCalls { get; } = [];
         public Task OpenOrActivateAsync(ConnectionProfile profile, CancellationToken cancellationToken = default)
         {
             Opened = profile.Id;
@@ -306,12 +352,12 @@ internal static class ShellSmoke
         }
         public Task DeletePasswordAsync(Guid id, CancellationToken cancellationToken = default)
         {
-            Credential = id;
-            return Task.FromException(new IOException());
+            CredentialCalls.Add(id);
+            return FailCredential ? Task.FromException(new IOException()) : Task.CompletedTask;
         }
         public Task DeletePreviewAsync(Guid id, CancellationToken cancellationToken = default)
         {
-            Preview = id;
+            PreviewCalls.Add(id);
             return Task.CompletedTask;
         }
     }

@@ -13,6 +13,7 @@ public partial class ConnectionDialog : Window
     internal ConnectionDialog(ShellViewModel model, ConnectionProfile? source = null, bool copy = false)
     {
         InitializeComponent();
+        MaxHeight = Math.Max(MinHeight, SystemParameters.WorkArea.Height - 24);
         this.model = model;
         Title = source is null ? "New connection" : copy ? "Copy connection" : "Edit connection";
         draft = source is null ? new ConnectionProfile(Guid.NewGuid(), "", "", GroupId: model.CurrentGroup)

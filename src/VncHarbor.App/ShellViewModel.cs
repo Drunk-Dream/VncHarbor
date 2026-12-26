@@ -26,6 +26,7 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
     private readonly Dictionary<Guid, ConnectionTile> artwork = [];
     private Catalogue catalogue = Catalogue.Empty;
     private bool readOnly;
+    private readonly HashSet<Guid> deleting = [];
 
     public ShellViewModel(IConnectionRepository? repository = null, IViewerBackend? viewer = null,
         ICredentialCleanup? credentials = null, IPreviewCleanup? previews = null)
@@ -64,7 +65,7 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
                 catalogue = repository.Load();
                 if (repository is JsonConnectionRepository { RecoveryNotice: { } warning }) ShowNotice(warning);
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or InvalidDataException)
             {
                 readOnly = true;
                 ShowNotice("Cannot read the catalogue. Check permissions and file version, then restart. Saving is disabled.");
@@ -79,7 +80,9 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
     public ICommand SetSort { get; }
     public ICommand DismissNotice { get; }
     public IReadOnlyList<ConnectionTile> Items { get; private set; } = [];
-    public IReadOnlyList<NavEntry> PrimaryNav { get; private set; } = [];
+    public IReadOnlyList<NavEntry> PrimaryNav { get; } = [
+        new(All, Icons.Collection), new(Favorites, Icons.Star)
+    ];
     public IReadOnlyList<NavEntry> GroupNav { get; private set; } = [];
     public string ActiveSection => section;
     public string Heading => query.Trim().Length > 0 ? "Search results" : section;
@@ -133,26 +136,37 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
 
     public async Task RemoveAsync(ConnectionProfile profile)
     {
-        var next = catalogue with { Connections = catalogue.Connections.Where(c => c.Id != profile.Id).ToArray() };
-        if (Commit(next) is { } error) { ShowNotice(error); return; }
+        if (readOnly) { ShowNotice("Saving disabled. Check the catalogue and restart."); return; }
+        if (!catalogue.Connections.Any(c => c.Id == profile.Id) || !deleting.Add(profile.Id)) return;
+        try
+        {
+            // Preserve the catalogue entry and ID until both idempotent cleanups complete.
+            // A retry can safely visit providers which already completed their deletion.
+            var failures = new List<string>();
+            try
+            {
+                if (credentials is not null) await credentials.DeletePasswordAsync(profile.Id);
+                else if (profile.CredentialId.HasValue) failures.Add("credential");
+            }
+            catch (Exception) { failures.Add("credential"); }
+            try
+            {
+                if (previews is not null) await previews.DeletePreviewAsync(profile.Id);
+                else if (profile.ThumbnailTime.HasValue) failures.Add("preview");
+            }
+            catch (Exception) { failures.Add("preview"); }
+            if (failures.Count > 0)
+            {
+                ShowNotice($"Could not remove local {string.Join(" and ", failures)}. Connection kept; retry deletion.");
+                return;
+            }
 
-        // No local assets are created until their providers ship. Never claim cleanup of
-        // referenced assets if their provider is unavailable. Attempt both independently.
-        var failures = new List<string>();
-        try
-        {
-            if (credentials is not null) await credentials.DeletePasswordAsync(profile.Id);
-            else if (profile.CredentialId.HasValue) failures.Add("credential");
+            // Other entries may have changed while awaiting the providers.
+            var next = catalogue with { Connections = catalogue.Connections.Where(c => c.Id != profile.Id).ToArray() };
+            if (Commit(next) is { } error)
+                ShowNotice($"Local cleanup completed, but the connection was kept. {error}");
         }
-        catch (Exception) { failures.Add("credential"); }
-        try
-        {
-            if (previews is not null) await previews.DeletePreviewAsync(profile.Id);
-            else if (profile.ThumbnailTime.HasValue) failures.Add("preview");
-        }
-        catch (Exception) { failures.Add("preview"); }
-        if (failures.Count > 0)
-            ShowNotice($"Connection deleted. Could not remove local {string.Join(" and ", failures)}.");
+        finally { deleting.Remove(profile.Id); }
     }
 
     public async Task OpenAsync(ConnectionProfile entry)
@@ -204,16 +218,30 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
 
         Items = (sort == NameSort ? filtered.OrderBy(r => r.Name, StringComparer.OrdinalIgnoreCase)
                 : filtered.OrderByDescending(r => r.Profile.LastConnected).ThenBy(r => r.Name, StringComparer.OrdinalIgnoreCase)).ToArray();
-        PrimaryNav = [
-            new(All, Icons.Collection, connections.Count, term.Length == 0 && section == All),
-            new(Favorites, Icons.Star, connections.Count(r => r.IsFavorite), term.Length == 0 && section == Favorites)
-        ];
-        GroupNav = Groups.OrderBy(g => g.Name, StringComparer.OrdinalIgnoreCase)
-            .Select(g => new NavEntry(g.Name, Icons.Folder, connections.Count(c => c.Profile.GroupId == g.Id),
-                term.Length == 0 && section == g.Name, g.Id)).ToArray();
-        foreach (var p in new[] { nameof(ActiveSection), nameof(Heading), nameof(CountLabel), nameof(PrimaryNav),
-                                  nameof(GroupNav), nameof(Items), nameof(IsEmpty), nameof(HasItems), nameof(EmptyTitle), nameof(EmptyHint) }) Notify(p);
+        RefreshNavigation(term.Length == 0);
+        foreach (var p in new[] { nameof(ActiveSection), nameof(Heading), nameof(CountLabel), nameof(Items), nameof(IsEmpty), nameof(HasItems), nameof(EmptyTitle), nameof(EmptyHint) }) Notify(p);
         Selected = Items.FirstOrDefault(r => r.Profile.Id == selectedId);
+    }
+
+    private void RefreshNavigation(bool showCurrent)
+    {
+        PrimaryNav[0].Update(All, connections.Count, showCurrent && section == All);
+        PrimaryNav[1].Update(Favorites, connections.Count(r => r.IsFavorite), showCurrent && section == Favorites);
+
+        // Ordinary navigation/filtering updates presentation properties in place. Replacing
+        // ItemsSource on every click destroys the focused button and keyboard menu target.
+        var existing = GroupNav.ToDictionary(n => n.GroupId!.Value);
+        var ordered = Groups.OrderBy(g => g.Name, StringComparer.OrdinalIgnoreCase).Select(g =>
+        {
+            var nav = existing.GetValueOrDefault(g.Id) ?? new NavEntry(g.Name, Icons.Folder, g.Id);
+            nav.Update(g.Name, connections.Count(c => c.Profile.GroupId == g.Id), showCurrent && section == g.Name);
+            return nav;
+        }).ToArray();
+        if (!GroupNav.SequenceEqual(ordered))
+        {
+            GroupNav = ordered;
+            Notify(nameof(GroupNav));
+        }
     }
 
     private static bool Contains(string text, string term) => text.Contains(term, StringComparison.OrdinalIgnoreCase);
@@ -233,7 +261,31 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
     }
 }
 
-internal sealed record NavEntry(string Name, string Icon, int Count, bool IsCurrent, Guid? GroupId = null);
+internal sealed class NavEntry(string name, string icon, Guid? groupId = null) : INotifyPropertyChanged
+{
+    private int count;
+    private bool isCurrent;
+    public string Name => name;
+    public string Icon { get; } = icon;
+    public Guid? GroupId { get; } = groupId;
+    public int Count => count;
+    public bool IsCurrent => isCurrent;
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    public void Update(string nextName, int nextCount, bool current)
+    {
+        UpdateValue(ref name,nextName,nameof(Name));
+        UpdateValue(ref count,nextCount,nameof(Count));
+        UpdateValue(ref isCurrent,current,nameof(IsCurrent));
+    }
+
+    private void UpdateValue<T>(ref T field, T value, string property)
+    {
+        if (EqualityComparer<T>.Default.Equals(field,value)) return;
+        field = value;
+        PropertyChanged?.Invoke(this,new(property));
+    }
+}
 internal sealed record ConnectionTile(ConnectionProfile Profile, string Group, int Art = -1, bool IsOpen = false)
 {
     public string Name => Profile.Name;
