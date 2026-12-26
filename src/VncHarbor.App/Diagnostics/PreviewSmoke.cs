@@ -159,6 +159,10 @@ internal static class PreviewSmoke
                 using var recoveredStream = new MemoryStream(recovered.Snapshot!.Png);
                 var recoveredImage = new FormatConvertedBitmap(new PngBitmapDecoder(recoveredStream,
                     BitmapCreateOptions.None, BitmapCacheOption.OnLoad).Frames[0], PixelFormats.Bgra32, null, 0);
+                Check(recovered.Observation.RequestedWidth == poolSize.Width && recovered.Observation.RequestedHeight == poolSize.Height &&
+                    recovered.Observation.Width == result.Observation.Width && recovered.Observation.Height == result.Observation.Height &&
+                    (poolSize.Width > image.PixelWidth ? recovered.Observation.BufferWidth > recovered.Observation.Width && recovered.Observation.Resizes == 0 : recovered.Observation.Resizes > 0),
+                    "actual pool/content mismatch exercised with crop or recreate, not a matching-size shortcut");
                 Check(recoveredImage.PixelWidth == image.PixelWidth && recoveredImage.PixelHeight == image.PixelHeight,
                     "fixed preview uses actual content dimensions, not padding or clipped pool dimensions");
                 foreach (var sample in new[] { (1, 1), (3, 1), (1, 3), (3, 3) })

@@ -217,12 +217,11 @@ internal sealed class ViewerSessions(Func<ConnectionProfile, CancellationToken, 
                                 try
                                 {
                                     var saved = previews.Save(profile, result.Snapshot, revision);
-                                    Report(WithWindow(new(saved, PreviewStage.Save,
-                                        Width: result.Observation.Width, Height: result.Observation.Height)));
+                                    Report(WithWindow(result.Observation with { Status = saved, Stage = PreviewStage.Save }));
                                 }
                                 catch (Exception ex)
                                 {
-                                    Report(WithWindow(new(PreviewStatus.SaveFailed, PreviewStage.Save, ex.HResult)));
+                                    Report(WithWindow(result.Observation with { Status = PreviewStatus.SaveFailed, Stage = PreviewStage.Save, HResult = ex.HResult }));
                                 }
                             }
                         }

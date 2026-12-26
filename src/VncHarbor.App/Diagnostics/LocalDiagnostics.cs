@@ -20,7 +20,8 @@ internal enum PreviewStatus
 
 internal readonly record struct PreviewObservation(PreviewStatus Status, PreviewStage Stage = PreviewStage.None,
     int HResult = 0, int Width = 0, int Height = 0, int Dpi = 0, int Visible = 0, int Timers = 0,
-    PreviewStatus OtherWindow = PreviewStatus.None);
+    PreviewStatus OtherWindow = PreviewStatus.None, int RequestedWidth = 0, int RequestedHeight = 0,
+    int BufferWidth = 0, int BufferHeight = 0, int Resizes = 0);
 
 /// <summary>Local, bounded, best-effort diagnostics. One current file and one rotated file.</summary>
 internal sealed class LocalDiagnostics(string dataDirectory, int limitBytes = 256 * 1024)
@@ -45,7 +46,7 @@ internal sealed class LocalDiagnostics(string dataDirectory, int limitBytes = 25
                 line += " viewer=" + (viewer?.ToString() ?? "unknown");
             if (observation.Status != PreviewStatus.None)
                 line += FormattableString.Invariant(
-                    $" status={observation.Status} stage={observation.Stage} hr=0x{unchecked((uint)observation.HResult):X8} size={observation.Width}x{observation.Height} dpi={observation.Dpi} visible={observation.Visible} timers={observation.Timers} other={observation.OtherWindow}");
+                    $" status={observation.Status} stage={observation.Stage} hr=0x{unchecked((uint)observation.HResult):X8} size={observation.Width}x{observation.Height} dpi={observation.Dpi} visible={observation.Visible} timers={observation.Timers} other={observation.OtherWindow} requested={observation.RequestedWidth}x{observation.RequestedHeight} buffer={observation.BufferWidth}x{observation.BufferHeight} resizes={observation.Resizes}");
             byte[] bytes = Utf8.GetBytes(line + "\n");
             if (bytes.Length > limitBytes) return;
             lock (gate)

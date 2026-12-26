@@ -21,10 +21,14 @@ internal static class WindowsPreviewCapture
         Action<PreviewStage>? progress = null, Windows.Graphics.SizeInt32? initialPoolSize = null)
     {
         PreviewStage stage = PreviewStage.Support;
-        int width = 0, height = 0;
+        int width = 0, height = 0, requestedWidth = 0, requestedHeight = 0;
+        int bufferWidth = 0, bufferHeight = 0, resizes = 0;
         void Enter(PreviewStage next) { stage = next; progress?.Invoke(next); }
-        CaptureResult Fail(PreviewStatus reason, int hr = 0) =>
-            new(null, new(reason, stage, hr, width, height));
+        PreviewObservation Observe(PreviewStatus reason, int hr = 0) =>
+            new(reason, stage, hr, width, height, RequestedWidth: requestedWidth,
+                RequestedHeight: requestedHeight, BufferWidth: bufferWidth, BufferHeight: bufferHeight,
+                Resizes: resizes);
+        CaptureResult Fail(PreviewStatus reason, int hr = 0) => new(null, Observe(reason, hr));
         try
         {
             Enter(PreviewStage.Support);
@@ -36,9 +40,9 @@ internal static class WindowsPreviewCapture
             Enter(PreviewStage.Item);
             var item = CreateItem(hwnd);
             var size = initialPoolSize ?? item.Size;
-            width = size.Width;
-            height = size.Height;
-            if (width <= 0 || height <= 0 || width > 8192 || height > 8192) return Fail(PreviewStatus.InvalidSize);
+            requestedWidth = width = size.Width;
+            requestedHeight = height = size.Height;
+            if (!ValidSize(width, height)) return Fail(PreviewStatus.InvalidSize);
             Enter(PreviewStage.FramePool);
             using var pool = Direct3D11CaptureFramePool.CreateFreeThreaded(device,
                 DirectXPixelFormat.B8G8R8A8UIntNormalized, 1, size);
@@ -46,65 +50,122 @@ internal static class WindowsPreviewCapture
             using var session = pool.CreateCaptureSession(item);
             session.IsCursorCaptureEnabled = false;
             session.StartCapture();
-            // Give DWM a bounded interval to supply a frame; this does not probe the remote server.
+            // WGC allocates surfaces at the requested pool size, but the
+            // valid rectangle is ContentSize. Smaller content leaves undefined
+            // pixels; larger content is clipped. Never encode either padding
+            // or a clipped frame as a complete desktop.
+            // https://learn.microsoft.com/windows/apps/develop/media-authoring-processing/screen-capture
             Enter(PreviewStage.Frame);
             for (int attempt = 0; attempt < 30; attempt++)
             {
                 token.ThrowIfCancellationRequested();
                 if (identity.DesktopHandle() != hwnd) return Fail(PreviewStatus.IdentityChanged);
-                using var frame = pool.TryGetNextFrame();
+                var frame = pool.TryGetNextFrame();
                 if (frame == null)
                 {
                     await Task.Delay(100, token).ConfigureAwait(false);
                     continue;
                 }
-                var capturedAt = DateTimeOffset.UtcNow;
-                if (frame.ContentSize.Width != size.Width || frame.ContentSize.Height != size.Height)
-                    return Fail(PreviewStatus.FrameSizeChanged);
-                Enter(PreviewStage.Surface);
-                using var bitmap = await SoftwareBitmap.CreateCopyFromSurfaceAsync(frame.Surface, BitmapAlphaMode.Ignore);
-                if (bitmap.PixelWidth != width || bitmap.PixelHeight != height) return Fail(PreviewStatus.FrameSizeChanged);
-                // All-zero captures are unavailable/protected or indistinguishable
-                // from blank content. Keep the previous image instead.
-                Enter(PreviewStage.Pixels);
-                uint length = checked((uint)(width * height * 4));
-                var buffer = new Windows.Storage.Streams.Buffer(length);
-                bitmap.CopyToBuffer(buffer);
-                using var pixels = DataReader.FromBuffer(buffer);
-                pixels.ByteOrder = ByteOrder.LittleEndian;
-                bool hasPixels = false;
-                for (uint i = 0; i < length / 4; i++)
+
+                using (frame)
                 {
-                    if ((pixels.ReadUInt32() & 0x00ffffff) != 0) { hasPixels = true; break; }
+                    var content = frame.ContentSize;
+                    width = content.Width;
+                    height = content.Height;
+                    bufferWidth = size.Width;
+                    bufferHeight = size.Height;
+                    if (!ValidSize(width, height)) return Fail(PreviewStatus.InvalidSize);
+                    if (width <= size.Width && height <= size.Height)
+                    {
+                        var capturedAt = DateTimeOffset.UtcNow;
+                        Enter(PreviewStage.Surface);
+                        using var bitmap = await SoftwareBitmap.CreateCopyFromSurfaceAsync(frame.Surface, BitmapAlphaMode.Ignore);
+                        bufferWidth = bitmap.PixelWidth;
+                        bufferHeight = bitmap.PixelHeight;
+                        if (!ValidSize(bufferWidth, bufferHeight) ||
+                            bitmap.BitmapPixelFormat != BitmapPixelFormat.Bgra8)
+                            return Fail(PreviewStatus.InvalidSize);
+                        if (width > bufferWidth || height > bufferHeight)
+                            return Fail(PreviewStatus.FrameSizeChanged);
+
+                        // Copy only valid pixels before any scaling. BitmapTransform
+                        // crops after scaling, which would blend undefined padding
+                        // into the thumbnail. The full-size bitmap path stays fast.
+                        Enter(PreviewStage.Pixels);
+                        uint length = checked((uint)(bufferWidth * bufferHeight * 4));
+                        var buffer = new Windows.Storage.Streams.Buffer(length);
+                        bitmap.CopyToBuffer(buffer);
+                        using var pixels = DataReader.FromBuffer(buffer);
+                        pixels.ByteOrder = ByteOrder.LittleEndian;
+                        bool hasPixels = false;
+                        byte[]? cropped = null;
+                        if (width == bufferWidth && height == bufferHeight)
+                        {
+                            for (uint i = 0; i < length / 4; i++)
+                            {
+                                if ((pixels.ReadUInt32() & 0x00ffffff) != 0) { hasPixels = true; break; }
+                            }
+                        }
+                        else
+                        {
+                            int stride = checked(width * 4);
+                            var row = new byte[checked(bufferWidth * 4)];
+                            cropped = new byte[checked(stride * height)];
+                            for (int y = 0; y < height; y++)
+                            {
+                                token.ThrowIfCancellationRequested();
+                                pixels.ReadBytes(row);
+                                System.Buffer.BlockCopy(row, 0, cropped, y * stride, stride);
+                                if (!hasPixels)
+                                    for (int x = 0; x < stride; x += 4)
+                                        if ((row[x] | row[x + 1] | row[x + 2]) != 0) { hasPixels = true; break; }
+                            }
+                        }
+                        if (!hasPixels) return Fail(PreviewStatus.EmptyFrame);
+                        if (identity.DesktopHandle() != hwnd) return Fail(PreviewStatus.IdentityChanged);
+                        Enter(PreviewStage.Encode);
+                        using var stream = new InMemoryRandomAccessStream();
+                        var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, stream);
+                        if (cropped == null) encoder.SetSoftwareBitmap(bitmap);
+                        else encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore,
+                            (uint)width, (uint)height, 96, 96, cropped);
+                        double scale = Math.Min(1.0, Math.Min(640.0 / width, 400.0 / height));
+                        encoder.BitmapTransform.ScaledWidth = (uint)Math.Max(1, Math.Round(width * scale));
+                        encoder.BitmapTransform.ScaledHeight = (uint)Math.Max(1, Math.Round(height * scale));
+                        encoder.BitmapTransform.InterpolationMode = BitmapInterpolationMode.Fant;
+                        await encoder.FlushAsync();
+                        if (stream.Size is 0 or > 2 * 1024 * 1024) return Fail(PreviewStatus.InvalidEncodedSize);
+                        if (identity.DesktopHandle() != hwnd) return Fail(PreviewStatus.IdentityChanged);
+                        Enter(PreviewStage.Read);
+                        using var reader = new DataReader(stream.GetInputStreamAt(0));
+                        var data = new byte[(int)stream.Size];
+                        if (await reader.LoadAsync((uint)data.Length) != data.Length) return Fail(PreviewStatus.IncompleteRead);
+                        reader.ReadBytes(data);
+                        token.ThrowIfCancellationRequested();
+                        return identity.DesktopHandle() == hwnd
+                            ? new(new(data, capturedAt), Observe(PreviewStatus.Ready))
+                            : Fail(PreviewStatus.IdentityChanged);
+                    }
                 }
-                if (!hasPixels) return Fail(PreviewStatus.EmptyFrame);
-                if (identity.DesktopHandle() != hwnd) return Fail(PreviewStatus.IdentityChanged);
-                Enter(PreviewStage.Encode);
-                using var stream = new InMemoryRandomAccessStream();
-                var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, stream);
-                encoder.SetSoftwareBitmap(bitmap);
-                double scale = Math.Min(1.0, Math.Min(640.0 / width, 400.0 / height));
-                encoder.BitmapTransform.ScaledWidth = (uint)Math.Max(1, Math.Round(width * scale));
-                encoder.BitmapTransform.ScaledHeight = (uint)Math.Max(1, Math.Round(height * scale));
-                encoder.BitmapTransform.InterpolationMode = BitmapInterpolationMode.Fant;
-                await encoder.FlushAsync();
-                if (stream.Size is 0 or > 2 * 1024 * 1024) return Fail(PreviewStatus.InvalidEncodedSize);
-                if (identity.DesktopHandle() != hwnd) return Fail(PreviewStatus.IdentityChanged);
-                Enter(PreviewStage.Read);
-                using var reader = new DataReader(stream.GetInputStreamAt(0));
-                var data = new byte[(int)stream.Size];
-                if (await reader.LoadAsync((uint)data.Length) != data.Length) return Fail(PreviewStatus.IncompleteRead);
-                reader.ReadBytes(data);
+
+                // The frame has been released before reallocating the pool.
+                // Bound the retry count if the user is continuously resizing.
+                if (++resizes > 3) return Fail(PreviewStatus.FrameSizeChanged);
                 token.ThrowIfCancellationRequested();
-                return identity.DesktopHandle() == hwnd
-                    ? new(new(data, capturedAt), new(PreviewStatus.Ready, stage, Width: width, Height: height))
-                    : Fail(PreviewStatus.IdentityChanged);
+                if (identity.DesktopHandle() != hwnd) return Fail(PreviewStatus.IdentityChanged);
+                Enter(PreviewStage.FramePool);
+                size = new Windows.Graphics.SizeInt32 { Width = width, Height = height };
+                pool.Recreate(device, DirectXPixelFormat.B8G8R8A8UIntNormalized, 1, size);
+                Enter(PreviewStage.Frame);
             }
             return Fail(PreviewStatus.FrameTimeout);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         catch (Exception ex) { return Fail(PreviewStatus.CaptureFailed, ex.HResult); }
     }
+
+    private static bool ValidSize(int width, int height) =>
+        width is > 0 and <= 8192 && height is > 0 and <= 8192;
 
     private static GraphicsCaptureItem CreateItem(nint hwnd)
     {
