@@ -77,8 +77,14 @@ jobs:
               Write-Warning "$site did not return a Windows executable."
               continue
             }
-            # The smoke harness independently verifies the release digest before execution.
-            Write-Host "Viewer SHA256: $((Get-FileHash -LiteralPath $viewer -Algorithm SHA256).Hash)"
+            # This CI-only fixture has a fixed version and digest. Application
+            # discovery and upgrades do not use this hash or a release allowlist.
+            $hash = (Get-FileHash -LiteralPath $viewer -Algorithm SHA256).Hash
+            if ($hash -ne '58396D99556026DA6B906C9ED51AD6CB5C840CC3FB65E53653C52CA5A80BFAD9') {
+              Write-Warning "$site returned an unexpected fixed test fixture digest; not executing."
+              continue
+            }
+            Write-Host "Viewer fixture SHA256: $hash"
             "VNCHARBOR_TEST_VIEWER=$viewer" >> $env:GITHUB_ENV
             exit 0
           }
@@ -107,7 +113,7 @@ jobs:
             '09-compact-list.png', '10-wide-dark-list.png', '11-new-light.png', '12-edit-dark.png', '13-new-dark.png', '14-edit-light.png', '15-saved-light.png', '16-changed-account.png', '17-clear-dark.png',
             '18-missing-light.png', '19-settings-light.png', '20-settings-dark.png', '21-starting-dark.png',
             '22-fallback-dark.png', '23-fallback-light.png')
-          if ($env:VNCHARBOR_TEST_VIEWER) { $required += '24-verified-dark.png', '25-verified-light.png' }
+          if ($env:VNCHARBOR_TEST_VIEWER) { $required += '24-selected-dark.png', '25-selected-light.png' }
           foreach ($name in $required) {
             if (!(Test-Path -LiteralPath (Join-Path $shots $name) -PathType Leaf)) {
               throw "Missing required smoke snapshot: $name"
@@ -126,7 +132,7 @@ jobs:
             $height = $header[20] * 16777216 + $header[21] * 65536 + $header[22] * 256 + $header[23]
             # The compact editor has a smaller layout; bound controls are independently checked by WPF smoke.
             $editor = $shot.Name -in @('11-new-light.png', '12-edit-dark.png', '13-new-dark.png', '14-edit-light.png', '15-saved-light.png', '16-changed-account.png', '17-clear-dark.png')
-            $settings = $shot.Name -in @('19-settings-light.png', '20-settings-dark.png', '24-verified-dark.png', '25-verified-light.png')
+            $settings = $shot.Name -in @('19-settings-light.png', '20-settings-dark.png', '24-selected-dark.png', '25-selected-light.png')
             $minimumWidth = if ($editor -or $settings) { 520 } else { 600 }
             $minimumHeight = if ($settings) { 180 } elseif ($editor) { 350 } else { 400 }
             if ($width -lt $minimumWidth -or $height -lt $minimumHeight) { throw "Snapshot is too small: $($shot.Name), ${width}x${height} px" }

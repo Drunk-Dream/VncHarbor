@@ -48,8 +48,9 @@ internal static class ViewerSmoke
         var exe = Environment.ProcessPath!;
         var children = new List<Process>();
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        ConnectionProfile OpenPersisted(Guid id) => new JsonConnectionRepository(folder.FullName, vault).Load().Connections.Single(c => c.Id == id);
         int launches = 0;
-        bool missing = false;
+        bool missing = false, unsafeOnly = false;
         var profiles = new[] { a, b, manual };
         var services = new ViewerSessions(Launch, folder.FullName);
 
@@ -62,12 +63,21 @@ internal static class ViewerSmoke
             info.ArgumentList.Add("--smoke-viewer");
             foreach (var arg in TigerVncArguments.Build(profile)) info.ArgumentList.Add(arg);
             info.Environment["VNC_USERNAME"] = info.Environment["VNC_PASSWORD"] = "inherited";
-            info.Environment["TEST_PASSWORD_DIGEST"] = Digest(index == 2 || missing ? null : seeds[index]);
-            info.Environment["TEST_USER_DIGEST"] = Digest(index == 1 && !missing ? "operator" : null);
+            var policy = TigerVncArguments.AutomaticSecurityTypes(new Version(1, 16, 2),
+                unsafeOnly ? "Plain,TLSPlain" : "Plain,VncAuth,TLSPlain,X509Plain");
+            var injected = profile.RememberPassword && !missing && !unsafeOnly;
+            info.Environment["TEST_PASSWORD_DIGEST"] = Digest(injected ? seeds[index] : null);
+            info.Environment["TEST_USER_DIGEST"] = Digest(injected && index == 1 ? "operator" : null);
             info.Environment["TEST_ARGUMENTS"] = index == 0
                 ? "-AutoSelect=0 -QualityLevel=9 -CustomCompressLevel=1 -CompressLevel=0 -ViewOnly=1 atlas.example::5900"
                 : index == 1 ? "iris.example::5900" : "lab.example::5900";
-            var result = ViewerLauncher.StartChild(info, profile, vault);
+            if (injected)
+            {
+                var expected = info.Environment["TEST_ARGUMENTS"]!;
+                var at = expected.LastIndexOf(' ') + 1;
+                info.Environment["TEST_ARGUMENTS"] = expected.Insert(at, "-SecurityTypes=VncAuth,X509Plain ");
+            }
+            var result = ViewerLauncher.StartChild(info, profile, vault, policy);
             children.Add(Process.GetProcessById(result.Process!.Id));
             Require(!info.Environment.ContainsKey("VNC_PASSWORD") && !info.Environment.ContainsKey("VNC_USERNAME"),
                 "Child credentials retained by StartInfo");
@@ -133,7 +143,7 @@ internal static class ViewerSmoke
             window.Height = 570;
             Sync();
             Open(a.Id);
-            Wait(() => model.Notice.Contains("unverified"), "Unverified executable was not rejected");
+            Wait(() => model.Notice.Contains("not recognized"), "Unverified executable was not rejected");
             Shot(window.Shell, "18-missing-light");
             CheckSettings(window, shell, installation, Sync, Wait, Shot);
 
@@ -182,6 +192,27 @@ internal static class ViewerSmoke
             var second = children[1];
             second.CloseMainWindow();
             Wait(() => services.State(b.Id) == ViewerState.Closed, "Close did not release session");
+            // One-shot manual authentication does not change the saved profile or vault.
+            var saved = model.Items.Single(t => t.Profile.Id == b.Id).Profile;
+            model.OpenAsync(saved, manual: true).GetAwaiter().GetResult();
+            Wait(() => services.State(b.Id) == ViewerState.Open, "One-shot manual Viewer did not open");
+            var manualChild = children.Last();
+            using (var retained = vault.ReadPassword(saved))
+                Require(retained is { Length: > 0 }, "One-shot manual connection cleared the vault");
+            var retainedProfile = OpenPersisted(b.Id);
+            Require(retainedProfile.RememberPassword && retainedProfile.CredentialId == b.CredentialId,
+                "One-shot manual connection changed the saved credential reference");
+            manualChild.CloseMainWindow();
+            Wait(() => services.State(b.Id) == ViewerState.Closed, "Manual close did not release session");
+
+            // An all-unsafe configured list must not expose credentials to the child.
+            unsafeOnly = true;
+            Open(b.Id);
+            Wait(() => services.State(b.Id) == ViewerState.Open, "Unsafe security preference fallback did not open");
+            Require(model.Notice.Contains("Automatic sign-in is unavailable"), "Unsafe security preference warning missing");
+            children.Last().CloseMainWindow();
+            Wait(() => services.State(b.Id) == ViewerState.Closed, "Fallback close did not release session");
+            unsafeOnly = false;
             vault.DeletePassword(b.Id, b.CredentialId!.Value);
             missing = true;
             Open(b.Id);
@@ -213,7 +244,7 @@ internal static class ViewerSmoke
             Wait(() => IsIconic(hwnd), "Recovered minimize failed");
             services.OpenAsync(a).GetAwaiter().GetResult();
             Wait(() => !IsIconic(hwnd), "Recovered Viewer not activated");
-            Require(launches == 4, "Unexpected child count");
+            Require(launches == 6, "Unexpected child count");
             CheckFailures(a, repository);
             CheckOfficial(folder.FullName);
             Console.WriteLine("Viewer checks passed: double click, Enter, A/B isolation, manual, fallback, restore, close, reconnect and recovery.");
@@ -246,7 +277,7 @@ internal static class ViewerSmoke
             {
                 Require(dialog != null, "Settings menu did not open");
                 wait(() => dialog!.BrowseButton.IsEnabled, "Settings verification timeout");
-                Require(!dialog!.SaveButton.IsEnabled && dialog.Feedback.Text.Contains("Cannot verify") &&
+                Require(!dialog!.SaveButton.IsEnabled && dialog.Feedback.Text.Contains("not recognized") &&
                     dialog.Location.ActualWidth > 200 && dialog.BrowseButton.Focusable, "Invalid path UI");
                 shot(dialog.Root, "19-settings-light");
                 shell.SelectTheme.Execute(ShellViewModel.DarkTheme);
@@ -258,10 +289,10 @@ internal static class ViewerSmoke
                     var check = dialog.CheckAsync(path);
                     wait(() => check.IsCompleted, "Manual selection timeout");
                     Require(check.IsCompletedSuccessfully && dialog.SaveButton.IsEnabled &&
-                        dialog.Feedback.Text.Contains("Verified"), "Manual selection verification failed");
-                    shot(dialog.Root, "24-verified-dark");
+                        dialog.Feedback.Text.Contains("Selected"), "Manual selection verification failed");
+                    shot(dialog.Root, "24-selected-dark");
                     shell.SelectTheme.Execute(ShellViewModel.LightTheme);
-                    shot(dialog.Root, "25-verified-light");
+                    shot(dialog.Root, "25-selected-light");
                     shell.SelectTheme.Execute(ShellViewModel.DarkTheme);
                 }
                 visited = true;
@@ -325,7 +356,7 @@ internal static class ViewerSmoke
             Console.WriteLine("Official Viewer not supplied. Binary checks not run.");
             return;
         }
-        using var direct = ViewerInstallation.Find(path) ?? throw new InvalidOperationException("Unexpected official Viewer digest");
+        using var direct = ViewerInstallation.Find(path) ?? throw new InvalidOperationException("Official Viewer metadata not recognized");
         var installation = new ViewerInstallation(directory);
         installation.Save(path);
         Require(installation.ManualPath() == path, "Manual Viewer path did not persist");
@@ -334,15 +365,16 @@ internal static class ViewerSmoke
         var shim = Path.Combine(directory, "vncviewer.shim");
         File.WriteAllText(shim, $"path = \"{path}\"\nargs = --ignored");
         using var detected = ViewerInstallation.Detect([(Path.ChangeExtension(shim, ".exe"), "PATH")]);
-        Require(detected?.Source == "Scoop" && detected.FileName == direct.FileName, "Shim target not resolved");
+        Require(detected?.Source == "Scoop" && detected.FileName == direct.FileName && direct.SupportsAutomaticPassword, "Shim target or version capability not recognized");
         var profile = new ConnectionProfile(Guid.NewGuid(), "Test", "::1", Quality: 0, Compression: 9, ViewOnly: false);
         var info = new ProcessStartInfo(direct.FileName) { UseShellExecute = false, WorkingDirectory = Environment.SystemDirectory };
         foreach (var arg in TigerVncArguments.Build(profile).SkipLast(1)) info.ArgumentList.Add(arg);
         // v1.16.2 returns immediately from argument parsing. No address, no network.
+        info.ArgumentList.Add($"-SecurityTypes={TigerVncArguments.AutomaticSecurityTypes(direct.ParsedVersion, "Plain,VncAuth,TLSPlain,X509Plain")}");
         info.ArgumentList.Add("--version");
         using var child = ViewerLauncher.StartChild(info, profile, new WindowsCredentialStore()).Process!;
         Require(child.WaitForExit(10000) && child.ExitCode == 0, "Official Viewer rejected options");
-        Console.WriteLine("TigerVNC 1.16.2 x64 verified. Scoop resolution and official parameter parsing with --version passed.");
+        Console.WriteLine("Official TigerVNC x64 recognized. Scoop resolution and security/advanced parameter parsing with --version passed.");
     }
 
     private static void Require(bool ok, string error)

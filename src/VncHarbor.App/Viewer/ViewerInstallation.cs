@@ -1,29 +1,33 @@
 using System.IO;
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
+using System.Diagnostics;
+using System.Reflection.PortableExecutable;
+using VncHarbor.Core;
 using System.Text;
 using Microsoft.Win32;
 using Microsoft.Win32.SafeHandles;
 
 namespace VncHarbor.App;
 
-// Only exact Windows x64 release images. A filename, PE version or shim is not proof.
+// Detect a real Windows x64 TigerVNC Viewer without running candidate files.
+// Metadata identifies the intended product; it is not a signature or sandbox.
+// As with any desktop program, the user must trust the selected installation.
 internal sealed class ViewerImage : IDisposable
 {
-    // SourceForge stable/1.16.2: standalone (also Scoop), then vncviewer.exe
-    // extracted from the WinGet-hash-checked tigervnc64-1.16.2.exe.
-    private const string Portable = "58396D99556026DA6B906C9ED51AD6CB5C840CC3FB65E53653C52CA5A80BFAD9";
-    private const string Installed = "53A6C2A37709DACB82CE88FBF7CF3BBB5B38554ABB16976293CD7F5DC80B0AFB";
-
     private readonly FileStream file;
-    private ViewerImage(FileStream file, string source)
+    private ViewerImage(FileStream file, string source, FileVersionInfo metadata)
     {
         this.file = file;
         Source = source;
+        Version = string.IsNullOrWhiteSpace(metadata.ProductVersion) ? "Unknown" : metadata.ProductVersion;
+        if (System.Version.TryParse(metadata.ProductVersion, out var version)) ParsedVersion = version;
     }
 
     public string FileName => file.Name;
     public string Source { get; }
+    public string Version { get; }
+    public System.Version? ParsedVersion { get; }
+    public bool SupportsAutomaticPassword => TigerVncArguments.SupportsAutomaticPassword(ParsedVersion);
     public void Dispose() => file.Dispose();
 
     public static bool Local(string path) => Path.IsPathFullyQualified(path) && path.Length > 3 &&
@@ -48,14 +52,25 @@ internal sealed class ViewerImage : IDisposable
             var file = File.OpenRead(actual);
             try
             {
-                if (file.Length is 24072224 or 24052044 &&
-                    Convert.ToHexString(SHA256.HashData(file)) is Portable or Installed)
-                    return new ViewerImage(file, source);
+                using var pe = new PEReader(file, PEStreamOptions.LeaveOpen);
+                if (pe.PEHeaders.CoffHeader.Machine == Machine.Amd64 &&
+                    pe.PEHeaders.PEHeader?.Magic == PEMagic.PE32Plus &&
+                    (pe.PEHeaders.CoffHeader.Characteristics & Characteristics.ExecutableImage) != 0 &&
+                    (pe.PEHeaders.CoffHeader.Characteristics & Characteristics.Dll) == 0)
+                {
+                    // The official viewer RC resources include all three fields in
+                    // both older "TigerVNC Client" and newer "TigerVNC" builds.
+                    var metadata = FileVersionInfo.GetVersionInfo(actual);
+                    if ((metadata.ProductName ?? "").StartsWith("TigerVNC", StringComparison.OrdinalIgnoreCase) &&
+                        string.Equals(metadata.InternalName, "vncviewer", StringComparison.OrdinalIgnoreCase) &&
+                        string.Equals(metadata.OriginalFilename, "vncviewer.exe", StringComparison.OrdinalIgnoreCase))
+                        return new ViewerImage(file, source, metadata);
+                }
             }
             catch { file.Dispose(); throw; }
             file.Dispose();
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or BadImageFormatException) { }
         return null;
     }
 

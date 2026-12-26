@@ -31,6 +31,30 @@ public class TigerVncArgumentsTests
     }
 
     [Fact]
+    public void SavedCredentialsOnlyNarrowTheConfiguredSecurityTypes()
+    {
+        var version = new Version(1, 17, 0);
+        Assert.Equal("VncAuth,X509Plain,RA2_256",
+            TigerVncArguments.AutomaticSecurityTypes(version, "Plain,VncAuth,TLSPlain,X509Plain,RA2_256"));
+        Assert.Equal("X509Plain", TigerVncArguments.AutomaticSecurityTypes(version, "x509plain,plain"));
+        Assert.Equal("VncAuth", TigerVncArguments.AutomaticSecurityTypes(version, "VncAuth"));
+        foreach (var invalid in new[] { "", "Plain,TLSPlain", "None,TLSNone,X509None", "VncAuth,unknown", "VncAuth,,Plain" })
+            Assert.Null(TigerVncArguments.AutomaticSecurityTypes(version, invalid));
+    }
+
+    [Fact]
+    public void DefaultsKeepLegacyAndCertificateAuthenticationWithoutRequiringExactRelease()
+    {
+        Assert.Equal("None,VncAuth,TLSNone,TLSVnc,X509None,X509Vnc,X509Plain,RA2,RA2ne,RA2_256,RA2ne_256,DH,MSLogonII",
+            TigerVncArguments.AutomaticSecurityTypes(new Version(1, 20, 0), null));
+        Assert.Equal("X509Plain,X509Vnc,TLSVnc,X509None,TLSNone,RA2,RA2_256,RA2ne,RA2ne_256,VncAuth,None",
+            TigerVncArguments.AutomaticSecurityTypes(new Version(1, 13, 1), null));
+        Assert.Null(TigerVncArguments.AutomaticSecurityTypes(new Version(1, 12, 0), "VncAuth"));
+        Assert.Null(TigerVncArguments.AutomaticSecurityTypes(new Version(1, 13, 1), "DH"));
+        Assert.Null(TigerVncArguments.AutomaticSecurityTypes(null, "VncAuth"));
+    }
+
+    [Fact]
     public void RejectMalformedOrTruncatedTargetsAndInvalidOptions()
     {
         var longHost = string.Join(".", Enumerable.Repeat(new string('a', 62), 4));

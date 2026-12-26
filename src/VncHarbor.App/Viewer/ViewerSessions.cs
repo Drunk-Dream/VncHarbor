@@ -44,12 +44,17 @@ internal sealed class ViewerSessions(Func<ConnectionProfile, CancellationToken, 
         }
     }
 
-    public async Task OpenAsync(ConnectionProfile profile)
+    public async Task OpenAsync(ConnectionProfile profile, bool manual = false)
     {
         var id = profile.Id;
         if (lifetime.IsCancellationRequested) return;
         if (active.TryGetValue(id, out var current))
         {
+            if (manual)
+            {
+                Changed?.Invoke(id, State(id), "Close the existing Viewer before connecting manually.");
+                return;
+            }
             if (current is null || current.HasExited || !windows.TryGetValue(id, out var window)) return;
             try { if (window.Activate()) return; }
             catch (Exception e) when (e is Win32Exception or InvalidOperationException) { }
@@ -60,7 +65,7 @@ internal sealed class ViewerSessions(Func<ConnectionProfile, CancellationToken, 
         active.Add(id, null);
         Changed?.Invoke(id, ViewerState.Starting, null);
         ViewerLaunch launch;
-        try { launch = await start(profile, lifetime.Token); }
+        try { launch = await start(manual ? profile with { RememberPassword = false, CredentialId = null } : profile, lifetime.Token); }
         catch (OperationCanceledException) { launch = new(null, "Viewer launch canceled."); }
         catch (Win32Exception e) when (e.NativeErrorCode == 1223) { launch = new(null, "Viewer launch canceled."); }
         catch (Exception) { launch = new(null, "Could not start TigerVNC. Check Viewer settings and permissions, then retry."); }
