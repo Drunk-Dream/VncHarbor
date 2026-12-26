@@ -1,0 +1,166 @@
+using System.Buffers.Binary;
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using VncHarbor.Core;
+
+namespace VncHarbor.App;
+
+internal static class PreviewSmoke
+{
+    private static void Check(bool ok, string message)
+    {
+        if (!ok) throw new InvalidOperationException("Preview smoke: " + message);
+    }
+
+    public static void Run()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "VncHarbor-preview-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = new PreviewStore(root);
+            var first = new ConnectionProfile(Guid.NewGuid(), "First", "first.example");
+            var second = new ConnectionProfile(Guid.NewGuid(), "Second", "second.example");
+            var stamp = DateTimeOffset.UtcNow.AddMinutes(-2);
+            var png = SyntheticPng();
+            var snapshot = new PreviewSnapshot(png, stamp);
+            Check(store.Load(first) == null, "empty store");
+            Check(store.Save(first, snapshot), "save valid PNG");
+            var reloaded = new PreviewStore(root).Load(first);
+            Check(reloaded != null && reloaded.CapturedAt == stamp && reloaded.Png.SequenceEqual(png), "restart image and time");
+            Check(store.Load(second) == null, "connection isolation");
+            Check(!store.Save(first, new([1,2,3], DateTimeOffset.UtcNow)) && store.Load(first)?.CapturedAt == stamp,
+                "invalid frame must not replace prior image");
+            Check(PreviewStore.HasBoundedPngHeader(png), "valid PNG header");
+            var oversized = png.ToArray();
+            BinaryPrimitives.WriteUInt32BigEndian(oversized.AsSpan(16,4), int.MaxValue);
+            Check(!PreviewStore.HasBoundedPngHeader(oversized), "huge decoded width rejected before image decoding");
+            Check(!store.Save(first, new(oversized, DateTimeOffset.UtcNow)) && store.Load(first)?.CapturedAt == stamp,
+                "oversized image must not replace valid frame");
+            BinaryPrimitives.WriteUInt32BigEndian(oversized.AsSpan(16,4), 16);
+            BinaryPrimitives.WriteUInt32BigEndian(oversized.AsSpan(20,4), 401);
+            Check(!PreviewStore.HasBoundedPngHeader(oversized), "height bound");
+            Check(!PreviewStore.HasBoundedPngHeader(png.AsSpan(0,24)), "truncated IHDR rejected");
+            var changed = first with { Host = "new.example", Username = "different" };
+            Check(store.Load(changed) == null, "account mismatch must not show old image");
+            Check(store.Save(changed, snapshot) && store.Load(first) == null && store.Load(changed) != null,
+                "restored prior account cannot read newer endpoint image");
+            var revision = store.Revision(first.Id);
+            store.Delete(first.Id);
+            Check(!store.Save(first, snapshot, revision) && store.Load(first) == null, "clear invalidates in-flight capture");
+            Check(store.Save(second, snapshot), "second connection");
+            store.Delete(first.Id);
+            Check(store.Load(second) != null, "clear isolation");
+            store.Delete(second.Id);
+            Check(store.Load(second) == null, "delete cleanup");
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+
+        // Temporarily hide the harness window; positively identify a real
+        // synthetic top-level HWND using the same production predicate.
+        var shell = Application.Current.MainWindow;
+        shell.Hide();
+        nint desktop = 0, dialog = 0;
+        nint brush = CreateSolidBrush(0x003366cc);
+        nint instance = GetModuleHandle(null);
+        var wc = new WindowClass
+        {
+            Instance = instance, Name = "vncviewer", Background = brush, Procedure = WindowProcedure
+        };
+        Check(RegisterClass(ref wc) != 0, "register synthetic window");
+        try
+        {
+            desktop = CreateWindowEx(0, wc.Name, "Synthetic desktop - TigerVNC", 0x10cf0000,
+                100, 100, 480, 300, 0, 0, instance, 0);
+            Check(desktop != 0, "create synthetic desktop");
+            UpdateWindow(desktop);
+            using var process = Process.GetCurrentProcess();
+            var window = new ViewerWindow(process, process.MainModule!.FileName);
+            Check(window.DesktopHandle() == desktop, "eligible desktop HWND");
+            SetWindowText(desktop, "Synthetic desktop — TigerVNC");
+            Check(window.DesktopHandle() == desktop, "localized caption separator");
+            SetWindowText(desktop, " - TigerVNC");
+            Check(window.DesktopHandle() == desktop, "empty server-name caption");
+            SetWindowText(desktop, "VNC authentication");
+            Check(window.DesktopHandle() == 0, "authentication not eligible");
+            SetWindowText(desktop, "Synthetic desktop - TigerVNC");
+            ShowWindow(desktop, 6);
+            Check(window.DesktopHandle() == 0, "minimized not eligible");
+            ShowWindow(desktop, 9);
+            dialog = CreateWindowEx(0, wc.Name, "Certificate check", 0x10ca0000,
+                120, 120, 200, 150, desktop, 0, instance, 0);
+            Check(dialog != 0 && window.DesktopHandle() == 0, "visible dialog makes capture ambiguous");
+            DestroyWindow(dialog); dialog = 0;
+            Check(window.DesktopHandle() == desktop, "desktop eligible after dialog closes");
+            Console.WriteLine("Preview smoke: storage and window-identity checks passed.");
+            if (!WindowsPreviewCapture.Supported)
+            {
+                Console.WriteLine("Preview smoke: WGC unavailable in this desktop environment.");
+                return;
+            }
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            var task = Task.Run(() => WindowsPreviewCapture.CaptureAsync(window, desktop, timeout.Token));
+            var pump = new DispatcherFrame();
+            _ = task.ContinueWith(_ => Application.Current.Dispatcher.BeginInvoke(new Action(() => pump.Continue = false)));
+            Dispatcher.PushFrame(pump);
+            var frame = task.GetAwaiter().GetResult();
+            Check(frame != null, "WGC supported but no valid synthetic frame returned");
+            using var stream = new MemoryStream(frame!.Png);
+            var image = new FormatConvertedBitmap(new PngBitmapDecoder(stream,
+                BitmapCreateOptions.None, BitmapCacheOption.OnLoad).Frames[0], PixelFormats.Bgra32, null, 0);
+            var pixel = new byte[4];
+            image.CopyPixels(new Int32Rect(image.PixelWidth/2, image.PixelHeight/2, 1, 1), pixel, 4, 0);
+            Check(Math.Abs(pixel[0] - 0x33) < 20 && Math.Abs(pixel[1] - 0x66) < 20 &&
+                Math.Abs(pixel[2] - 0xcc) < 20, "WGC frame contains actual synthetic desktop, not an unrelated HWND");
+            Console.WriteLine("Preview smoke: WGC synthetic HWND captured.");
+        }
+        finally
+        {
+            if (dialog != 0) DestroyWindow(dialog);
+            if (desktop != 0) DestroyWindow(desktop);
+            UnregisterClass(wc.Name, instance);
+            DeleteObject(brush);
+            shell.Show();
+        }
+    }
+
+    private static byte[] SyntheticPng()
+    {
+        var pixels = Enumerable.Repeat((byte)128, 16*16*3).ToArray();
+        var bitmap = BitmapSource.Create(16,16,96,96,PixelFormats.Rgb24,null,pixels,16*3);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        using var stream = new MemoryStream();
+        encoder.Save(stream);
+        return stream.ToArray();
+    }
+
+    private static readonly WndProc WindowProcedure = DefWindowProc;
+    private delegate nint WndProc(nint hwnd, uint message, nint wParam, nint lParam);
+    [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)]
+    private struct WindowClass
+    {
+        public uint Style;
+        [MarshalAs(UnmanagedType.FunctionPtr)] public WndProc Procedure;
+        public int ClassExtra, WindowExtra;
+        public nint Instance, Icon, Cursor, Background;
+        public string? Menu;
+        public string Name;
+    }
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] private static extern ushort RegisterClass(ref WindowClass wc);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] private static extern bool UnregisterClass(string name, nint instance);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] private static extern nint CreateWindowEx(uint exStyle, string cls, string title, uint style,
+        int x, int y, int width, int height, nint parent, nint menu, nint instance, nint args);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] private static extern nint DefWindowProc(nint hwnd, uint message, nint wParam, nint lParam);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] private static extern bool SetWindowText(nint hwnd,string title);
+    [DllImport("user32.dll")] private static extern bool ShowWindow(nint hwnd,int command);
+    [DllImport("user32.dll")] private static extern bool UpdateWindow(nint hwnd);
+    [DllImport("user32.dll")] private static extern bool DestroyWindow(nint hwnd);
+    [DllImport("kernel32.dll", CharSet=CharSet.Unicode)] private static extern nint GetModuleHandle(string? filename);
+    [DllImport("gdi32.dll")] private static extern nint CreateSolidBrush(uint color);
+    [DllImport("gdi32.dll")] private static extern bool DeleteObject(nint handle);
+}

@@ -1,7 +1,5 @@
 using System.Runtime.InteropServices;
 using System.Security;
-using System.Security.Cryptography;
-using System.Text.Json;
 using VncHarbor.Core;
 
 namespace VncHarbor.App;
@@ -16,9 +14,7 @@ internal sealed class WindowsCredentialStore : ICredentialStore
 
     // Detect a restored or manually edited profile pointing at a different account.
     // This is a consistency check, not a security boundary against the same Windows user.
-    private static string Account(ConnectionProfile profile) =>
-        Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
-            new { profile.Host, profile.Port, profile.Username })));
+    private static string Account(ConnectionProfile profile) => ConnectionAccount.Digest(profile);
 
     public void SavePassword(ConnectionProfile profile, SecureString replacement)
     {

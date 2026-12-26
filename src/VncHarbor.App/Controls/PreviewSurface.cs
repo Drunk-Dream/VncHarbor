@@ -1,14 +1,18 @@
 using System.Windows;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 
 namespace VncHarbor.App;
 
-/// <summary>Responsive synthetic artwork for the preview fixture; negative variants show the neutral fallback.</summary>
+/// <summary>Last valid desktop thumbnail in a fixed 16:9 card, with fixture art only in preview mode.</summary>
 public sealed class PreviewSurface : FrameworkElement
 {
     public static readonly DependencyProperty VariantProperty = DependencyProperty.Register(nameof(Variant), typeof(int),
         typeof(PreviewSurface), new FrameworkPropertyMetadata(-1, FrameworkPropertyMetadataOptions.AffectsRender));
     public int Variant { get => (int)GetValue(VariantProperty); set => SetValue(VariantProperty, value); }
+    public static readonly DependencyProperty FrameProperty = DependencyProperty.Register(nameof(Frame), typeof(BitmapSource),
+        typeof(PreviewSurface), new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+    public BitmapSource? Frame { get => (BitmapSource?)GetValue(FrameProperty); set => SetValue(FrameProperty,value); }
     // Design coordinates use a 16:9 frame so all grid widths retain the image proportions.
     protected override Size MeasureOverride(Size available)
     {
@@ -33,7 +37,13 @@ public sealed class PreviewSurface : FrameworkElement
             g.LineTo(new Point(w, h), true, false);
         }
         dc.PushClip(clip);
-        if (Variant < 0)
+        if (Frame is { PixelWidth: > 0, PixelHeight: > 0 } image)
+        {
+            // Uniform fit, not cover-and-crop: every part of the remote frame stays visible.
+            dc.DrawRectangle((Brush)FindResource("SubtleSurface"),null,new Rect(0,0,w,h));
+            dc.DrawImage(image,Fit(image.PixelWidth,image.PixelHeight,w,h));
+        }
+        else if (Variant < 0)
         {
             var bg = (Brush)FindResource("SubtleSurface");
             var line = new Pen((Brush)FindResource("MutedText"), 1.5);
@@ -54,6 +64,14 @@ public sealed class PreviewSurface : FrameworkElement
             dc.Pop(); dc.Pop();
         }
         dc.Pop();
+    }
+
+    internal static Rect Fit(double sourceWidth,double sourceHeight,double width,double height)
+    {
+        var scale = Math.Min(width/sourceWidth,height/sourceHeight);
+        var fittedWidth = sourceWidth*scale;
+        var fittedHeight = sourceHeight*scale;
+        return new Rect((width-fittedWidth)/2,(height-fittedHeight)/2,fittedWidth,fittedHeight);
     }
 
     private static readonly DrawingGroup[] Artwork = [

@@ -2,6 +2,9 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.IO;
 using System.Security;
+using System.Windows;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using VncHarbor.Core;
 using System.Runtime.CompilerServices;
 using System.Windows.Input;
@@ -24,6 +27,7 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
     private readonly IConnectionRepository? repository;
     private readonly ViewerSessions? viewer;
     private readonly IPreviewCleanup? previews;
+    private readonly PreviewStore? previewStore;
     private readonly Dictionary<Guid, ConnectionTile> artwork = [];
     private Catalogue catalogue = Catalogue.Empty;
     private bool readOnly;
@@ -37,6 +41,7 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
         Installation = installation;
         if (viewer != null) viewer.Changed += ViewerChanged;
         this.previews = previews;
+        previewStore = previews as PreviewStore;
         Navigate = new ActionCommand(p =>
         {
             if (p is not string s || !PrimaryNav.Concat(GroupNav).Any(n => n.Name == s)) return;
@@ -78,6 +83,7 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
             }
         }
         Rebuild();
+        if (previewStore is not null) previewStore.Changed += PreviewChanged;
     }
 
     public ViewerInstallation? Installation { get; }
@@ -132,6 +138,7 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
 
     public string? SaveConnection(ConnectionProfile entry, SecureString? password = null)
     {
+        if (readOnly) return "Saving disabled. Check the catalogue and restart.";
         if (deleting.Contains(entry.Id)) return "Deletion is in progress.";
         var previous = catalogue.Connections.SingleOrDefault(c => c.Id == entry.Id);
         if (viewer?.State(entry.Id) == ViewerState.Starting) return "Wait for the Viewer to open before editing.";
@@ -148,8 +155,24 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
         }
         else entry = entry with { CredentialId = null };
 
-        return Commit(catalogue.WithConnection(entry),
+        var next = catalogue.WithConnection(entry);
+        if (next.ValidationError() is { } invalid) return invalid;
+        // A closed connection may be edited to target another desktop. Clear its
+        // earlier image before committing so no stale preview can cross accounts.
+        bool cleared = false;
+        if (previous is not null && !previous.SameAccount(entry) && previewStore is not null)
+        {
+            try
+            {
+                cleared = connections.Any(t => t.Profile.Id == entry.Id && t.PreviewImage is not null);
+                previewStore.Delete(entry.Id);
+            }
+            catch (Exception) { return "Could not clear the previous desktop preview. Connection unchanged. Retry saving."; }
+        }
+
+        var result = Commit(next,
             replacement: entry.RememberPassword && password is { Length: > 0 } ? password : null);
+        return cleared && result is not null ? result + " The previous preview was cleared." : result;
     }
 
     public string? SaveGroup(ConnectionGroup group)
@@ -162,6 +185,52 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
     public void RemoveGroup(Guid id)
     {
         if (Commit(catalogue.WithoutGroup(id)) is { } error) ShowNotice(error);
+    }
+
+    public bool CanClearPreview => previewStore is not null;
+
+    public void ClearPreview(ConnectionProfile profile)
+    {
+        if (previewStore is null || deleting.Contains(profile.Id) ||
+            !catalogue.Connections.Any(c => c.Id == profile.Id)) return;
+        try
+        {
+            previewStore.Delete(profile.Id);
+            ShowNotice(viewer?.State(profile.Id) is ViewerState.Starting or ViewerState.Open
+                ? "Preview cleared. A later valid frame can update it."
+                : "Preview cleared.");
+        }
+        catch (Exception) { ShowNotice("Could not clear the local preview. Check file permissions and retry."); }
+    }
+
+    private PreviewSnapshot? LoadPreview(ConnectionProfile profile)
+    {
+        try { return previewStore?.Load(profile); }
+        catch (Exception) { return null; } // unreadable or mismatched cache must never prevent opening a connection
+    }
+
+    private void PreviewChanged(Guid id, PreviewSnapshot? _)
+    {
+        var dispatcher = Application.Current.Dispatcher;
+        if (!dispatcher.CheckAccess())
+        {
+            if (!dispatcher.HasShutdownStarted)
+                dispatcher.InvokeAsync(() => PreviewChanged(id,null),DispatcherPriority.Background);
+            return;
+        }
+        var tile = connections.FirstOrDefault(t => t.Profile.Id == id);
+        // Resolve the latest persisted frame against the tile's current account.
+        // A delayed notification or a restored older profile cannot reveal a frame
+        // captured for the same stable ID at a different endpoint.
+        if (tile is not null) ApplyPreview(tile,LoadPreview(tile.Profile));
+    }
+
+    private static void ApplyPreview(ConnectionTile tile, PreviewSnapshot? snapshot)
+    {
+        if (snapshot is null) { tile.SetPreview(null,null); return; }
+        if (PreviewBitmap.Decode(snapshot.Png) is { } image)
+            tile.SetPreview(image,snapshot.CapturedAt);
+        // A malformed update never replaces the last usable in-memory frame.
     }
 
     public bool CheckDeletionAllowed(ConnectionProfile profile)
@@ -278,6 +347,7 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
             var tile = new ConnectionTile(c, c.GroupId is Guid id ? groups[id] : Catalogue.Ungrouped,
                 image?.Art ?? -1, image?.IsOpen ?? false);
             if (viewer != null) tile.SetState(viewer.State(c.Id));
+            if (previewStore is not null) ApplyPreview(tile,LoadPreview(c));
             return tile;
         }).ToArray();
         if (section != Favorites && section != All && CurrentGroup is null) section = All;
@@ -370,6 +440,8 @@ internal sealed class ConnectionTile(ConnectionProfile initial, string group, in
 {
     public string Group { get; } = group;
     public int Art { get; } = art;
+    public BitmapSource? PreviewImage { get; private set; }
+    public DateTimeOffset? PreviewTime { get; private set; }
     public ConnectionProfile Profile { get; private set; } = initial;
     public ViewerState Session { get; private set; } = initiallyOpen ? ViewerState.Open : ViewerState.Closed;
     public string State => Session.ToString();
@@ -382,6 +454,13 @@ internal sealed class ConnectionTile(ConnectionProfile initial, string group, in
         foreach (var name in new[] { nameof(State), nameof(IsOpen), nameof(Details), nameof(AccessibleName) })
             PropertyChanged?.Invoke(this, new(name));
     }
+    public void SetPreview(BitmapSource? image, DateTimeOffset? captured)
+    {
+        PreviewImage = image;
+        PreviewTime = image is not null ? captured : null;
+        foreach (var name in new[] { nameof(PreviewImage), nameof(PreviewTime), nameof(Details), nameof(AccessibleName) })
+            PropertyChanged?.Invoke(this,new(name));
+    }
     public void MarkUsed(ConnectionProfile profile)
     {
         Profile = profile;
@@ -391,8 +470,10 @@ internal sealed class ConnectionTile(ConnectionProfile initial, string group, in
     public string Address => Profile.Address;
     public bool IsFavorite => Profile.IsFavorite;
     public string LastUsed => Profile.LastConnected?.ToLocalTime().ToString("d") ?? "Never";
-    public string Details => $"{Name} · {Address} · {Group} · {State}\nLast used: {Profile.LastConnected?.ToLocalTime().ToString("G") ?? "Never"}";
-    public string AccessibleName => $"{Name}, {Address}, {Group}, {State}" + (IsFavorite ? ", favorite" : "");
+    public string Details => $"{Name} · {Address} · {Group} · {State}\nLast used: {Profile.LastConnected?.ToLocalTime().ToString("G") ?? "Never"}" +
+        $"\nLast preview: {PreviewTime?.ToLocalTime().ToString("G") ?? "None"}";
+    public string AccessibleName => $"{Name}, {Address}, {Group}, {State}" + (IsFavorite ? ", favorite" : "") +
+        (PreviewImage is not null ? ", saved desktop preview" : "");
 }
 
 internal static class Icons

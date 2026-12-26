@@ -1,5 +1,6 @@
 using VncHarbor.Core;
 using System.Diagnostics;
+using System.IO;
 using System.Windows;
 using System.Windows.Threading;
 using Microsoft.Win32;
@@ -10,10 +11,16 @@ public partial class App : Application
 {
     private ShellViewModel? viewModel;
     private ViewerSessions? sessions;
+    private SingleInstance? instance;
 
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        if (e.Args.FirstOrDefault() == "--smoke-instance" && e.Args.Length == 2)
+        {
+            Shutdown(InstanceSmoke.Child(e.Args[1]));
+            return;
+        }
         if (e.Args.FirstOrDefault() == "--smoke-viewer")
         {
             ViewerSmoke.Child(this, e.Args[1..]);
@@ -37,15 +44,24 @@ public partial class App : Application
             else
             {
                 var directoryPath = AppPaths.DataDirectory;
+                instance = SingleInstance.TryAcquire(directoryPath);
+                if (instance == null)
+                {
+                    if (!SingleInstance.RequestActivation(directoryPath))
+                        MessageBox.Show("VncHarbor is already running. Restore it from the taskbar or its Windows session.", "VncHarbor");
+                    Shutdown(0);
+                    return;
+                }
                 var vault = new WindowsCredentialStore();
                 var installation = new ViewerInstallation(directoryPath);
-                sessions = new ViewerSessions(new ViewerLauncher(installation, vault).StartAsync, directoryPath);
+                var previews = new PreviewStore(directoryPath);
+                sessions = new ViewerSessions(new ViewerLauncher(installation, vault).StartAsync, directoryPath, previews: previews);
                 model = new ShellViewModel(new JsonConnectionRepository(directoryPath, vault), sessions,
-                    installation: installation);
-                sessions.Recover(model.Items.Select(t => t.Profile.Id).ToArray());
+                    previews: previews, installation: installation);
+                sessions.Recover(model.Items.Select(t => t.Profile).ToArray());
             }
         }
-        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or IOException or UnauthorizedAccessException)
         {
             MessageBox.Show("The local application data directory is unavailable.", "VncHarbor");
             Shutdown(1);
@@ -58,6 +74,7 @@ public partial class App : Application
         model.PropertyChanged += ModelChanged;
         SystemEvents.UserPreferenceChanged += SystemPreferenceChanged;
         MainWindow = window;
+        instance?.Listen(() => Dispatcher.Invoke(() => ActivateManager(window)));
         if (smokeTest)
         {
             // Leave exit-code control with the smoke routine rather than the window close.
@@ -68,6 +85,9 @@ public partial class App : Application
                 {
                     ShellSmoke.Run(window, model, screenshot, directory);
                     ViewerSmoke.Run(window, model, directory);
+                    PreviewSmoke.Run();
+                    InstanceSmoke.Run();
+                    PreviewUiSmoke.Run(window, model, directory);
                     Shutdown(0);
                 }
                 catch (Exception ex) { Console.Error.WriteLine(ex); Trace.TraceError(ex.ToString()); Shutdown(1); }
@@ -83,7 +103,17 @@ public partial class App : Application
         if (viewModel is not null)
             viewModel.PropertyChanged -= ModelChanged;
         sessions?.Dispose();
+        instance?.Dispose();
         base.OnExit(e);
+    }
+
+    // Shared activation entry point for duplicate launches; the tray mode
+    // can reuse this when it is implemented.
+    private static bool ActivateManager(Window window)
+    {
+        if (!window.IsVisible) window.Show();
+        if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
+        return window.Activate();
     }
 
     private void ModelChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)

@@ -10,10 +10,11 @@ internal enum ViewerState { Closed, Starting, Open }
 
 // All transitions run on the WPF dispatcher. Reserve the ID before the first await.
 internal sealed class ViewerSessions(Func<ConnectionProfile, CancellationToken, Task<ViewerLaunch>> start,
-    string? directory = null) : IDisposable
+    string? directory = null, PreviewStore? previews = null) : IDisposable
 {
     private readonly Dictionary<Guid, Process?> active = [];
     private readonly Dictionary<Guid, ViewerWindow> windows = [];
+    private readonly Dictionary<Guid, ConnectionProfile> accounts = [];
     private readonly CancellationTokenSource lifetime = new();
 
     internal const string Waiting = "Waiting for TigerVNC. Check its window or close it to retry.";
@@ -23,7 +24,7 @@ internal sealed class ViewerSessions(Func<ConnectionProfile, CancellationToken, 
 
     private string Tickets => Path.Combine(directory!, "sessions.json");
 
-    public void Recover(IEnumerable<Guid> ids, Func<string, bool>? trusted = null)
+    public void Recover(IEnumerable<ConnectionProfile> profiles, Func<string, bool>? trusted = null)
     {
         static bool Verified(string path)
         {
@@ -34,13 +35,14 @@ internal sealed class ViewerSessions(Func<ConnectionProfile, CancellationToken, 
         ViewerWindow.Ticket?[] tickets;
         try { tickets = JsonSerializer.Deserialize<ViewerWindow.Ticket?[]>(File.ReadAllBytes(Tickets)) ?? []; }
         catch (Exception) { return; }
-        var known = ids.ToHashSet();
+        var known = profiles.ToDictionary(p => p.Id);
         foreach (var ticket in tickets)
         {
-            if (ticket == null || !known.Contains(ticket.Id) || active.ContainsKey(ticket.Id)) continue;
-            if (ViewerWindow.Recover(ticket, trusted ?? Verified) is not { Process: { } process } launch) continue;
+            if (ticket == null || !known.TryGetValue(ticket.Id, out var profile) || active.ContainsKey(ticket.Id)) continue;
+            if (ViewerWindow.Recover(ticket, profile, trusted ?? Verified) is not { Process: { } process } launch) continue;
             active.Add(ticket.Id, process);
-            _ = WatchAsync(ticket.Id, process, launch.Image!);
+            accounts[ticket.Id] = profile;
+            _ = WatchAsync(profile, process, launch.Image!);
         }
     }
 
@@ -78,12 +80,14 @@ internal sealed class ViewerSessions(Func<ConnectionProfile, CancellationToken, 
             return;
         }
         active[id] = process;
+        accounts[id] = profile;
         Changed?.Invoke(id, ViewerState.Starting, launch.Notice);
-        _ = WatchAsync(id, process, launch.Image!);
+        _ = WatchAsync(profile, process, launch.Image!);
     }
 
-    private async Task WatchAsync(Guid id, Process process, string path)
+    private async Task WatchAsync(ConnectionProfile profile, Process process, string path)
     {
+        var id = profile.Id;
         var token = lifetime.Token;
         var notice = "Viewer closed or canceled before a window opened. Try again.";
         try
@@ -100,6 +104,7 @@ internal sealed class ViewerSessions(Func<ConnectionProfile, CancellationToken, 
                     {
                         windows[id] = window;
                         Changed?.Invoke(id, ViewerState.Open, null);
+                        if (previews != null) _ = CaptureLoopAsync(profile, window, token);
                         await process.WaitForExitAsync(token);
                         notice = process.ExitCode == 0 ? null : "TigerVNC exited unexpectedly. Check the connection and retry.";
                         break;
@@ -122,10 +127,44 @@ internal sealed class ViewerSessions(Func<ConnectionProfile, CancellationToken, 
             {
                 windows.Remove(id);
                 active.Remove(id);
+                accounts.Remove(id);
                 process.Dispose();
                 Changed?.Invoke(id, ViewerState.Closed, notice);
             }
         }
+    }
+
+    private async Task CaptureLoopAsync(ConnectionProfile profile, ViewerWindow identity, CancellationToken token)
+    {
+        var id = profile.Id;
+        if (previews == null) return;
+        try
+        {
+            // Window discovery may first see an authentication dialog. Do not
+            // start WGC until the actual desktop window is positively identified.
+            await Task.Delay(TimeSpan.FromSeconds(3), token);
+            while (!token.IsCancellationRequested &&
+                windows.TryGetValue(id, out var current) && ReferenceEquals(current, identity))
+            {
+                var hwnd = identity.DesktopHandle();
+                if (hwnd != 0)
+                {
+                    var revision = previews.Revision(id);
+                    try
+                    {
+                        var snapshot = await Task.Run(() => WindowsPreviewCapture.CaptureAsync(identity, hwnd, token), token);
+                        if (!token.IsCancellationRequested && snapshot != null &&
+                            windows.TryGetValue(id, out current) && ReferenceEquals(current, identity) &&
+                            identity.DesktopHandle() == hwnd)
+                            previews.Save(profile, snapshot, revision);
+                    }
+                    catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+                    catch (Exception) { /* Capture unavailable: leave the previous local image untouched. */ }
+                }
+                await Task.Delay(TimeSpan.FromSeconds(hwnd == 0 ? 3 : 20), token);
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
     }
 
     public void Dispose()
@@ -138,7 +177,7 @@ internal sealed class ViewerSessions(Func<ConnectionProfile, CancellationToken, 
             foreach (var (id, window) in windows)
             {
                 // The desktop HWND may have replaced the initial authentication dialog.
-                try { if (window.Snapshot(id) is { } ticket) tickets.Add(ticket); }
+                try { if (accounts.TryGetValue(id, out var profile) && window.Snapshot(profile) is { } ticket) tickets.Add(ticket); }
                 catch (Exception) { }
             }
             try

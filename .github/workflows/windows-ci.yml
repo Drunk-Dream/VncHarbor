@@ -109,10 +109,22 @@ jobs:
           Write-Host "Published app smoke exit code: $($proc.ExitCode)"
           if ($proc.ExitCode -ne 0) { throw "App smoke test failed (exit code $($proc.ExitCode))." }
 
+          # The native WGC path may be unavailable in a non-interactive runner session.
+          # Storage/identity validation is mandatory in either case.
+          $previewStorage = Select-String -LiteralPath $stdout -SimpleMatch 'Preview smoke: storage and window-identity checks passed.' -Quiet
+          $previewCaptured = Select-String -LiteralPath $stdout -SimpleMatch 'Preview smoke: WGC synthetic HWND captured.' -Quiet
+          $previewUnavailable = Select-String -LiteralPath $stdout -SimpleMatch 'Preview smoke: WGC unavailable in this desktop environment.' -Quiet
+          if (!$previewStorage -or ($previewCaptured -eq $previewUnavailable)) {
+            throw "Missing or conflicting preview smoke result."
+          }
+          if ($previewUnavailable) {
+            Write-Warning "WGC synthetic window capture not exercised: this desktop environment does not support WGC."
+          }
+
           $required = @('01-light-cards.png', '02-dark-cards.png', '03-list.png', '04-compact.png', '05-wide.png', '06-empty.png', '07-high-dpi.png', '08-no-results.png',
             '09-compact-list.png', '10-wide-dark-list.png', '11-new-light.png', '12-edit-dark.png', '13-new-dark.png', '14-edit-light.png', '15-saved-light.png', '16-changed-account.png', '17-clear-dark.png',
             '18-missing-light.png', '19-settings-light.png', '20-settings-dark.png', '21-starting-dark.png',
-            '22-fallback-dark.png', '23-fallback-light.png')
+            '22-fallback-dark.png', '23-fallback-light.png', '26-previews-light.png', '27-previews-cleared-dark.png')
           if ($env:VNCHARBOR_TEST_VIEWER) { $required += '24-selected-dark.png', '25-selected-light.png' }
           foreach ($name in $required) {
             if (!(Test-Path -LiteralPath (Join-Path $shots $name) -PathType Leaf)) {
