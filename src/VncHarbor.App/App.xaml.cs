@@ -47,6 +47,15 @@ public partial class App : Application
         var preview = Array.IndexOf(e.Args, "--preview-data") >= 0;
         // Isolated extracted-app lifecycle tests never touch the real catalogue.
         string? lifecycleTestDirectory = e.Args.Length == 2 && e.Args[0] == "--smoke-lifecycle" ? e.Args[1] : null;
+        if (lifecycleTestDirectory != null &&
+            (!Path.IsPathFullyQualified(lifecycleTestDirectory) ||
+             !StringComparer.OrdinalIgnoreCase.Equals(Path.GetDirectoryName(Path.GetFullPath(lifecycleTestDirectory)), Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetTempPath()))) ||
+             !Path.GetFileName(lifecycleTestDirectory).StartsWith("VncHarbor-lifecycle-", StringComparison.Ordinal)))
+        {
+            Console.Error.WriteLine("Lifecycle smoke requires an isolated temporary test directory.");
+            Shutdown(2);
+            return;
+        }
         ApplicationSettings? applicationSettings = null;
         ShellViewModel model;
         try
@@ -97,8 +106,13 @@ public partial class App : Application
         {
             // Leave exit-code control with the smoke routine rather than the window close.
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
-            window.ContentRendered += (_, _) => Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(() =>
+            bool smokeStarted = false;
+            window.ContentRendered += (_, _) =>
             {
+                if (smokeStarted) return;
+                smokeStarted = true;
+                Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(() =>
+                {
                 try
                 {
                     ShellSmoke.Run(window, model, screenshot, screenshots!);
@@ -111,7 +125,8 @@ public partial class App : Application
                     Shutdown(0);
                 }
                 catch (Exception ex) { Console.Error.WriteLine(ex); Trace.TraceError(ex.ToString()); Shutdown(1); }
-            }));
+                }));
+            };
         }
 
         window.Show();
