@@ -29,13 +29,20 @@ public partial class App : Application
         var smokeTest = Array.IndexOf(e.Args, "--smoke-test") >= 0;
         var single = Array.IndexOf(e.Args, "--screenshot");
         var gallery = Array.IndexOf(e.Args, "--screenshot-dir");
-        if (smokeTest && (single == e.Args.Length - 1 && single >= 0 || gallery == e.Args.Length - 1 && gallery >= 0))
+        var selection = Array.IndexOf(e.Args, "--screenshot-select");
+        if (smokeTest && (selection == e.Args.Length - 1 && selection >= 0 || single == e.Args.Length - 1 && single >= 0 || gallery == e.Args.Length - 1 && gallery >= 0))
         {
             Console.Error.WriteLine("Screenshot options require an output path.");
             Shutdown(2); return;
         }
         var screenshot = smokeTest && single >= 0 ? e.Args[single + 1] : null;
         var directory = smokeTest && gallery >= 0 ? e.Args[gallery + 1] : null;
+        SmokeScreenshots? screenshots = null;
+        if (smokeTest)
+        {
+            try { screenshots = new SmokeScreenshots(directory, selection >= 0 ? e.Args[selection + 1] : null); }
+            catch (ArgumentException ex) { Console.Error.WriteLine(ex.Message); Shutdown(2); return; }
+        }
         var preview = Array.IndexOf(e.Args, "--preview-data") >= 0;
         ShellViewModel model;
         try
@@ -83,11 +90,12 @@ public partial class App : Application
             {
                 try
                 {
-                    ShellSmoke.Run(window, model, screenshot, directory);
-                    ViewerSmoke.Run(window, model, directory);
+                    ShellSmoke.Run(window, model, screenshot, screenshots!);
+                    ViewerSmoke.Run(window, model, screenshots!);
                     PreviewSmoke.Run();
                     InstanceSmoke.Run();
-                    PreviewUiSmoke.Run(window, model, directory);
+                    PreviewUiSmoke.Run(window, model, screenshots!);
+                    screenshots!.Complete();
                     Shutdown(0);
                 }
                 catch (Exception ex) { Console.Error.WriteLine(ex); Trace.TraceError(ex.ToString()); Shutdown(1); }

@@ -17,7 +17,7 @@ namespace VncHarbor.App;
 /// <summary>Opt-in Windows UI smoke coverage. All catalogue data and pictures are synthetic.</summary>
 internal static class ShellSmoke
 {
-    public static void Run(MainWindow window, ShellViewModel model, string? single, string? directory)
+    public static void Run(MainWindow window, ShellViewModel model, string? single, SmokeScreenshots screenshots)
     {
         Require(window.IsVisible && window.ActualWidth > 0 && window.ActualHeight > 0, "Window not rendered");
         Require(Path.IsPathFullyQualified(AppPaths.DataDirectory), "Invalid data directory");
@@ -41,14 +41,12 @@ internal static class ShellSmoke
         }
         void Capture(string name)
         {
-            if (directory is null) return;
-            var path = Path.Combine(directory,name);
             if (Math.Abs(window.ActualWidth-requestedWidth) > 8 || Math.Abs(window.ActualHeight-requestedHeight) > 8)
             {
                 Console.WriteLine("Desktop caps window size; rendering the requested layout on an independent WPF root.");
-                SaveDetached(model,path,requestedWidth-16,requestedHeight-39,VisualTreeHelper.GetDpi(root));
+                SaveDetached(model,screenshots,name,requestedWidth-16,requestedHeight-39,VisualTreeHelper.GetDpi(root));
             }
-            else Save(root,path);
+            else screenshots.Capture(root,name);
         }
         void ClickChoice(Button button,string tag)
         {
@@ -150,26 +148,23 @@ internal static class ShellSmoke
         Require(model.IsEmpty && !window.ConnectionList.IsVisible,"Empty state");
         Capture("06-empty.png");
         model.SetPreview(fixtures); Sync();
-        if (directory is not null)
-        {
-            SaveDetached(model,Path.Combine(directory,"07-high-dpi.png"),1054,641,new DpiScale(1.5,1.5));
-            Console.WriteLine("Offscreen WPF layout and rasterization verified at 150%; physical monitor switching not exercised.");
-        }
+        SaveDetached(model,screenshots,"07-high-dpi.png",1054,641,new DpiScale(1.5,1.5));
+        Console.WriteLine("Offscreen WPF layout verified at 150%; physical monitor switching not exercised.");
         // Exercise the defensive two-row arrangement below the supported minimum width.
-        SaveDetached(model,null,660,531,new DpiScale(1,1), expectWrap:true);
+        SaveDetached(model,null,null,660,531,new DpiScale(1,1), expectWrap:true);
         window.Adapt(root.ActualWidth); Sync();
         Query("no-such-desktop");
         Require(model.IsEmpty && model.EmptyTitle == "No matching connections" && !window.ConnectionList.IsVisible,"Search empty state");
         Capture("08-no-results.png");
         Query("");
-        CheckEditors(window, model, directory);
+        CheckEditors(window, model, screenshots);
         CredentialSmoke.Run();
         model.SelectTheme.Execute(ShellViewModel.SystemTheme); Sync();
         Require(Equals(Application.Current.Resources["ThemeName"],ThemePalette.SystemPrefersDark() ? ShellViewModel.DarkTheme : ShellViewModel.LightTheme),"System theme");
         Console.WriteLine("VncHarbor WPF shell smoke check passed.");
     }
 
-    private static void CheckEditors(MainWindow window, ShellViewModel shell, string? directory)
+    private static void CheckEditors(MainWindow window, ShellViewModel shell, SmokeScreenshots screenshots)
     {
         var folder = Directory.CreateTempSubdirectory("VncHarbor-smoke-");
         var services = new Probe();
@@ -220,7 +215,7 @@ internal static class ShellSmoke
             window.Dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
             dialog.UpdateLayout();
             CheckEditorLayout(dialog);
-            if (directory is not null) Save(dialog.Root, Path.Combine(directory, file));
+            screenshots.Capture(dialog.Root,file,SmokeScreenshots.Kind.Editor);
         }
 
         try
@@ -503,7 +498,7 @@ internal static class ShellSmoke
         }
     }
 
-    private static void SaveDetached(ShellViewModel model,string? path,double width,double height,DpiScale dpi,bool expectWrap=false)
+    private static void SaveDetached(ShellViewModel model,SmokeScreenshots? screenshots,string? name,double width,double height,DpiScale dpi,bool expectWrap=false)
     {
         // Use a separate root: changing DPI on a live HWND's visual is not supported.
         var shell = new MainWindow { DataContext = model };
@@ -521,7 +516,7 @@ internal static class ShellSmoke
         root.UpdateLayout();
         Require(Math.Abs(VisualTreeHelper.GetDpi(root).DpiScaleX-dpi.DpiScaleX) < .001 && Math.Abs(root.ActualWidth-width) < 1, "Independent WPF layout");
         CheckHeader(shell,root,width < 920,expectWrap);
-        if (path is not null) Save(root,path);
+        if (name is not null) screenshots!.Capture(root,name);
         shell.Close();
     }
 

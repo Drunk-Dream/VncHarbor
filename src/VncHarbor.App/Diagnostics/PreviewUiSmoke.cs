@@ -11,7 +11,7 @@ namespace VncHarbor.App;
 // Isolated, programmatically drawn example desktops. No screen or network is used.
 internal static class PreviewUiSmoke
 {
-    public static void Run(MainWindow window, ShellViewModel shell, string? directory)
+    public static void Run(MainWindow window, ShellViewModel shell, SmokeScreenshots screenshots)
     {
         var folder = Directory.CreateTempSubdirectory("VncHarbor-preview-ui-");
         var a = new ConnectionProfile(Guid.NewGuid(),"Atlas workstation","atlas.example");
@@ -60,7 +60,7 @@ internal static class PreviewUiSmoke
         void Shot(string name)
         {
             Sync();
-            if (directory is not null) ShellSmoke.Save(window.Shell,Path.Combine(directory,name+".png"));
+            screenshots.Capture(window.Shell,name+".png");
         }
 
         try

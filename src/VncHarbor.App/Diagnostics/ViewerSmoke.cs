@@ -33,7 +33,7 @@ internal static class ViewerSmoke
         window.Show();
     }
 
-    public static void Run(MainWindow window, ShellViewModel shell, string? shots)
+    public static void Run(MainWindow window, ShellViewModel shell, SmokeScreenshots screenshots)
     {
         var folder = Directory.CreateTempSubdirectory("VncHarbor-viewer-");
         var installation = new ViewerInstallation(folder.FullName);
@@ -103,7 +103,7 @@ internal static class ViewerSmoke
         void Shot(FrameworkElement root, string name)
         {
             Sync();
-            if (shots != null) ShellSmoke.Save(root, Path.Combine(shots, name + ".png"));
+            screenshots.Capture(root,name+".png",ReferenceEquals(root,window.Shell) ? SmokeScreenshots.Kind.Shell : SmokeScreenshots.Kind.Settings);
         }
         void Open(Guid id, bool keyboard = false)
         {
