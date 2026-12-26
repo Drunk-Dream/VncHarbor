@@ -28,7 +28,7 @@ public partial class App : Application
         try
         {
             model = smokeTest || preview ? new ShellViewModel() :
-                new ShellViewModel(new JsonConnectionRepository(AppPaths.DataDirectory));
+                new ShellViewModel(new JsonConnectionRepository(AppPaths.DataDirectory, new WindowsCredentialStore()));
         }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
         {

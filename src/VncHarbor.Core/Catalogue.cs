@@ -15,6 +15,9 @@ public sealed record ConnectionProfile(
     bool RememberPassword = false, DateTimeOffset? LastConnected = null,
     DateTimeOffset? ThumbnailTime = null)
 {
+    public bool SameAccount(ConnectionProfile other) =>
+        Host == other.Host && Port == other.Port && Username == other.Username;
+
     public ConnectionProfile Duplicate() => new(Guid.NewGuid(), Name + " (copy)", Host, Port,
         GroupId, IsFavorite, Username, Quality, Compression, ViewOnly);
 
@@ -89,7 +92,7 @@ public sealed record Catalogue(int Version, IReadOnlyList<ConnectionGroup> Group
             if (entry.Port is < 1 or > 65535) return "Enter a port from 1 to 65535.";
             if (entry.GroupId is Guid group && !groups.Contains(group)) return "Unknown group.";
             if (entry.Quality is < 0 or > 9 || entry.Compression is < 0 or > 9) return "Invalid advanced settings.";
-            if (entry.CredentialId != (entry.RememberPassword ? entry.Id : (Guid?)null))
+            if (entry.RememberPassword != entry.CredentialId.HasValue || entry.CredentialId == Guid.Empty)
                 return "Invalid credential reference.";
         }
         return null;

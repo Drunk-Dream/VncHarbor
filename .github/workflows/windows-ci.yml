@@ -84,7 +84,7 @@ jobs:
           if ($proc.ExitCode -ne 0) { throw "App smoke test failed (exit code $($proc.ExitCode))." }
 
           $required = @('01-light-cards.png', '02-dark-cards.png', '03-list.png', '04-compact.png', '05-wide.png', '06-empty.png', '07-high-dpi.png', '08-no-results.png',
-            '09-compact-list.png', '10-wide-dark-list.png', '11-new-light.png', '12-edit-dark.png', '13-new-dark.png', '14-edit-light.png')
+            '09-compact-list.png', '10-wide-dark-list.png', '11-new-light.png', '12-edit-dark.png', '13-new-dark.png', '14-edit-light.png', '15-saved-light.png', '16-changed-account.png', '17-clear-dark.png')
           foreach ($name in $required) {
             if (!(Test-Path -LiteralPath (Join-Path $shots $name) -PathType Leaf)) {
               throw "Missing required smoke snapshot: $name"
@@ -102,7 +102,7 @@ jobs:
             $width = $header[16] * 16777216 + $header[17] * 65536 + $header[18] * 256 + $header[19]
             $height = $header[20] * 16777216 + $header[21] * 65536 + $header[22] * 256 + $header[23]
             # The compact editor has a smaller layout; bound controls are independently checked by WPF smoke.
-            $editor = $shot.Name -in @('11-new-light.png', '12-edit-dark.png', '13-new-dark.png', '14-edit-light.png')
+            $editor = $shot.Name -in @('11-new-light.png', '12-edit-dark.png', '13-new-dark.png', '14-edit-light.png', '15-saved-light.png', '16-changed-account.png', '17-clear-dark.png')
             $minimumWidth = if ($editor) { 520 } else { 600 }
             $minimumHeight = if ($editor) { 350 } else { 400 }
             if ($width -lt $minimumWidth -or $height -lt $minimumHeight) { throw "Snapshot is too small: $($shot.Name), ${width}x${height} px" }

@@ -1,4 +1,5 @@
 using System.IO;
+using System.Security;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Automation.Peers;
@@ -162,6 +163,7 @@ internal static class ShellSmoke
         Capture("08-no-results.png");
         Query("");
         CheckEditors(window, model, directory);
+        CredentialSmoke.Run();
         model.SelectTheme.Execute(ShellViewModel.SystemTheme); Sync();
         Require(Equals(Application.Current.Resources["ThemeName"],ThemePalette.SystemPrefersDark() ? ShellViewModel.DarkTheme : ShellViewModel.LightTheme),"System theme");
         Console.WriteLine("VncHarbor WPF shell smoke check passed.");
@@ -173,7 +175,7 @@ internal static class ShellSmoke
         var services = new Probe();
         ShellViewModel Restart()
         {
-            var model = new ShellViewModel(new JsonConnectionRepository(folder.FullName), services, services, services);
+            var model = new ShellViewModel(new JsonConnectionRepository(folder.FullName, services), services, services);
             window.DataContext = model;
             window.UpdateLayout();
             return model;
@@ -206,8 +208,14 @@ internal static class ShellSmoke
             Require(visited, "Dialog command was not modal");
             window.UpdateLayout();
         }
+        static bool Blank(PasswordBox box)
+        {
+            using var value = box.SecurePassword;
+            return value.Length == 0;
+        }
         void Shot(ConnectionDialog dialog, string file)
         {
+            Require(Blank(dialog.SecretBox), "Refusing to capture a populated password field");
             dialog.UpdateLayout();
             window.Dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
             dialog.UpdateLayout();
@@ -253,7 +261,7 @@ internal static class ShellSmoke
             Modal<ConnectionDialog>(() => Press(window.NewButton), d =>
             {
                 Require(!d.Advanced.IsExpanded && d.PortBox.Text == "5900" && d.GroupBox.Text == "Lab" &&
-                    !d.SecretBox.IsEnabled && d.Remember.IsChecked == false && !d.Remember.IsEnabled,
+                    !d.SecretBox.IsEnabled && d.Remember.IsChecked == false && d.Remember.IsEnabled && d.PasswordHint.Text.Contains("TigerVNC"),
                     "New profile defaults or credential controls");
                 Shot(d, "11-new-light.png");
                 Require(d.SizeToContent == SizeToContent.Height, "Editor must size to its content");
@@ -264,24 +272,53 @@ internal static class ShellSmoke
                 Require(d.IsVisible && d.Feedback.Text.Length > 0 && model.Items.Count == 0, "Invalid port committed");
                 d.PortBox.Text = "6101";
                 d.Quality.SelectedIndex = 7;
+                Require(d.Remember.Focusable && d.Remember.IsTabStop && d.SecretBox.Focusable &&
+                    d.SecretBox.IsTabStop && d.SaveButton.IsDefault && d.CancelButton.IsCancel,
+                    "Credential keyboard targets");
+                d.Remember.Focus();
+                var toggle = new CheckBoxAutomationPeer(d.Remember).GetPattern(PatternInterface.Toggle) as IToggleProvider;
+                Require(toggle is not null, "Save password toggle unavailable");
+                toggle!.Toggle();
+                Require(d.SecretBox.IsEnabled && Blank(d.SecretBox), "Password opt-in");
                 Press(d.SaveButton);
+                Require(d.IsVisible && d.Feedback.Text.Contains("password") && services.Writes == 0, "Blank password saved");
+                d.SecretBox.Password = Guid.NewGuid().ToString("N");
+                services.FailWrite = true;
+                Press(d.SaveButton);
+                Require(d.IsVisible && d.Feedback.Text.Contains("Credential Manager") && model.Items.Count == 0,
+                    "Credential write failure lost the editor");
+                services.FailWrite = false;
+                Press(d.SaveButton);
+                Require(Blank(d.SecretBox), "Editor retained a replacement after closing");
             });
             var first = model.Items.Single().Profile;
+            Require(first.RememberPassword && first.CredentialId.HasValue && services.Writes == 2, "Saved password reference");
+            services.CredentialCalls.Clear(); // compensation for the rejected write
             Require(first.Address == "[2001:db8::42]:6101" && first.Quality == 6, "Created profile");
             shell.SelectTheme.Execute(ShellViewModel.DarkTheme);
             window.ConnectionList.SelectedIndex = 0;
             Modal<ConnectionDialog>(() => Choose("Edit or move…"), d =>
             {
                 Require(!d.Advanced.IsExpanded && d.Quality.SelectedIndex == 7, "Saved settings missing");
+                Require(d.Remember.IsChecked == true && Blank(d.SecretBox) && d.PasswordHint.Text.Contains("Leave blank"),
+                    "Saved password must be explained without being loaded");
                 var collapsedHeight = d.ActualHeight;
                 d.Advanced.IsExpanded = true;
                 Shot(d, "12-edit-dark.png");
                 Require(d.ActualHeight > collapsedHeight + 30 && d.Quality.IsVisible && d.SaveButton.IsVisible,
                     "Expanded editor should grow and retain action visibility");
+                d.SecretBox.Password = Guid.NewGuid().ToString("N");
+                d.Remember.IsChecked = false;
+                Require(Blank(d.SecretBox) && !d.SecretBox.IsEnabled && d.PasswordHint.Text.Contains("remove"),
+                    "Unchecking must discard only the draft");
                 d.NameBox.Text = "Cancelled";
                 d.DialogResult = false;
             });
-            Require(model.Items.Single().Profile == first, "Cancelled edit changed state");
+            Require(model.Items.Single().Profile == first && services.CredentialCalls.Count == 0 && services.Writes == 2,
+                "Cancelled edit changed state");
+            Modal<ConnectionDialog>(() => Choose("Edit or move…"), d => Press(d.SaveButton));
+            Require(model.Items.Single().Profile == first && services.CredentialCalls.Count == 0 && services.Writes == 2,
+                "Blank edit replaced a password");
             Modal<ConnectionDialog>(() => Press(window.NewButton), d =>
             {
                 Shot(d, "13-new-dark.png");
@@ -302,6 +339,7 @@ internal static class ShellSmoke
             });
             Modal<ConnectionDialog>(() => Choose("Copy connection…"), d =>
             {
+                Require(d.Remember.IsChecked == false && !d.SecretBox.IsEnabled && Blank(d.SecretBox), "Copy retained credentials");
                 d.NameBox.Text = "Iris";
                 Press(d.SaveButton);
             });
@@ -310,6 +348,7 @@ internal static class ShellSmoke
                 "Copy or cancel did not survive reload");
             window.ConnectionList.SelectedIndex = 0;
             var second = model.Selected!.Profile;
+            Require(!second.RememberPassword && second.CredentialId is null, "Copy saved a password");
             Require(second.Name == "Iris" && second.Id != first.Id && second.Host == first.Host, "Independent copy");
             Choose("Favorite");
             Require(model.Selected?.Profile.Id == second.Id && model.Selected.IsFavorite, "Favorite switched same-address selection");
@@ -320,6 +359,8 @@ internal static class ShellSmoke
                 Shot(d, "14-edit-light.png");
                 d.GroupBox.SelectedIndex = 0;
                 d.HostBox.Text = "iris.example";
+                d.Remember.IsChecked = true;
+                d.SecretBox.Password = Guid.NewGuid().ToString("N");
                 Press(d.SaveButton);
             });
             model = Restart();
@@ -331,8 +372,8 @@ internal static class ShellSmoke
             model.RemoveGroup(first.GroupId!.Value);
             Require(model.Groups.Count == 0 && model.Items.Count == 2 && model.Items.All(t => t.Profile.GroupId is null),
                 "Group removal must preserve profiles");
-            // Both cleanup providers are tried, even when one fails. Preserve the record
-            // across reload so the same ID can retry idempotent deletion.
+            // Failed vault deletion rolls the catalogue back. Retry both providers on reload.
+            services.FailCredential = true;
             Require(model.RemoveAsync(edited).IsCompletedSuccessfully &&
                 services.CredentialCalls.SequenceEqual(new[]{second.Id}) &&
                 services.PreviewCalls.SequenceEqual(new[]{second.Id}) && model.Notice.Contains("Connection kept") &&
@@ -346,6 +387,48 @@ internal static class ShellSmoke
                 services.PreviewCalls.SequenceEqual(new[]{second.Id, second.Id}), "Cleanup retry used wrong ID or call count");
             model = Restart();
             Require(model.Items.Single().Profile.Id == first.Id && model.Groups.Count == 0, "Deletion did not survive reload");
+            window.ConnectionList.SelectedIndex = 0;
+            Modal<ConnectionDialog>(() => Choose("Edit or move…"), d =>
+            {
+                Shot(d, "15-saved-light.png");
+                d.SecretBox.Password = Guid.NewGuid().ToString("N");
+                d.HostBox.Text = "changed.example";
+                Require(Blank(d.SecretBox) && d.PasswordHint.Text.Contains("changed"), "Address change accepted typed password");
+                Press(d.SaveButton);
+                Require(d.IsVisible && d.Feedback.Text.Contains("password"), "Address change reused password");
+                d.HostBox.Text = first.Host;
+                d.PortBox.Text = "5901";
+                Press(d.SaveButton);
+                Require(d.IsVisible && d.Feedback.Text.Contains("password"), "Port change reused password");
+                d.PortBox.Text = "6101";
+                d.UserBox.Text = "operator";
+                Press(d.SaveButton);
+                Require(d.IsVisible && d.Feedback.Text.Contains("password"), "Account change reused password");
+                Shot(d, "16-changed-account.png");
+                d.SecretBox.Password = Guid.NewGuid().ToString("N");
+                Press(d.SaveButton);
+            });
+            var replaced = model.Items.Single().Profile;
+            Require(replaced.Username == "operator" && replaced.CredentialId.HasValue &&
+                replaced.CredentialId != first.CredentialId && services.CredentialCalls.Last() == first.Id,
+                "Replacement did not retire the old credential");
+            shell.SelectTheme.Execute(ShellViewModel.DarkTheme);
+            Modal<ConnectionDialog>(() => Choose("Edit or move…"), d =>
+            {
+                d.PortBox.Text = "6102";
+                d.Remember.IsChecked = false;
+                Require(d.PasswordHint.Text.Contains("remove") && !d.SecretBox.IsEnabled, "Missing clear warning");
+                Shot(d, "17-clear-dark.png");
+                services.FailCredential = true;
+                Press(d.SaveButton);
+                Require(d.IsVisible && d.Feedback.Text.Contains("Credential Manager") &&
+                    model.Items.Single().Profile == replaced, "Clear failure changed connection");
+                services.FailCredential = false;
+                Press(d.SaveButton);
+            });
+            model = Restart();
+            Require(model.Items.Single().Profile is { Port: 6102, RememberPassword: false, CredentialId: null } &&
+                services.Reads == 0 && services.Writes == 4, "Clear, replacement or secret read policy");
             Console.WriteLine("Isolated editor, persistence, selection, backend and cleanup smoke passed.");
         }
         finally
@@ -378,8 +461,10 @@ internal static class ShellSmoke
         Require(dialog.SaveButton.IsVisible && dialog.CancelButton.IsVisible &&
                 save.Bottom <= dialog.Root.ActualHeight+1 && cancel.Right < save.Left &&
                 dialog.Remember.Template.FindName("Box",dialog.Remember) is Border mark &&
-                Equals(mark.Background,Application.Current.Resources["SubtleSurface"]),
-            "Editor actions or disabled checkbox styling");
+                Equals(mark.Background, Application.Current.Resources[dialog.Remember.IsChecked == true ? "AccentStrong" : "Surface"]) &&
+                Bounds(dialog.PasswordHint).Left > remember.Right && Bounds(dialog.PasswordHint).Right <= name.Right + 1 &&
+                (dialog.SecretBox.IsEnabled || Equals(dialog.SecretBox.Background, Application.Current.Resources["SubtleSurface"])),
+            "Editor actions, password hint or checkbox styling");
         if (dialog.Advanced.IsExpanded)
         {
             var quality = Bounds(dialog.Quality);
@@ -392,10 +477,11 @@ internal static class ShellSmoke
         }
     }
 
-    private sealed class Probe : IViewerBackend, ICredentialCleanup, IPreviewCleanup
+    private sealed class Probe : IViewerBackend, ICredentialStore, IPreviewCleanup
     {
         public Guid Opened;
-        public bool FailCredential = true;
+        public bool FailCredential, FailWrite;
+        public int Reads, Writes;
         public List<Guid> CredentialCalls { get; } = [];
         public List<Guid> PreviewCalls { get; } = [];
         public Task OpenOrActivateAsync(ConnectionProfile profile, CancellationToken cancellationToken = default)
@@ -403,10 +489,20 @@ internal static class ShellSmoke
             Opened = profile.Id;
             return Task.CompletedTask;
         }
-        public Task DeletePasswordAsync(Guid id, CancellationToken cancellationToken = default)
+        public SecureString? ReadPassword(ConnectionProfile profile)
+        {
+            Reads++;
+            throw new InvalidOperationException("Editor tried to read a saved password.");
+        }
+        public void SavePassword(ConnectionProfile profile, SecureString replacement)
+        {
+            Writes++;
+            if (FailWrite) throw new IOException();
+        }
+        public void DeletePassword(Guid id, Guid revision)
         {
             CredentialCalls.Add(id);
-            return FailCredential ? Task.FromException(new IOException()) : Task.CompletedTask;
+            if (FailCredential) throw new IOException();
         }
         public Task DeletePreviewAsync(Guid id, CancellationToken cancellationToken = default)
         {

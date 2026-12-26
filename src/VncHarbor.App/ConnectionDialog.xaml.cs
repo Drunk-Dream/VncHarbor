@@ -32,7 +32,43 @@ public partial class ConnectionDialog : Window
         Quality.SelectedIndex = draft.Quality + 1 ?? 0;
         Compression.SelectedIndex = draft.Compression + 1 ?? 0;
         ViewOnly.SelectedIndex = draft.ViewOnly switch { true => 1, false => 2, null => 0 };
+        Remember.IsEnabled = model.CanRemember;
+        Remember.IsChecked = draft.RememberPassword;
+        Remember.Checked += (_, _) => { UpdatePasswordHint(); SecretBox.Focus(); };
+        Remember.Unchecked += (_, _) => UpdatePasswordHint();
+        HostBox.TextChanged += EndpointChanged;
+        PortBox.TextChanged += EndpointChanged;
+        UserBox.TextChanged += EndpointChanged;
+        Closed += (_, _) => SecretBox.Clear();
+        UpdatePasswordHint();
         Loaded += (_, _) => { NameBox.Focus(); NameBox.SelectAll(); };
+    }
+
+    private string? Username => string.IsNullOrWhiteSpace(UserBox.Text) ? null : UserBox.Text.Trim();
+
+    private void EndpointChanged(object sender, RoutedEventArgs e)
+    {
+        // A typed replacement also belongs to the endpoint at the time of entry.
+        SecretBox.Clear();
+        UpdatePasswordHint();
+    }
+
+    private void UpdatePasswordHint()
+    {
+        Feedback.Text = "";
+        var remember = Remember.IsChecked == true;
+        SecretBox.IsEnabled = Remember.IsEnabled && remember;
+        if (!SecretBox.IsEnabled) SecretBox.Clear();
+        bool changed = draft.RememberPassword && (HostBox.Text.Trim() != draft.Host ||
+            !int.TryParse(PortBox.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var port) ||
+            port != draft.Port || Username != draft.Username);
+        PasswordHint.Text = !Remember.IsEnabled ? "Password storage is unavailable here."
+            : changed && remember ? "Address or username changed. Re-enter the password or uncheck to remove it."
+            : changed ? "Address or username changed. Save to remove the old password."
+            : !remember && draft.RememberPassword ? "Save to remove the saved password."
+            : !remember ? "Enter the password in TigerVNC when connecting."
+            : draft.RememberPassword ? "Password saved. Leave blank to keep it or type a replacement."
+            : "Save in Windows Credential Manager on this PC.";
     }
 
     private void Save(object sender, RoutedEventArgs e)
@@ -50,13 +86,19 @@ public partial class ConnectionDialog : Window
             Name = NameBox.Text.Trim(),
             Host = HostBox.Text.Trim(),
             Port = port,
-            Username = string.IsNullOrWhiteSpace(UserBox.Text) ? null : UserBox.Text.Trim(),
+            Username = Username,
+            RememberPassword = Remember.IsChecked == true,
             GroupId = GroupBox.SelectedIndex > 0 ? groups[GroupBox.SelectedIndex - 1].Id : null,
             Quality = Quality.SelectedIndex > 0 ? Quality.SelectedIndex - 1 : null,
             Compression = Compression.SelectedIndex > 0 ? Compression.SelectedIndex - 1 : null,
             ViewOnly = ViewOnly.SelectedIndex switch { 1 => true, 2 => false, _ => null }
         };
-        if (model.SaveConnection(entry) is { } error) Feedback.Text = error;
+        using var password = entry.RememberPassword ? SecretBox.SecurePassword : null;
+        if (model.SaveConnection(entry, password) is { } error)
+        {
+            Feedback.Text = error;
+            if (password is { Length: 0 }) SecretBox.Focus();
+        }
         else DialogResult = true;
     }
 }

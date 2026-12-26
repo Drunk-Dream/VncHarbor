@@ -44,15 +44,15 @@
           <StackPanel Margin="0,20,0,0">
             <TextBlock Text="Password" Style="{StaticResource FieldLabel}" Margin="0,0,0,4"/>
             <PasswordBox x:Name="SecretBox" AutomationProperties.Name="Password"
-                         AutomationProperties.HelpText="Unavailable until secure storage is supported."
+                         AutomationProperties.HelpText="{Binding Text, ElementName=PasswordHint}"
                          IsEnabled="False" Style="{StaticResource Field}"/>
             <DockPanel Margin="0,8,0,0">
               <CheckBox x:Name="Remember" DockPanel.Dock="Left" Content="Save password"
                         AutomationProperties.Name="Save password"
-                        AutomationProperties.HelpText="Unavailable until secure storage is supported."
-                        IsEnabled="False" IsChecked="False" Style="{StaticResource FormCheckBox}" Margin="0,0,16,0"/>
-              <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" TextTrimming="None"
-                         Text="Secure storage is not yet available." VerticalAlignment="Center"/>
+                        AutomationProperties.HelpText="{Binding Text, ElementName=PasswordHint}"
+                        IsChecked="False" Style="{StaticResource FormCheckBox}" Margin="0,0,16,0"/>
+              <TextBlock x:Name="PasswordHint" Style="{StaticResource Caption}" TextWrapping="Wrap" TextTrimming="None"
+                         AutomationProperties.LiveSetting="Polite" VerticalAlignment="Center"/>
             </DockPanel>
           </StackPanel>
           <Expander x:Name="Advanced" Margin="0,16,0,0" IsExpanded="False"

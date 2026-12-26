@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.IO;
+using System.Security;
 using VncHarbor.Core;
 using System.Runtime.CompilerServices;
 using System.Windows.Input;
@@ -21,7 +22,6 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
 
     private readonly IConnectionRepository? repository;
     private readonly IViewerBackend? viewer;
-    private readonly ICredentialCleanup? credentials;
     private readonly IPreviewCleanup? previews;
     private readonly Dictionary<Guid, ConnectionTile> artwork = [];
     private Catalogue catalogue = Catalogue.Empty;
@@ -29,11 +29,10 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
     private readonly HashSet<Guid> deleting = [];
 
     public ShellViewModel(IConnectionRepository? repository = null, IViewerBackend? viewer = null,
-        ICredentialCleanup? credentials = null, IPreviewCleanup? previews = null)
+        IPreviewCleanup? previews = null)
     {
         this.repository = repository;
         this.viewer = viewer;
-        this.credentials = credentials;
         this.previews = previews;
         Navigate = new ActionCommand(p =>
         {
@@ -63,7 +62,11 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
             try
             {
                 catalogue = repository.Load();
-                if (repository is JsonConnectionRepository { RecoveryNotice: { } warning }) ShowNotice(warning);
+                if (repository is JsonConnectionRepository json)
+                {
+                    if (json.RecoveryNotice is { } warning) ShowNotice(warning);
+                    if (json.CleanupPending) ShowNotice((Notice + " " + CleanupWarning).Trim());
+                }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or InvalidDataException)
             {
@@ -120,7 +123,25 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
         Rebuild();
     }
 
-    public string? SaveConnection(ConnectionProfile entry) => Commit(catalogue.WithConnection(entry));
+    public bool CanRemember => repository is not null && !readOnly;
+
+    public string? SaveConnection(ConnectionProfile entry, SecureString? password = null)
+    {
+        if (deleting.Contains(entry.Id)) return "Deletion is in progress.";
+        var previous = catalogue.Connections.SingleOrDefault(c => c.Id == entry.Id);
+        if (entry.RememberPassword)
+        {
+            if (!CanRemember) return "Password storage is unavailable.";
+            if (password is { Length: > 0 }) entry = entry with { CredentialId = Guid.NewGuid() };
+            else if (previous?.RememberPassword == true && previous.SameAccount(entry))
+                entry = entry with { CredentialId = previous.CredentialId };
+            else return "Enter a password or uncheck Save password.";
+        }
+        else entry = entry with { CredentialId = null };
+
+        return Commit(catalogue.WithConnection(entry),
+            replacement: entry.RememberPassword && password is { Length: > 0 } ? password : null);
+    }
 
     public string? SaveGroup(ConnectionGroup group)
     {
@@ -140,31 +161,22 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
         if (!catalogue.Connections.Any(c => c.Id == profile.Id) || !deleting.Add(profile.Id)) return;
         try
         {
-            // Preserve the catalogue entry and ID until both idempotent cleanups complete.
-            // A retry can safely visit providers which already completed their deletion.
-            var failures = new List<string>();
-            try
-            {
-                if (credentials is not null) await credentials.DeletePasswordAsync(profile.Id);
-                else if (profile.CredentialId.HasValue) failures.Add("credential");
-            }
-            catch (Exception) { failures.Add("credential"); }
+            // Preview cleanup is idempotent. Credential removal runs with the
+            // catalogue commit so a stale window cannot erase a newer password.
             try
             {
                 if (previews is not null) await previews.DeletePreviewAsync(profile.Id);
-                else if (profile.ThumbnailTime.HasValue) failures.Add("preview");
+                else if (profile.ThumbnailTime.HasValue) throw new InvalidOperationException();
             }
-            catch (Exception) { failures.Add("preview"); }
-            if (failures.Count > 0)
+            catch (Exception)
             {
-                ShowNotice($"Could not remove local {string.Join(" and ", failures)}. Connection kept; retry deletion.");
+                ShowNotice("Could not remove the local preview. Connection kept. Retry deletion.");
                 return;
             }
 
-            // Other entries may have changed while awaiting the providers.
             var next = catalogue with { Connections = catalogue.Connections.Where(c => c.Id != profile.Id).ToArray() };
             if (Commit(next) is { } error)
-                ShowNotice($"Local cleanup completed, but the connection was kept. {error}");
+                ShowNotice(readOnly ? error : $"Connection kept. {error} Retry deletion.");
         }
         finally { deleting.Remove(profile.Id); }
     }
@@ -176,19 +188,28 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
         catch (Exception) { ShowNotice("Unable to open or activate the Viewer."); }
     }
 
-    private string? Commit(Catalogue next, string? newSection = null)
+    private const string CleanupWarning = "Password cleanup pending. Check Credential Manager and retry saving or restart.";
+
+    private string? Commit(Catalogue next, string? newSection = null, SecureString? replacement = null)
     {
         if (readOnly) return "Saving disabled. Check the catalogue and restart.";
         if (next.ValidationError() is { } error) return error;
-        try { repository?.Save(next); }
+        try { repository?.Save(next, replacement); }
+        catch (CredentialSaveException ex)
+        {
+            readOnly = ex.ReloadRequired;
+            return repository is JsonConnectionRepository { CleanupPending: true } && !readOnly
+                ? CleanupWarning : ex.Message;
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            if (repository is JsonConnectionRepository { CleanupPending: true }) return "Save failed. " + CleanupWarning;
             return "Save failed. Check disk space and permissions, or restart if another window saved changes.";
         }
 
         catalogue = next;
         section = newSection ?? section;
-        ShowNotice("");
+        ShowNotice(repository is JsonConnectionRepository { CleanupPending: true } ? CleanupWarning : "");
         Rebuild();
         return null;
     }
