@@ -71,16 +71,25 @@ jobs:
             11.0.x
             10.0.x
       - name: Toolchain
-        run: dotnet --info
+        shell: pwsh
+        run: |
+          dotnet --info
+          if (!(dotnet --list-runtimes | Select-String '^Microsoft.WindowsDesktop.App 10\.')) {
+            throw "The Windows .NET 10 Desktop Runtime is required for portable acceptance."
+          }
       - name: Restore
         run: dotnet restore VncHarbor.slnx
       - name: Build
         run: dotnet build VncHarbor.slnx -c Release --no-restore
       - name: Unit tests
         run: dotnet test VncHarbor.slnx -c Release --no-build --no-restore --logger trx --results-directory TestResults
-      - name: Publish and package self-contained Windows x64
+      - name: Publish and package Windows x64
+        id: package
         shell: pwsh
         run: ./scripts/package-portable.ps1
+      - name: Verify portable startup and upgrade
+        shell: pwsh
+        run: ./scripts/test-portable.ps1 -ZipPath '${{ steps.package.outputs.zip }}'
       - name: Fetch fixed official Viewer for integration checks
         env:
           REQUIRE_REAL_VIEWER: ${{ github.event_name == 'workflow_dispatch' && inputs.require_real_viewer }}
@@ -125,11 +134,12 @@ jobs:
           $shots = Join-Path $PWD 'artifacts/shell-preview'
           $stdout = Join-Path $env:RUNNER_TEMP 'VncHarbor-smoke.stdout.txt'
           $stderr = Join-Path $env:RUNNER_TEMP 'VncHarbor-smoke.stderr.txt'
-          $expectedHash = (Get-Content artifacts/VncHarbor-win-x64.zip.sha256 -Raw).Split(' ')[0]
-          if ((Get-FileHash artifacts/VncHarbor-win-x64.zip -Algorithm SHA256).Hash -ne $expectedHash) { throw "Portable checksum mismatch." }
-          Expand-Archive -Path artifacts/VncHarbor-win-x64.zip -DestinationPath $dir
-          if (!(Test-Path (Join-Path $dir 'README.md')) -or @(Get-ChildItem (Join-Path $dir 'notices') -File).Count -lt 4) { throw "Packaged usage or runtime notices missing." }
-          $exe = Join-Path $dir 'VncHarbor.App.exe'
+          $zip = '${{ steps.package.outputs.zip }}'
+          $expectedHash = (Get-Content "$zip.sha256" -Raw).Split(' ')[0]
+          if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expectedHash) { throw "Portable checksum mismatch." }
+          Expand-Archive -LiteralPath $zip -DestinationPath $dir
+          if (!(Test-Path (Join-Path $dir 'LICENSE')) -or !(Test-Path (Join-Path $dir 'SOURCE.txt')) -or !(Test-Path (Join-Path $dir 'README.md')) -or @(Get-ChildItem (Join-Path $dir 'notices') -File).Count -lt 2) { throw "Packaged usage or runtime notices missing." }
+          $exe = Join-Path $dir 'VncHarbor.exe'
           $requested = $env:REQUESTED_SCREENSHOTS
           $names = @()
           if ($requested -cne 'none' -and $requested -cne 'all') { $names = @($requested -split ',') }
@@ -244,8 +254,10 @@ jobs:
         with:
           name: VncHarbor-win-x64-portable
           path: |
-            artifacts/VncHarbor-win-x64.zip
-            artifacts/VncHarbor-win-x64.zip.sha256
+            ${{ steps.package.outputs.zip }}
+            ${{ steps.package.outputs.zip }}.sha256
+            ${{ steps.package.outputs.source }}
+            ${{ steps.package.outputs.source }}.sha256
           if-no-files-found: error
           retention-days: 7
       - name: Upload synthetic UI snapshots

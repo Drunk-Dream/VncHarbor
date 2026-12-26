@@ -8,7 +8,7 @@ public sealed record ApplicationPreferences(string Theme = ApplicationPreference
     public static bool ValidTheme(string? value) => value is System or Light or Dark;
 }
 
-/// <summary>Per-user manager preferences, independent of connection data.</summary>
+/// <summary>Portable manager preferences, independent of connection data.</summary>
 public sealed class ApplicationSettings(string directory)
 {
     private string FileName => Path.Combine(directory, "application.json");

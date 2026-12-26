@@ -58,13 +58,15 @@ public partial class App : Application
             return;
         }
         ApplicationSettings? applicationSettings = null;
+        string? directoryPath = null;
         ShellViewModel model;
         try
         {
             if (smokeTest || preview) model = new ShellViewModel();
             else
             {
-                var directoryPath = lifecycleTestDirectory ?? AppPaths.DataDirectory;
+                directoryPath = lifecycleTestDirectory ?? AppPaths.DataDirectory;
+                AppPaths.EnsureWritable(directoryPath);
                 applicationSettings = new ApplicationSettings(directoryPath);
                 instance = SingleInstance.TryAcquire(directoryPath);
                 if (instance == null)
@@ -85,7 +87,9 @@ public partial class App : Application
         }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or IOException or UnauthorizedAccessException)
         {
-            MessageBox.Show("The local application data directory is unavailable.", "VncHarbor");
+            var message = $"Cannot write to the portable data directory:\n{directoryPath ?? AppContext.BaseDirectory}\n\nExtract VncHarbor to a folder where your Windows user can create and modify files. Check the data directory and its permissions, then try again.";
+            Console.Error.WriteLine(message);
+            MessageBox.Show(message, "VncHarbor", MessageBoxButton.OK, MessageBoxImage.Error);
             Shutdown(1);
             return;
         }

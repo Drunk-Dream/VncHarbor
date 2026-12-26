@@ -14,7 +14,7 @@ internal sealed record ManagedViewerRelease(Version Version, Uri DownloadUrl, st
 }
 
 // Only an explicit operation reaches the network. Managed binaries occupy a
-// separate per-user directory; manual/PATH/Scoop files are never modified.
+// separate portable directory; manual/PATH/Scoop files are never modified.
 internal sealed class ManagedViewer(string directory, HttpClient? transport = null)
 {
     private static readonly HttpClient official = new(new HttpClientHandler { AllowAutoRedirect = false })
