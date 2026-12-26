@@ -155,7 +155,7 @@ internal static class PreviewSmoke
                 _ = mismatch.ContinueWith(_ => Application.Current.Dispatcher.BeginInvoke(new Action(() => mismatchPump.Continue = false)));
                 Dispatcher.PushFrame(mismatchPump);
                 var recovered = mismatch.GetAwaiter().GetResult();
-                Check(recovered.Snapshot != null, $"WGC mismatched pool {poolSize.Width}x{poolSize.Height} rejected: {recovered.Observation.Status}/{recovered.Observation.Stage}");
+                Check(recovered.Snapshot != null, $"WGC mismatched pool {poolSize.Width}x{poolSize.Height} rejected: {recovered.Observation.Status}/{recovered.Observation.Stage}; content={recovered.Observation.Width}x{recovered.Observation.Height}, buffer={recovered.Observation.BufferWidth}x{recovered.Observation.BufferHeight}, restarts={recovered.Observation.Resizes}");
                 using var recoveredStream = new MemoryStream(recovered.Snapshot!.Png);
                 var recoveredImage = new FormatConvertedBitmap(new PngBitmapDecoder(recoveredStream,
                     BitmapCreateOptions.None, BitmapCacheOption.OnLoad).Frames[0], PixelFormats.Bgra32, null, 0);
