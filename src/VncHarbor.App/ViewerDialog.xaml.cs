@@ -28,7 +28,7 @@ public partial class ViewerDialog : Window
         else Feedback.Text = "Selection canceled. The previous choice is unchanged.";
     }
 
-    private async Task CheckAsync(string path)
+    internal async Task CheckAsync(string path)
     {
         SaveButton.IsEnabled = BrowseButton.IsEnabled = DetectButton.IsEnabled = false;
         Location.Text = path;

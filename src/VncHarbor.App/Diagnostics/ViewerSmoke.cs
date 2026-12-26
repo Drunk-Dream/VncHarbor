@@ -51,7 +51,7 @@ internal static class ViewerSmoke
         int launches = 0;
         bool missing = false;
         var profiles = new[] { a, b, manual };
-        var services = new ViewerSessions(Launch);
+        var services = new ViewerSessions(Launch, folder.FullName);
 
         async Task<ViewerLaunch> Launch(ConnectionProfile profile, CancellationToken token)
         {
@@ -182,13 +182,20 @@ internal static class ViewerSmoke
             Shot(window.Shell, "23-fallback-light");
 
             services.Dispose();
-            services = new ViewerSessions(Launch);
+            services = new ViewerSessions(Launch, folder.FullName);
             Require(!first.HasExited, "Manager closed Viewer");
+            var file = Path.Combine(folder.FullName, "sessions.json");
+            var tickets = File.ReadAllText(file);
+            Require(!seeds.Any(tickets.Contains) && !tickets.Contains(".example"), "Sensitive session metadata");
             services.Recover([a.Id, b.Id, manual.Id], _ => false);
             Require(services.State(a.Id) == ViewerState.Closed, "Recovered untrusted image");
             var unknown = Guid.NewGuid();
+            var changed = tickets.Replace(a.Id.ToString(), unknown.ToString());
+            Require(tickets != changed, "Missing association for first window");
+            File.WriteAllText(file, changed);
             services.Recover([unknown], p => p == exe);
             Require(services.State(unknown) == ViewerState.Closed, "Recovered unrelated window");
+            File.WriteAllText(file, tickets);
             services.Recover([a.Id, b.Id, manual.Id], p => p == exe);
             Require(profiles.All(p => services.State(p.Id) == ViewerState.Open), "Window association recovery failed");
             ShowWindowAsync(hwnd, 6);
@@ -234,6 +241,18 @@ internal static class ViewerSmoke
                 shell.SelectTheme.Execute(ShellViewModel.DarkTheme);
                 sync();
                 shot(dialog.Root, "20-settings-dark");
+                if (Environment.GetEnvironmentVariable("VNCHARBOR_TEST_VIEWER") is { Length: > 0 } path)
+                {
+                    // Supply the result of a native file picker to the same selection handler.
+                    var check = dialog.CheckAsync(path);
+                    wait(() => check.IsCompleted, "Manual selection timeout");
+                    Require(check.IsCompletedSuccessfully && dialog.SaveButton.IsEnabled &&
+                        dialog.Feedback.Text.Contains("Verified"), "Manual selection verification failed");
+                    shot(dialog.Root, "24-verified-dark");
+                    shell.SelectTheme.Execute(ShellViewModel.LightTheme);
+                    shot(dialog.Root, "25-verified-light");
+                    shell.SelectTheme.Execute(ShellViewModel.DarkTheme);
+                }
                 visited = true;
             }
             catch (Exception ex) { failure = ex; }
@@ -270,6 +289,11 @@ internal static class ViewerSmoke
             return;
         }
         using var direct = ViewerInstallation.Find(path) ?? throw new InvalidOperationException("Unexpected official Viewer digest");
+        var installation = new ViewerInstallation(directory);
+        installation.Save(path);
+        Require(installation.ManualPath() == path, "Manual Viewer path did not persist");
+        installation.Save("");
+        Require(installation.ManualPath() == "", "Auto-detect did not clear manual preference");
         var shim = Path.Combine(directory, "vncviewer.shim");
         File.WriteAllText(shim, $"path = \"{path}\"\nargs = --ignored");
         using var detected = ViewerInstallation.Detect([(Path.ChangeExtension(shim, ".exe"), "PATH")]);

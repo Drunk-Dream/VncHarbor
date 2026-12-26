@@ -8,7 +8,6 @@ namespace VncHarbor.App;
 // Keep the original process handle. Never look up by title, image name or PID alone.
 internal sealed class ViewerWindow(Process process, string image)
 {
-    private const string Managed = "VncHarbor.Managed";
     private readonly int pid = process.Id;
     private readonly long started = process.StartTime.ToUniversalTime().Ticks;
     private nint window;
@@ -25,15 +24,18 @@ internal sealed class ViewerWindow(Process process, string image)
 
     private bool Owned(nint hwnd) => hwnd != 0 && IsWindowVisible(hwnd) && Owner(hwnd) == pid && !process.HasExited;
 
-    // The property lives on this HWND, disappearing automatically on destruction.
-    // It also lets a restarted manager distinguish its windows from unrelated Viewers.
-    private string Marker(Guid id, nint hwnd)
+    // Only the connection ID, PID and an identity digest need to survive a clean exit.
+    // No command lines, target addresses, secrets or properties left on foreign HWNDs.
+    internal sealed record Ticket(Guid Id, int Pid, string Fingerprint);
+
+    public Ticket? Snapshot(Guid id)
     {
-        var key = FormattableString.Invariant($"{id:N}/{pid}/{started}/{image.ToUpperInvariant()}/{hwnd}");
-        return "VncHarbor." + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)));
+        if (!Locate()) return null;
+        var key = FormattableString.Invariant($"{id:N}/{pid}/{started}/{image.ToUpperInvariant()}/{window}");
+        return new Ticket(id, pid, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key))));
     }
 
-    public bool Locate(Guid id)
+    public bool Locate()
     {
         if (!Matches()) return false;
         nint found = 0;
@@ -44,48 +46,33 @@ internal sealed class ViewerWindow(Process process, string image)
             return false;
         }, 0);
         if (!Owned(found)) return false;
-        if (window != found)
-        {
-            window = found;
-            if (SetPropW(window, Marker(id, window), 1)) SetPropW(window, Managed, 1);
-        }
+        window = found;
         return true;
     }
 
-    public bool Activate(Guid id)
+    public bool Activate()
     {
-        if (!Locate(id)) return false;
+        if (!Locate()) return false;
         if (IsIconic(window) && Owned(window)) ShowWindowAsync(window, 9); // SW_RESTORE
         return Owned(window) && SetForegroundWindow(window);
     }
 
-    public static IEnumerable<(Guid Id, Process Process, string Image)> Recover(IEnumerable<Guid> ids, Func<string, bool> trusted)
+    public static ViewerLaunch? Recover(Ticket ticket, Func<string, bool> trusted)
     {
-        var windows = new List<nint>();
-        EnumWindows((hwnd, _) =>
+        Process? candidate = null;
+        try
         {
-            if (GetPropW(hwnd, Managed) == 1 && IsWindowVisible(hwnd)) windows.Add(hwnd);
-            return true;
-        }, 0);
-        foreach (var hwnd in windows)
-        {
-            Process? candidate = null;
-            string path = "";
-            Guid match = default;
-            try
-            {
-                candidate = Process.GetProcessById(Owner(hwnd));
-                _ = candidate.Handle;
-                path = candidate.MainModule?.FileName ?? "";
-                var identity = new ViewerWindow(candidate, path);
-                match = ids.FirstOrDefault(id => GetPropW(hwnd, identity.Marker(id, hwnd)) == 1);
-                if (match == default || !trusted(path) || !identity.Matches() || !identity.Owned(hwnd))
-                    match = default;
-            }
-            catch (Exception) { match = default; }
-            if (match != default) yield return (match, candidate!, path);
-            else candidate?.Dispose();
+            candidate = Process.GetProcessById(ticket.Pid);
+            _ = candidate.Handle;
+            var path = candidate.MainModule?.FileName ?? "";
+            var identity = new ViewerWindow(candidate, path);
+            // Locate enumerates this desktop. Never open a path from a saved record.
+            if (identity.Snapshot(ticket.Id) == ticket && trusted(path) && identity.Matches())
+                return new ViewerLaunch(candidate, Image: path);
         }
+        catch (Exception) { /* A stale, inaccessible or exited process cannot be recovered. */ }
+        candidate?.Dispose();
+        return null;
     }
 
     private delegate bool WindowCallback(nint hwnd, nint data);
@@ -96,8 +83,4 @@ internal sealed class ViewerWindow(Process process, string image)
     [DllImport("user32.dll")] private static extern bool IsIconic(nint hwnd);
     [DllImport("user32.dll")] private static extern bool ShowWindowAsync(nint hwnd, int command);
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(nint hwnd);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
-    private static extern bool SetPropW(nint hwnd, string name, nint value);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
-    private static extern nint GetPropW(nint hwnd, string name);
 }

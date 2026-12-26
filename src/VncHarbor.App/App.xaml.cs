@@ -39,7 +39,7 @@ public partial class App : Application
                 var directoryPath = AppPaths.DataDirectory;
                 var vault = new WindowsCredentialStore();
                 var installation = new ViewerInstallation(directoryPath);
-                sessions = new ViewerSessions(new ViewerLauncher(installation, vault).StartAsync);
+                sessions = new ViewerSessions(new ViewerLauncher(installation, vault).StartAsync, directoryPath);
                 model = new ShellViewModel(new JsonConnectionRepository(directoryPath, vault), sessions,
                     installation: installation);
                 sessions.Recover(model.Items.Select(t => t.Profile.Id).ToArray());

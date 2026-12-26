@@ -1,5 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.IO;
+using System.Text.Json;
 using VncHarbor.Core;
 
 namespace VncHarbor.App;
@@ -7,7 +9,8 @@ namespace VncHarbor.App;
 internal enum ViewerState { Closed, Starting, Open }
 
 // All transitions run on the WPF dispatcher. Reserve the ID before the first await.
-internal sealed class ViewerSessions(Func<ConnectionProfile, CancellationToken, Task<ViewerLaunch>> start) : IDisposable
+internal sealed class ViewerSessions(Func<ConnectionProfile, CancellationToken, Task<ViewerLaunch>> start,
+    string? directory = null) : IDisposable
 {
     private readonly Dictionary<Guid, Process?> active = [];
     private readonly Dictionary<Guid, ViewerWindow> windows = [];
@@ -18,6 +21,8 @@ internal sealed class ViewerSessions(Func<ConnectionProfile, CancellationToken, 
     public ViewerState State(Guid id) => windows.ContainsKey(id) ? ViewerState.Open :
         active.ContainsKey(id) ? ViewerState.Starting : ViewerState.Closed;
 
+    private string Tickets => Path.Combine(directory!, "sessions.json");
+
     public void Recover(IEnumerable<Guid> ids, Func<string, bool>? trusted = null)
     {
         static bool Verified(string path)
@@ -25,10 +30,17 @@ internal sealed class ViewerSessions(Func<ConnectionProfile, CancellationToken, 
             using var image = ViewerImage.Verify(path, "Running");
             return image != null;
         }
-        foreach (var (id, process, path) in ViewerWindow.Recover(ids, trusted ?? Verified))
+        if (directory == null || !File.Exists(Tickets)) return;
+        ViewerWindow.Ticket?[] tickets;
+        try { tickets = JsonSerializer.Deserialize<ViewerWindow.Ticket?[]>(File.ReadAllBytes(Tickets)) ?? []; }
+        catch (Exception) { return; }
+        var known = ids.ToHashSet();
+        foreach (var ticket in tickets)
         {
-            if (!active.TryAdd(id, process)) { process.Dispose(); continue; }
-            _ = WatchAsync(id, process, path);
+            if (ticket == null || !known.Contains(ticket.Id) || active.ContainsKey(ticket.Id)) continue;
+            if (ViewerWindow.Recover(ticket, trusted ?? Verified) is not { Process: { } process } launch) continue;
+            active.Add(ticket.Id, process);
+            _ = WatchAsync(ticket.Id, process, launch.Image!);
         }
     }
 
@@ -39,7 +51,7 @@ internal sealed class ViewerSessions(Func<ConnectionProfile, CancellationToken, 
         if (active.TryGetValue(id, out var current))
         {
             if (current is null || current.HasExited || !windows.TryGetValue(id, out var window)) return;
-            try { if (window.Activate(id)) return; }
+            try { if (window.Activate()) return; }
             catch (Exception e) when (e is Win32Exception or InvalidOperationException) { }
             Changed?.Invoke(id, ViewerState.Open, "Could not bring TigerVNC forward. Check the taskbar and try again.");
             return;
@@ -79,7 +91,7 @@ internal sealed class ViewerSessions(Func<ConnectionProfile, CancellationToken, 
                 try
                 {
                     window ??= new ViewerWindow(process, path);
-                    if (window.Locate(id))
+                    if (window.Locate())
                     {
                         windows[id] = window;
                         Changed?.Invoke(id, ViewerState.Open, null);
@@ -113,14 +125,25 @@ internal sealed class ViewerSessions(Func<ConnectionProfile, CancellationToken, 
 
     public void Dispose()
     {
+        if (lifetime.IsCancellationRequested) return;
         lifetime.Cancel();
-        foreach (var (id, process) in active)
+        if (directory != null)
         {
-            // The desktop HWND may have replaced an authentication dialog since launch.
-            try { if (windows.TryGetValue(id, out var window)) window.Locate(id); }
-            catch (Exception) { }
-            process?.Dispose();
+            var tickets = new List<ViewerWindow.Ticket>();
+            foreach (var (id, window) in windows)
+            {
+                // The desktop HWND may have replaced the initial authentication dialog.
+                try { if (window.Snapshot(id) is { } ticket) tickets.Add(ticket); }
+                catch (Exception) { }
+            }
+            try
+            {
+                if (tickets.Count == 0) File.Delete(Tickets);
+                else File.WriteAllBytes(Tickets, JsonSerializer.SerializeToUtf8Bytes(tickets));
+            }
+            catch (Exception) { /* Recovery is best effort. Never hold up exit. */ }
         }
+        foreach (var process in active.Values) process?.Dispose();
         lifetime.Dispose();
     }
 }
