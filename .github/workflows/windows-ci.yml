@@ -64,27 +64,64 @@ jobs:
             artifacts/VncHarbor-win-x64.zip.sha256
           if-no-files-found: error
           retention-days: 7
-      - name: Smoke test published app from clean extraction
+      - name: Smoke test published UI from clean extraction
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $dir = Join-Path $env:RUNNER_TEMP 'VncHarbor-smoke'
+          $shots = Join-Path $PWD 'artifacts/shell-preview'
+          $stdout = Join-Path $env:RUNNER_TEMP 'VncHarbor-smoke.stdout.txt'
+          $stderr = Join-Path $env:RUNNER_TEMP 'VncHarbor-smoke.stderr.txt'
           Expand-Archive -Path artifacts/VncHarbor-win-x64.zip -DestinationPath $dir
           $exe = Join-Path $dir 'VncHarbor.App.exe'
-          $shot = Join-Path $PWD 'artifacts/shell-preview.png'
-          $proc = Start-Process -FilePath $exe -ArgumentList @('--smoke-test', '--screenshot', ('"{0}"' -f $shot)) -WorkingDirectory $dir -PassThru
-          if (!$proc.WaitForExit(45000)) {
-            Stop-Process -Id $proc.Id -Force
+          $proc = Start-Process -FilePath $exe -ArgumentList @('--smoke-test', '--screenshot-dir', ('"{0}"' -f $shots)) -WorkingDirectory $dir -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru
+          if (!$proc.WaitForExit(90000)) {
+            Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
             throw "Published app smoke test timed out."
           }
+          Get-Content $stdout, $stderr
           Write-Host "Published app smoke exit code: $($proc.ExitCode)"
           if ($proc.ExitCode -ne 0) { throw "App smoke test failed (exit code $($proc.ExitCode))." }
-      - name: Upload synthetic shell preview
+
+          $required = @('01-light-cards.png', '02-dark-cards.png', '03-list.png', '04-compact.png', '05-wide.png', '06-empty.png', '07-high-dpi.png', '08-no-results.png')
+          foreach ($name in $required) {
+            if (!(Test-Path -LiteralPath (Join-Path $shots $name) -PathType Leaf)) {
+              throw "Missing required smoke snapshot: $name"
+            }
+          }
+
+          $sizes = @{}
+          $hashes = [System.Collections.Generic.HashSet[string]]::new()
+          $summary = @('### App-rendered synthetic UI snapshots', '', '| Screenshot | Pixels |', '|---|---:|')
+          foreach ($shot in (Get-ChildItem -LiteralPath $shots -File -Filter '*.png' | Sort-Object Name)) {
+            [byte[]] $header = Get-Content -LiteralPath $shot.FullName -AsByteStream -TotalCount 24
+            if ($header.Length -ne 24 -or ($header[0..7] -join ',') -ne '137,80,78,71,13,10,26,10' -or [Text.Encoding]::ASCII.GetString($header, 12, 4) -ne 'IHDR') {
+              throw "Invalid PNG header: $($shot.Name)"
+            }
+            $width = $header[16] * 16777216 + $header[17] * 65536 + $header[18] * 256 + $header[19]
+            $height = $header[20] * 16777216 + $header[21] * 65536 + $header[22] * 256 + $header[23]
+            if ($width -lt 600 -or $height -lt 400) { throw "Snapshot is too small: $($shot.Name), ${width}x${height} px" }
+            if (!$hashes.Add((Get-FileHash -LiteralPath $shot.FullName -Algorithm SHA256).Hash)) {
+              throw "Duplicate snapshot: $($shot.Name)"
+            }
+            $sizes[$shot.Name] = @{ Width = $width; Height = $height }
+            Write-Host "$($shot.Name): ${width}x${height} px"
+            $summary += "| $($shot.Name) | ${width}x${height} |"
+          }
+          $compact = $sizes['04-compact.png']
+          $default = $sizes['01-light-cards.png']
+          $wide = $sizes['05-wide.png']
+          if (!($compact.Width -lt $default.Width -and $default.Width -lt $wide.Width -and
+                $compact.Height -lt $default.Height -and $default.Height -lt $wide.Height)) {
+            throw "Compact, default, and wide snapshots did not have distinct ascending dimensions."
+          }
+          $summary | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8
+      - name: Upload synthetic UI snapshots
         if: always()
         uses: actions/upload-artifact@v7.0.2
         with:
           name: shell-preview
-          path: artifacts/shell-preview.png
+          path: artifacts/shell-preview/*.png
           if-no-files-found: ignore
           retention-days: 7
       - name: Upload test results

@@ -2,223 +2,134 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="VncHarbor" Width="1070" Height="680" MinWidth="800" MinHeight="570"
-        WindowStartupLocation="CenterScreen" Background="{DynamicResource Canvas}"
-        Foreground="{DynamicResource PrimaryText}" FontFamily="Segoe UI Variable Text, Segoe UI"
-        FontSize="13" UseLayoutRounding="True" SnapsToDevicePixels="True">
-  <Grid Background="{DynamicResource Canvas}">
-    <Grid.ColumnDefinitions>
-      <ColumnDefinition Width="198"/>
-      <ColumnDefinition Width="*"/>
-    </Grid.ColumnDefinitions>
-
-    <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Outline}" BorderThickness="0,0,1,0">
-      <Grid Margin="17,25,17,19">
-        <Grid.RowDefinitions>
-          <RowDefinition Height="Auto"/>
-          <RowDefinition Height="*"/>
-          <RowDefinition Height="Auto"/>
-        </Grid.RowDefinitions>
-        <StackPanel Orientation="Horizontal" Margin="2,0,0,34">
-          <Border Width="37" Height="37" Background="{DynamicResource Selection}" CornerRadius="11" Margin="0,0,11,0">
-            <Path Stroke="{DynamicResource Accent}" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
-                  Data="M 2,4 H 18 V 14 H 2 Z M 10,14 V 18 M 6,18 H 14 M 7,9 L 9,11 L 13,7"
-                  Stretch="Uniform" Width="24" Height="22" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-          </Border>
-          <StackPanel VerticalAlignment="Center">
-            <TextBlock Text="VncHarbor" FontSize="17" FontWeight="SemiBold"/>
-            <TextBlock Text="REMOTE WORKSPACE" Style="{StaticResource Label}" FontSize="9" Margin="0,2,0,0"/>
-          </StackPanel>
+        WindowStartupLocation="CenterScreen" Background="{DynamicResource Canvas}" Foreground="{DynamicResource PrimaryText}"
+        FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="{StaticResource BodySize}"
+        UseLayoutRounding="True" SnapsToDevicePixels="True" TextOptions.TextFormattingMode="Display"
+        PreviewKeyDown="OnWindowKey" SizeChanged="OnWindowSizeChanged">
+  <Grid x:Name="Shell" Background="{DynamicResource Canvas}">
+    <Grid.ColumnDefinitions><ColumnDefinition x:Name="SidebarWidth" Width="190"/><ColumnDefinition/></Grid.ColumnDefinitions>
+    <Border Background="{DynamicResource Navigation}" BorderBrush="{DynamicResource Outline}" BorderThickness="0,0,1,0">
+      <Grid Margin="12,18,12,12"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+        <StackPanel Orientation="Horizontal" Margin="6,0,0,21">
+          <Grid Width="30" Height="30">
+            <Border Background="{DynamicResource AccentStrong}" CornerRadius="8"/>
+            <Path Data="M4,14 L7,4 H10 L13,14 M6,8 H11 M2,15 Q5,13.5 8.5,15 T15,15 M7,3 H10"
+                  Style="{StaticResource LineIcon}" Stroke="{DynamicResource OnAccent}" Width="19" Height="19"/>
+          </Grid>
+          <TextBlock Text="VncHarbor" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center" Margin="9,0,0,0"/>
         </StackPanel>
-
-        <StackPanel Grid.Row="1">
-          <TextBlock Text="WORKSPACE" Style="{StaticResource Label}" Margin="9,0,0,9"/>
-          <Button Command="{Binding Navigate}" CommandParameter="All connections" AutomationProperties.Name="All connections">
-            <Button.Style>
-              <Style TargetType="Button" BasedOn="{StaticResource NavButton}">
-                <Style.Triggers><DataTrigger Binding="{Binding ActiveSection}" Value="All connections"><Setter Property="Background" Value="{DynamicResource Selection}"/><Setter Property="Foreground" Value="{DynamicResource Accent}"/></DataTrigger></Style.Triggers>
-              </Style>
-            </Button.Style>
-            <StackPanel Orientation="Horizontal">
-              <TextBlock Text="&#xE80F;" Style="{StaticResource SmallIcon}" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Margin="0,0,10,0"/>
-              <TextBlock Text="All connections" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
-            </StackPanel>
-          </Button>
-          <Button Command="{Binding Navigate}" CommandParameter="Favorites" AutomationProperties.Name="Favorites">
-            <Button.Style>
-              <Style TargetType="Button" BasedOn="{StaticResource NavButton}">
-                <Style.Triggers><DataTrigger Binding="{Binding ActiveSection}" Value="Favorites"><Setter Property="Background" Value="{DynamicResource Selection}"/><Setter Property="Foreground" Value="{DynamicResource Accent}"/></DataTrigger></Style.Triggers>
-              </Style>
-            </Button.Style>
-            <StackPanel Orientation="Horizontal">
-              <TextBlock Text="&#xE734;" Style="{StaticResource SmallIcon}" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Margin="0,0,10,0"/>
-              <TextBlock Text="Favorites" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
-            </StackPanel>
-          </Button>
-          <Button Command="{Binding Navigate}" CommandParameter="Groups" AutomationProperties.Name="Groups">
-            <Button.Style>
-              <Style TargetType="Button" BasedOn="{StaticResource NavButton}">
-                <Style.Triggers><DataTrigger Binding="{Binding ActiveSection}" Value="Groups"><Setter Property="Background" Value="{DynamicResource Selection}"/><Setter Property="Foreground" Value="{DynamicResource Accent}"/></DataTrigger></Style.Triggers>
-              </Style>
-            </Button.Style>
-            <StackPanel Orientation="Horizontal">
-              <TextBlock Text="&#xE8B7;" Style="{StaticResource SmallIcon}" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Margin="0,0,10,0"/>
-              <TextBlock Text="Groups" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
-            </StackPanel>
-          </Button>
-        </StackPanel>
-
-        <StackPanel Grid.Row="2" Margin="9,0,0,0">
-          <TextBlock Text="LOCAL WORKSPACE" Style="{StaticResource Label}"/>
-          <TextBlock Text="Windows desktop" Style="{StaticResource Muted}" FontSize="11" Margin="0,4,0,0"/>
-        </StackPanel>
+        <ItemsControl Grid.Row="1" ItemsSource="{Binding PrimaryNav}" ItemTemplate="{StaticResource NavEntryTemplate}"/>
+        <DockPanel Grid.Row="2" Margin="10,20,2,3" LastChildFill="True">
+          <Button DockPanel.Dock="Right" Command="{Binding AddGroup}" Style="{StaticResource IconButton}" Width="30" Height="30"
+                  AutomationProperties.Name="New group" ToolTip="New group"><Path Style="{StaticResource LineIcon}" Data="{StaticResource AddIcon}" Width="12" Height="12"/></Button>
+          <TextBlock Text="Groups" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{DynamicResource MutedText}"/>
+        </DockPanel>
+        <ScrollViewer Grid.Row="3" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+          <ItemsControl ItemsSource="{Binding GroupNav}" ItemTemplate="{StaticResource NavEntryTemplate}"/>
+        </ScrollViewer>
       </Grid>
     </Border>
 
-    <Grid Grid.Column="1" Margin="28,26,28,22">
-      <Grid.RowDefinitions>
-        <RowDefinition Height="Auto"/>
-        <RowDefinition Height="Auto"/>
-        <RowDefinition Height="*"/>
-        <RowDefinition Height="Auto"/>
-      </Grid.RowDefinitions>
-      <Grid Margin="0,0,0,18">
-        <Grid.ColumnDefinitions>
-          <ColumnDefinition Width="*"/>
-          <ColumnDefinition Width="Auto"/>
-        </Grid.ColumnDefinitions>
-        <StackPanel>
-          <TextBlock Text="{Binding ActiveSection}" FontSize="30" FontWeight="SemiBold" />
-          <TextBlock Text="{Binding SectionDescription}" Style="{StaticResource Muted}" Margin="0,5,0,0" TextWrapping="Wrap"/>
-        </StackPanel>
-        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top" Margin="10,2,0,0">
-          <Button Content="+ New connection" Style="{StaticResource PrimaryButton}"
-                  Command="{Binding AddConnection}" AutomationProperties.Name="New connection"/>
-          <Button Command="{Binding ToggleSettings}" Style="{StaticResource ShellButton}" ToolTip="Appearance"
-                  AutomationProperties.Name="Appearance settings" Margin="7,0,0,0" Width="36" Padding="0">
-            <TextBlock Text="&#xE713;" Style="{StaticResource SmallIcon}" Foreground="{DynamicResource MutedText}"/>
-          </Button>
-        </StackPanel>
-      </Grid>
-
-      <Grid Grid.Row="1" Margin="0,0,0,14">
-        <Grid.ColumnDefinitions>
-          <ColumnDefinition Width="*"/>
-          <ColumnDefinition Width="Auto"/>
-        </Grid.ColumnDefinitions>
-        <Border MaxWidth="310" HorizontalAlignment="Left" Background="{DynamicResource Surface}"
-                BorderBrush="{DynamicResource Outline}" BorderThickness="1" CornerRadius="8">
-          <DockPanel MinWidth="230" Height="36" Margin="10,0,8,0">
-            <TextBlock DockPanel.Dock="Left" Text="&#xE721;" Style="{StaticResource SmallIcon}"
-                       Foreground="{DynamicResource MutedText}" Margin="0,0,8,0"/>
-            <Grid>
-              <TextBlock Text="Search connections" VerticalAlignment="Center" IsHitTestVisible="False">
-                <TextBlock.Style>
-                  <Style TargetType="TextBlock" BasedOn="{StaticResource Muted}">
-                    <Setter Property="Visibility" Value="Collapsed"/>
-                    <Style.Triggers><DataTrigger Binding="{Binding Text, ElementName=SearchBox}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers>
-                  </Style>
-                </TextBlock.Style>
-              </TextBlock>
-              <TextBox x:Name="SearchBox" Text="{Binding SearchTerm, UpdateSourceTrigger=PropertyChanged}"
-                       AutomationProperties.Name="Search connections" Background="Transparent" BorderThickness="0"
-                       VerticalContentAlignment="Center" Foreground="{DynamicResource PrimaryText}"/>
-            </Grid>
-          </DockPanel>
-        </Border>
-        <Border Grid.Column="1" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Outline}"
-                BorderThickness="1" CornerRadius="9" Padding="2">
-          <StackPanel Orientation="Horizontal">
-            <Button Content="Cards" Command="{Binding ChangeView}" CommandParameter="Cards" AutomationProperties.Name="Cards view">
-              <Button.Style>
-                <Style TargetType="Button" BasedOn="{StaticResource ShellButton}">
-                  <Setter Property="MinHeight" Value="30"/>
-                  <Style.Triggers><DataTrigger Binding="{Binding View}" Value="Cards"><Setter Property="Background" Value="{DynamicResource Selection}"/></DataTrigger></Style.Triggers>
-                </Style>
-              </Button.Style>
-            </Button>
-            <Button Content="List" Command="{Binding ChangeView}" CommandParameter="List" AutomationProperties.Name="List view">
-              <Button.Style>
-                <Style TargetType="Button" BasedOn="{StaticResource ShellButton}">
-                  <Setter Property="MinHeight" Value="30"/>
-                  <Style.Triggers><DataTrigger Binding="{Binding View}" Value="List"><Setter Property="Background" Value="{DynamicResource Selection}"/></DataTrigger></Style.Triggers>
-                </Style>
-              </Button.Style>
-            </Button>
-          </StackPanel>
-        </Border>
-      </Grid>
-
-      <Border Grid.Row="2" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Outline}"
-              BorderThickness="1" CornerRadius="15" Padding="18">
-        <Grid>
-          <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
-          </Grid.RowDefinitions>
-          <StackPanel Orientation="Horizontal" Visibility="{Binding IsListView, Converter={StaticResource BoolToVisibility}}">
-            <TextBlock Text="CONNECTION" Style="{StaticResource Label}" Width="200"/>
-            <TextBlock Text="ADDRESS" Style="{StaticResource Label}" Width="135"/>
-            <TextBlock Text="STATUS" Style="{StaticResource Label}"/>
-          </StackPanel>
-          <StackPanel Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Center">
-            <Border Width="81" Height="81" HorizontalAlignment="Center" CornerRadius="22"
-                    Background="{DynamicResource Selection}" Margin="0,0,0,16">
-              <Path Data="M 2,4 H 22 V 17 H 2 Z M 12,17 V 22 M 7,22 H 17 M 7,12 L 10,9 L 13,12 L 17,8"
-                    Stretch="Uniform" Width="42" Height="42" Stroke="{DynamicResource Accent}" StrokeThickness="1.8"
-                    StrokeLineJoin="Round" StrokeEndLineCap="Round" StrokeStartLineCap="Round"
-                    HorizontalAlignment="Center" VerticalAlignment="Center"/>
-            </Border>
-            <TextBlock Text="{Binding EmptyTitle}" HorizontalAlignment="Center" TextAlignment="Center"
-                       FontSize="22" FontWeight="SemiBold"/>
-            <TextBlock Text="{Binding EmptyDescription}" Style="{StaticResource Muted}" TextWrapping="Wrap"
-                       TextAlignment="Center" MaxWidth="360" Margin="0,8,0,18"/>
-            <Button Content="Add a connection" Command="{Binding AddConnection}" Style="{StaticResource PrimaryButton}"
-                    HorizontalAlignment="Center" AutomationProperties.Name="Add a connection"/>
-          </StackPanel>
-        </Grid>
-      </Border>
-
-      <DockPanel Grid.Row="3" Margin="1,12,1,0" LastChildFill="False">
-        <TextBlock Text="0 connections" Style="{StaticResource Muted}" DockPanel.Dock="Left"/>
-        <TextBlock Text="{Binding ViewDescription}" Style="{StaticResource Label}" DockPanel.Dock="Right"/>
-      </DockPanel>
-
-      <Border Grid.Row="2" Width="244" HorizontalAlignment="Right" VerticalAlignment="Top"
-              Background="{DynamicResource SubtleSurface}" BorderBrush="{DynamicResource Outline}" BorderThickness="1"
-              CornerRadius="13" Padding="15" Margin="0,0,0,0" Panel.ZIndex="2"
-              Visibility="{Binding IsSettingsVisible, Converter={StaticResource BoolToVisibility}}">
-        <StackPanel>
-          <DockPanel Margin="0,0,0,4" LastChildFill="False">
-            <TextBlock Text="Appearance" FontWeight="SemiBold" FontSize="16" DockPanel.Dock="Left" VerticalAlignment="Center"/>
-            <Button Content="×" Command="{Binding ToggleSettings}" Style="{StaticResource ShellButton}"
-                    DockPanel.Dock="Right" Padding="6,0" Width="28" MinHeight="26" AutomationProperties.Name="Close appearance settings"/>
-          </DockPanel>
-          <TextBlock Text="Theme" Style="{StaticResource Muted}" Margin="0,4,0,7"/>
-          <StackPanel Orientation="Horizontal">
-            <Button Content="System" Command="{Binding SelectTheme}" CommandParameter="System" AutomationProperties.Name="Follow system theme">
-              <Button.Style><Style TargetType="Button" BasedOn="{StaticResource ShellButton}"><Style.Triggers><DataTrigger Binding="{Binding Theme}" Value="System"><Setter Property="Background" Value="{DynamicResource Selection}"/></DataTrigger></Style.Triggers></Style></Button.Style>
-            </Button>
-            <Button Content="Light" Command="{Binding SelectTheme}" CommandParameter="Light" AutomationProperties.Name="Light theme">
-              <Button.Style><Style TargetType="Button" BasedOn="{StaticResource ShellButton}"><Style.Triggers><DataTrigger Binding="{Binding Theme}" Value="Light"><Setter Property="Background" Value="{DynamicResource Selection}"/></DataTrigger></Style.Triggers></Style></Button.Style>
-            </Button>
-            <Button Content="Dark" Command="{Binding SelectTheme}" CommandParameter="Dark" AutomationProperties.Name="Dark theme">
-              <Button.Style><Style TargetType="Button" BasedOn="{StaticResource ShellButton}"><Style.Triggers><DataTrigger Binding="{Binding Theme}" Value="Dark"><Setter Property="Background" Value="{DynamicResource Selection}"/></DataTrigger></Style.Triggers></Style></Button.Style>
-            </Button>
-          </StackPanel>
-        </StackPanel>
-      </Border>
-
-      <Border Grid.Row="2" VerticalAlignment="Bottom" HorizontalAlignment="Center" Panel.ZIndex="1"
-              Background="{DynamicResource SubtleSurface}" BorderBrush="{DynamicResource Outline}" BorderThickness="1"
-              CornerRadius="10" Padding="11,5" Margin="12" MaxWidth="440"
-              Visibility="{Binding IsNoticeVisible, Converter={StaticResource BoolToVisibility}}">
-        <DockPanel>
-          <Button DockPanel.Dock="Right" Content="Dismiss" Command="{Binding DismissNotice}"
-                  Style="{StaticResource ShellButton}" Padding="9,3" MinHeight="28" Margin="5,0,0,0"/>
-          <TextBlock Text="Connection editing is planned for the next milestone."
-                     VerticalAlignment="Center" TextWrapping="Wrap" Style="{StaticResource Muted}"/>
+    <Grid x:Name="Workspace" Grid.Column="1" Margin="{StaticResource PageInset}">
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+      <Grid x:Name="Header" Margin="0,0,0,18"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <Grid.ColumnDefinitions><ColumnDefinition x:Name="TitleLane" Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+        <DockPanel x:Name="SectionHeading" VerticalAlignment="Center" Margin="0,0,14,0" LastChildFill="True" MaxWidth="245">
+          <TextBlock DockPanel.Dock="Right" Text="{Binding CountLabel}" VerticalAlignment="Center" Margin="8,3,0,0" Foreground="{DynamicResource MutedText}"/>
+          <TextBlock Text="{Binding Heading}" ToolTip="{Binding Heading}" Style="{StaticResource Title}"/>
         </DockPanel>
-      </Border>
+        <Grid Grid.Column="1" x:Name="Commands"><Grid.ColumnDefinitions>
+          <ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
+        </Grid.ColumnDefinitions>
+          <Grid x:Name="SearchLane">
+          <Border x:Name="SearchFrame" Height="{StaticResource ControlHeight}" Width="290" MaxWidth="{Binding ActualWidth, ElementName=SearchLane}" HorizontalAlignment="Right" Background="{DynamicResource Surface}"
+                  BorderThickness="1" CornerRadius="{StaticResource ControlRadius}">
+            <Border.Style><Style TargetType="Border"><Setter Property="BorderBrush" Value="{DynamicResource Outline}"/>
+              <Style.Triggers><Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger></Style.Triggers>
+            </Style></Border.Style>
+            <Grid Margin="10,0,6,0"><Grid.ColumnDefinitions><ColumnDefinition Width="16"/><ColumnDefinition/></Grid.ColumnDefinitions>
+              <Path Style="{StaticResource LineIcon}" Data="{StaticResource SearchIcon}" Width="14" Height="14"/>
+              <Grid Grid.Column="1" Margin="8,0,0,0">
+                <TextBlock Text="Search connections" IsHitTestVisible="False" TextTrimming="CharacterEllipsis" VerticalAlignment="Center">
+                  <TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource Caption}"><Setter Property="Visibility" Value="Collapsed"/>
+                    <Style.Triggers><DataTrigger Binding="{Binding SearchTerm}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers>
+                  </Style></TextBlock.Style>
+                </TextBlock>
+                <TextBox x:Name="SearchBox" Text="{Binding SearchTerm, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Search connections"
+                         ToolTip="Search connections (Ctrl+F)" Background="Transparent" Foreground="{DynamicResource PrimaryText}" CaretBrush="{DynamicResource PrimaryText}"
+                         SelectionBrush="{DynamicResource Accent}" BorderThickness="0" Padding="0" VerticalContentAlignment="Center"/>
+              </Grid>
+            </Grid>
+          </Border>
+          </Grid>
+          <Button x:Name="SortButton" Grid.Column="1" Margin="5,0,3,0" Style="{StaticResource IconButton}" AutomationProperties.Name="Sort connections"
+                  ToolTip="{Binding Sort, StringFormat='Sort: {0}'}" Click="ShowMenu">
+            <Button.ContextMenu><ContextMenu Style="{StaticResource MenuSurface}" Opened="ReflectChoices">
+              <MenuItem Header="Recently used" Tag="Recently used" IsCheckable="True" Click="ChooseSort"/>
+              <MenuItem Header="Name" Tag="Name" IsCheckable="True" Click="ChooseSort"/>
+            </ContextMenu></Button.ContextMenu><Path Style="{StaticResource LineIcon}" Data="{StaticResource SortIcon}" />
+          </Button>
+          <Border Grid.Column="2" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Outline}"
+                  BorderThickness="1" CornerRadius="{StaticResource ControlRadius}" Padding="2" VerticalAlignment="Center">
+            <StackPanel Orientation="Horizontal"><Button x:Name="CardsButton" Command="{Binding ChangeView}" CommandParameter="Cards" AutomationProperties.Name="Cards view" ToolTip="Cards view (Ctrl+1)">
+              <Button.Style><Style TargetType="Button" BasedOn="{StaticResource IconButton}"><Setter Property="Height" Value="30"/><Setter Property="Width" Value="32"/>
+                <Style.Triggers><DataTrigger Binding="{Binding View}" Value="Cards"><Setter Property="Background" Value="{DynamicResource Selection}"/></DataTrigger></Style.Triggers>
+              </Style></Button.Style><Path Style="{StaticResource LineIcon}" Data="{StaticResource CardsIcon}" />
+            </Button>
+            <Button x:Name="ListButton" Command="{Binding ChangeView}" CommandParameter="List" AutomationProperties.Name="List view" ToolTip="List view (Ctrl+2)">
+              <Button.Style><Style TargetType="Button" BasedOn="{StaticResource IconButton}"><Setter Property="Height" Value="30"/><Setter Property="Width" Value="32"/>
+                <Style.Triggers><DataTrigger Binding="{Binding View}" Value="List"><Setter Property="Background" Value="{DynamicResource Selection}"/></DataTrigger></Style.Triggers>
+              </Style></Button.Style><Path Style="{StaticResource LineIcon}" Data="{StaticResource ListIcon}" />
+            </Button></StackPanel>
+          </Border>
+          <Button x:Name="NewButton" Grid.Column="3" Margin="9,0,0,0" Style="{StaticResource PrimaryButton}" Command="{Binding AddConnection}"
+                  AutomationProperties.Name="New connection" ToolTip="New connection">
+            <StackPanel Orientation="Horizontal"><Path x:Name="NewButtonIcon" Style="{StaticResource LineIcon}" Data="{StaticResource AddIcon}" Width="13" Height="13" Stroke="{DynamicResource OnAccent}"/>
+              <TextBlock x:Name="NewButtonLabel" Text="New" VerticalAlignment="Center" Margin="6,0,0,0"/>
+            </StackPanel>
+          </Button>
+          <Button x:Name="AppearanceButton" Grid.Column="4" Margin="4,0,0,0" Style="{StaticResource IconButton}" ToolTip="Appearance"
+                  AutomationProperties.Name="Appearance" Click="ShowMenu">
+            <Button.ContextMenu><ContextMenu Style="{StaticResource MenuSurface}" Opened="ReflectChoices">
+              <MenuItem Header="Follow system theme" Tag="System" IsCheckable="True" Click="ChooseTheme"/>
+              <MenuItem Header="Light theme" Tag="Light" IsCheckable="True" Click="ChooseTheme"/>
+              <MenuItem Header="Dark theme" Tag="Dark" IsCheckable="True" Click="ChooseTheme"/>
+            </ContextMenu></Button.ContextMenu><Path Style="{StaticResource LineIcon}" Data="{StaticResource SettingsIcon}" />
+          </Button>
+        </Grid>
+      </Grid>
+      <Grid Grid.Row="1">
+        <Grid Visibility="{Binding HasItems, Converter={StaticResource BoolToVisibility}}">
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+          <DockPanel x:Name="TableHead" Margin="11,0,11,6" LastChildFill="True" Visibility="{Binding IsListView,Converter={StaticResource BoolToVisibility}}">
+            <TextBlock DockPanel.Dock="Right" Text="Window" Width="75" Style="{StaticResource Caption}"/>
+            <TextBlock x:Name="LastColumnHeader" DockPanel.Dock="Right" Text="Last used" Width="92" Style="{StaticResource Caption}"/>
+            <TextBlock x:Name="GroupColumnHeader" DockPanel.Dock="Right" Text="Group" Width="112" Style="{StaticResource Caption}"/>
+            <TextBlock Text="Connection" Style="{StaticResource Caption}"/>
+          </DockPanel>
+          <ListBox Grid.Row="1" x:Name="ConnectionList" Style="{StaticResource Catalogue}" ItemsSource="{Binding Items}"
+                   SelectedItem="{Binding Selected, Mode=TwoWay}" AutomationProperties.Name="Connections" ContextMenuOpening="BeforeDetailsMenu" ScrollViewer.ScrollChanged="OnListScrollChanged"
+                   PreviewMouseRightButtonDown="SelectUnderPointer">
+            <ListBox.ContextMenu><ContextMenu Style="{StaticResource MenuSurface}">
+              <MenuItem Header="Connection details" Click="ShowDetails"/>
+              <MenuItem Header="Copy address" Click="CopyAddress"/>
+            </ContextMenu></ListBox.ContextMenu>
+          </ListBox>
+        </Grid>
+        <StackPanel Visibility="{Binding IsEmpty,Converter={StaticResource BoolToVisibility}}" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="14">
+          <Border Width="55" Height="55" CornerRadius="14" Background="{DynamicResource Selection}" HorizontalAlignment="Center">
+            <Path Style="{StaticResource LineIcon}" Data="{StaticResource DesktopIcon}" Width="26" Height="23" Stroke="{DynamicResource Accent}"/>
+          </Border>
+          <TextBlock Text="{Binding EmptyTitle}" FontSize="19" FontWeight="SemiBold" TextAlignment="Center" Margin="0,14,0,4"/>
+          <TextBlock Text="{Binding EmptyHint}" TextAlignment="Center" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
+        </StackPanel>
+        <Border Visibility="{Binding HasNotice,Converter={StaticResource BoolToVisibility}}" VerticalAlignment="Bottom" HorizontalAlignment="Center"
+                MaxWidth="440" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Outline}" BorderThickness="1" CornerRadius="{StaticResource CardRadius}" Padding="12,6" Margin="8">
+          <DockPanel><Button DockPanel.Dock="Right" Content="Dismiss" Style="{StaticResource CommandButton}" Command="{Binding DismissNotice}"/>
+            <TextBlock Text="{Binding Notice}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,8,0"/>
+          </DockPanel>
+        </Border>
+      </Grid>
     </Grid>
   </Grid>
 </Window>

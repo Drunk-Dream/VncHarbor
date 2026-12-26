@@ -21,18 +21,19 @@ internal static class ThemePalette
 
     public static void Apply(ResourceDictionary resources, bool dark)
     {
-        Brush("Canvas", "#F6F7FB", "#141620");
-        Brush("Surface", "#FFFFFF", "#1B1E2A");
-        Brush("SubtleSurface", "#F5F6FD", "#242738");
-        Brush("Outline", "#DFE3F0", "#363B50");
-        Brush("PrimaryText", "#192237", "#Eff1FA");
-        Brush("MutedText", "#56627D", "#A9B2CC");
-        Brush("Accent", "#394DBC", "#A8B4FF");
-        Brush("AccentStrong", "#374DBA", "#ACB6FF");
-        Brush("AccentHover", "#2A3FA5", "#C6CDFF");
-        Brush("OnAccent", "#FFFFFF", "#111B4B");
-        Brush("Selection", "#E7EBFF", "#30395A");
-        Brush("HoverFill", "#EFF1F8", "#2A2F41");
+        Brush("Canvas", "#F6F7FA", "#151922");
+        Brush("Navigation", "#FBFCFE", "#191E29");
+        Brush("Surface", "#FFFFFF", "#202632");
+        Brush("SubtleSurface", "#E9EDF3", "#2A3241");
+        Brush("Outline", "#DDE2E9", "#394253");
+        Brush("PrimaryText", "#1C2638", "#EAF0F9");
+        Brush("MutedText", "#546276", "#AFBDCF");
+        Brush("Accent", "#4058AF", "#B3C3FF");
+        Brush("AccentStrong", "#425DB4", "#ADBEFA");
+        Brush("OnAccent", "#FFFFFF", "#152451");
+        Brush("Selection", "#E5EBFB", "#303E61");
+        Brush("HoverFill", "#EDF1F8", "#2A3446");
+        Brush("OpenState", "#167364", "#79D2B1");
         resources["ThemeName"] = dark ? ShellViewModel.DarkTheme : ShellViewModel.LightTheme;
 
         void Brush(string label, string light, string night)
