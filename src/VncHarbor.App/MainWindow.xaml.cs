@@ -9,6 +9,7 @@ namespace VncHarbor.App;
 public partial class MainWindow : Window
 {
     private ShellViewModel? Model => DataContext as ShellViewModel;
+    internal ManagerLifecycle? Lifecycle { get; set; }
     public MainWindow() => InitializeComponent();
 
     private void OnWindowSizeChanged(object sender, SizeChangedEventArgs e) => Adapt(Shell.ActualWidth);
@@ -87,6 +88,18 @@ public partial class MainWindow : Window
         menu.PlacementTarget = button;
         menu.Placement = PlacementMode.Bottom;
         menu.IsOpen = true;
+    }
+
+    private void ConfigureApplication(object sender, RoutedEventArgs e)
+    {
+        if (Lifecycle is not { } lifecycle)
+        {
+            Model?.ShowNotice("Application settings are disabled in preview mode.");
+            return;
+        }
+        var dialog = new ApplicationDialog(lifecycle) { Owner = this };
+        if (dialog.ShowDialog() == true) Model?.ShowNotice("Application settings saved.");
+        AppearanceButton.Focus();
     }
 
     private void ConfigureViewer(object sender, RoutedEventArgs e)
