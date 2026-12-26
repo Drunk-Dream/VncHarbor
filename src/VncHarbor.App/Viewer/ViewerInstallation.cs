@@ -1,4 +1,6 @@
 using System.IO;
+using System.Net.Http;
+using System.Security.Cryptography;
 using System.Runtime.InteropServices;
 using System.Diagnostics;
 using System.Reflection.PortableExecutable;
@@ -29,6 +31,13 @@ internal sealed class ViewerImage : IDisposable
     public System.Version? ParsedVersion { get; }
     public bool SupportsAutomaticPassword => TigerVncArguments.SupportsAutomaticPassword(ParsedVersion);
     public void Dispose() => file.Dispose();
+
+    internal bool MatchesSha256(string expected)
+    {
+        if (file.Length is <= 0 or > 64*1024*1024) return false;
+        file.Position = 0;
+        return StringComparer.OrdinalIgnoreCase.Equals(Convert.ToHexString(SHA256.HashData(file)), expected);
+    }
 
     public static bool Local(string path) => Path.IsPathFullyQualified(path) && path.Length > 3 &&
         char.IsAsciiLetter(path[0]) && path[1] == ':' && !path.AsSpan(2).Contains(':') &&
@@ -78,8 +87,20 @@ internal sealed class ViewerImage : IDisposable
     private static extern uint GetFinalPathNameByHandleW(SafeFileHandle handle, StringBuilder path, int length, int flags);
 }
 
-internal sealed class ViewerInstallation(string directory)
+internal sealed class ViewerInstallation(string directory, HttpClient? transport = null)
 {
+    public const string ManagedSelection = "@managed";
+    public ManagedViewer Managed { get; } = new(directory,transport);
+
+    public ViewerImage? Resolve(string choice)
+    {
+        if (choice == ManagedSelection) return Managed.Resolve();
+        if (choice.Length != 0 && Managed.OwnsPath(choice)) return null;
+        var image = Find(choice);
+        if (image == null || !Managed.OwnsPath(image.FileName)) return image;
+        image.Dispose();
+        return null;
+    }
     private string Preference => Path.Combine(directory, "viewer.txt");
 
     public string ManualPath()
