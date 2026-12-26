@@ -42,7 +42,9 @@
             <Grid>
               <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
               <StackPanel>
-                <TabPanel IsItemsHost="True" KeyboardNavigation.TabIndex="0"/>
+                <!-- TabPanel implements overlapping stock tabs and excludes margins from its layout slots.
+                     Our separate rounded page selectors need ordinary non-overlapping layout. -->
+                <StackPanel Orientation="Horizontal" IsItemsHost="True" KeyboardNavigation.TabIndex="0"/>
                 <Border Height="1" Background="{DynamicResource Outline}" Margin="0,12,0,16"/>
               </StackPanel>
               <ContentPresenter x:Name="PART_SelectedContentHost" Grid.Row="1" ContentSource="SelectedContent"/>
