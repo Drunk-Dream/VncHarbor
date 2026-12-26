@@ -26,7 +26,7 @@ VncHarbor 将常用远程桌面连接集中在一个界面中，使用独立的 
 3. 打开 **Settings → TigerVNC Viewer**，检测已有 Viewer、选择可信的本地程序，或主动检查并下载官方发布版本。应用不会默认安装 Viewer。
 4. 点击 **New** 创建连接。主机填写域名、IPv4 或裸 IPv6 地址，TCP 端口单独填写（默认 5900）。双击连接打开远程桌面。
 
-便携 ZIP 不捆绑 TigerVNC 或 .NET Runtime，无需安装 VncHarbor 本身。
+便携 ZIP 不捆绑 TigerVNC 或 .NET Desktop Runtime，包含程序所需的 Windows API 投影依赖，无需安装 VncHarbor 本身。
 
 ## 数据、升级与安全
 

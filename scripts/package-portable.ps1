@@ -19,7 +19,7 @@ try {
         dotnet publish src/VncHarbor.App/VncHarbor.App.csproj -c Release -r win-x64 --self-contained false -o $stage.FullName
         if ($LASTEXITCODE -ne 0) { throw "Portable publish failed." }
         $exe = Join-Path $stage.FullName 'VncHarbor.exe'
-        $required = @('VncHarbor.exe','VncHarbor.dll','VncHarbor.Core.dll','VncHarbor.runtimeconfig.json','VncHarbor.deps.json')
+        $required = @('VncHarbor.exe','VncHarbor.dll','VncHarbor.Core.dll','VncHarbor.runtimeconfig.json','VncHarbor.deps.json','Microsoft.Windows.SDK.NET.dll','WinRT.Runtime.dll')
         foreach ($file in $required) {
             if (!(Test-Path -LiteralPath (Join-Path $stage.FullName $file) -PathType Leaf)) { throw "Portable package is missing $file." }
         }
@@ -61,6 +61,45 @@ try {
         @("$hostId $hostVersion", 'Apphost license information: https://github.com/dotnet/core/blob/main/license-information-windows.md',
           'Install .NET 10 Desktop Runtime x64 independently: https://dotnet.microsoft.com/download/dotnet/10.0') |
             Set-Content -LiteralPath (Join-Path $notices 'runtime-sources.txt') -Encoding utf8
+
+        # WinRT projection assemblies are an application dependency, not the
+        # Desktop Runtime. Verify the exact SDK pack used by the build and
+        # retain its licensing reference and the C#/WinRT MIT notice.
+        $deps = Get-Content -LiteralPath (Join-Path $stage.FullName 'VncHarbor.deps.json') -Raw | ConvertFrom-Json
+        $projection = @($deps.libraries.PSObject.Properties.Name | Where-Object { $_ -match '^runtimepack\.Microsoft\.Windows\.SDK\.NET\.Ref/' })
+        if ($projection.Count -ne 1) { throw "Cannot identify the resolved Windows SDK projection pack." }
+        $sdkId = 'Microsoft.Windows.SDK.NET.Ref'
+        $sdkVersion = $projection[0].Split('/')[1]
+        $assets = Get-Content -LiteralPath src/VncHarbor.App/obj/project.assets.json -Raw | ConvertFrom-Json
+        $sdkPack = @($assets.packageFolders.PSObject.Properties.Name | ForEach-Object {
+            Join-Path $_ "$($sdkId.ToLowerInvariant())/$sdkVersion"
+        }) | Where-Object { Test-Path -LiteralPath $_ -PathType Container } | Select-Object -First 1
+        if (!$sdkPack) { throw "Cannot locate Windows SDK projection pack $sdkVersion." }
+        $spec = @(Get-ChildItem -LiteralPath $sdkPack -File -Filter '*.nuspec')
+        if ($spec.Count -ne 1) { throw "Missing resolved Windows SDK package metadata." }
+        [xml] $sdkMetadata = Get-Content -LiteralPath $spec[0].FullName -Raw
+        if ([string]$sdkMetadata.package.metadata.version -ne $sdkVersion -or
+            [string]$sdkMetadata.package.metadata.licenseUrl -ne 'https://aka.ms/WinSDKLicenseURL') {
+            throw "Windows SDK package license metadata changed; review before packaging."
+        }
+        $sdkProvenance = @("$sdkId $sdkVersion", "Official package: https://www.nuget.org/packages/$sdkId/$sdkVersion",
+            'Package license: https://aka.ms/WinSDKLicenseURL',
+            'Windows SDK terms: https://learn.microsoft.com/en-us/legal/windows-sdk/license',
+            'Windows SDK redistributable list: https://learn.microsoft.com/en-us/legal/windows-sdk/redist',
+            'Microsoft.Windows.SDK.NET.dll: projection of Windows system APIs.',
+            'WinRT.Runtime.dll: C#/WinRT runtime; see CsWinRT-MIT.txt.',
+            'Microsoft guidance: https://github.com/microsoft/WindowsAppSDK/discussions/4368',
+            'C#/WinRT source and license: https://github.com/microsoft/CsWinRT')
+        foreach ($dll in @('Microsoft.Windows.SDK.NET.dll','WinRT.Runtime.dll')) {
+            $binaryHash = (Get-FileHash -LiteralPath (Join-Path $stage.FullName $dll)).Hash
+            $original = @(Get-ChildItem -LiteralPath $sdkPack -Filter $dll -File -Recurse | Where-Object {
+                (Get-FileHash -LiteralPath $_.FullName).Hash -eq $binaryHash
+            })
+            if (!$original.Count) { throw "Published Windows SDK binary does not match resolved package: $dll." }
+            $sdkProvenance += "$dll SHA-256: $binaryHash"
+        }
+        $sdkProvenance | Set-Content -LiteralPath (Join-Path $notices 'windows-sdk-projection.txt') -Encoding utf8
+        Copy-Item -LiteralPath docs/licenses/CsWinRT-MIT.txt -Destination $notices
 
         Copy-Item -LiteralPath README.md,LICENSE -Destination $stage.FullName
         $images = Join-Path $stage.FullName 'docs/images'
