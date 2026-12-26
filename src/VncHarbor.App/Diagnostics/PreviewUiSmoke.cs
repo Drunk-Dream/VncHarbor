@@ -73,13 +73,13 @@ internal static class PreviewUiSmoke
             var tileA = Tile(model,a.Id);
             window.ConnectionList.SelectedItem = tileA;
             Require(model.Items.All(t => t.PreviewImage is null && t.PreviewTime is null),"New connection unexpectedly has a preview");
-            Require(store.Save(a.Id,first) && store.Save(b.Id,second),"Synthetic preview persistence failed");
+            Require(store.Save(a,first) && store.Save(b,second),"Synthetic preview persistence failed");
             Sync();
             Require(ReferenceEquals(model.Selected,tileA) && ReferenceEquals(Tile(model,a.Id),tileA) &&
                     tileA.PreviewTime == firstTime && Tile(model,b.Id).PreviewTime == laterTime &&
                     Tile(model,c.Id).PreviewImage is null,"Preview event changed selection or another connection");
             var original = tileA.PreviewImage;
-            Require(!store.Save(a.Id,new PreviewSnapshot(Png:[0,1,2,3],CapturedAt:laterTime)),
+            Require(!store.Save(a,new PreviewSnapshot(Png:[0,1,2,3],CapturedAt:laterTime)),
                 "Malformed preview was accepted");
             Sync();
             Require(ReferenceEquals(tileA.PreviewImage,original) && tileA.PreviewTime == firstTime,
@@ -100,7 +100,7 @@ internal static class PreviewUiSmoke
             clear.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent,clear));
             Sync();
             Require(ReferenceEquals(model.Selected,tileA) && tileA.PreviewImage is null && tileA.PreviewTime is null &&
-                store.Load(a.Id) is null && Tile(model,b.Id).PreviewTime == laterTime,
+                store.Load(a) is null && Tile(model,b.Id).PreviewTime == laterTime,
                 "Clear affected another connection or left a locked frame");
             model = Reload();
             Require(Tile(model,a.Id).PreviewImage is null && Surface(Tile(model,a.Id)).Frame is null &&
@@ -109,14 +109,29 @@ internal static class PreviewUiSmoke
             Shot("27-previews-cleared-dark");
 
             // Reusing a stable ID for a different endpoint must not carry the old desktop.
-            Require(model.SaveConnection(b with { Host = "replacement.example" }) is null &&
-                store.Load(b.Id) is null && Tile(model,b.Id).PreviewImage is null,
+            var replacement = b with { Host = "replacement.example", Username = "operator" };
+            Require(model.SaveConnection(replacement) is null &&
+                store.Load(b) is null && store.Load(replacement) is null &&
+                Tile(model,b.Id).PreviewImage is null,
                 "Editing the endpoint retained its old desktop");
-            Require(store.Save(b.Id,second),"Could not add a new sample frame for edited endpoint");
-            Require(model.RemoveAsync(Tile(model,b.Id).Profile).IsCompletedSuccessfully &&
-                store.Load(b.Id) is null && model.Items.All(t => t.Profile.Id != b.Id),
-                "Deleting a connection left its preview behind");
-            Console.WriteLine("Preview UI checks passed: live frame binding, selection, aspect ratio, last valid frame, reload, clear, endpoint edit and deletion.");
+            Require(store.Save(replacement,second) && store.Load(replacement) is not null && store.Load(b) is null,
+                "Preview was not bound to the edited endpoint/account");
+            Sync();
+            Require(Tile(model,b.Id).PreviewImage is not null,"Edited endpoint did not receive its own frame");
+
+            // Actual backup recovery can restore older account metadata after the
+            // newer image has been persisted. The shared GUID is not authorization.
+            File.Delete(Path.Combine(folder.FullName,"connections.json"));
+            model = Reload();
+            var recovered = Tile(model,b.Id);
+            Require(recovered.Profile.SameAccount(b) && recovered.PreviewImage is null &&
+                recovered.PreviewTime is null && Surface(recovered).Frame is null &&
+                store.Load(replacement) is not null,
+                "Restored catalogue exposed the newer account's preview");
+            Require(model.RemoveAsync(recovered.Profile).IsCompletedSuccessfully &&
+                store.Load(replacement) is null && model.Items.All(t => t.Profile.Id != b.Id),
+                "Deleting a restored connection left its preview behind");
+            Console.WriteLine("Preview UI checks passed: live frame binding, selection, aspect ratio, last valid frame, reload, clear, endpoint edit, backup privacy and deletion.");
         }
         finally
         {

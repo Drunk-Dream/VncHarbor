@@ -203,25 +203,26 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
         catch (Exception) { ShowNotice("Could not clear the local preview. Check file permissions and retry."); }
     }
 
-    private PreviewSnapshot? LoadPreview(Guid id)
+    private PreviewSnapshot? LoadPreview(ConnectionProfile profile)
     {
-        try { return previewStore?.Load(id); }
-        catch (Exception) { return null; } // unreadable cache must never prevent opening a connection
+        try { return previewStore?.Load(profile); }
+        catch (Exception) { return null; } // unreadable or mismatched cache must never prevent opening a connection
     }
 
-    private void PreviewChanged(Guid id, PreviewSnapshot? snapshot)
+    private void PreviewChanged(Guid id, PreviewSnapshot? _)
     {
         var dispatcher = Application.Current.Dispatcher;
         if (!dispatcher.CheckAccess())
         {
-            // Resolve the latest persistent state on the UI thread; never replay an
-            // older queued image after the user has cleared it.
             if (!dispatcher.HasShutdownStarted)
-                dispatcher.InvokeAsync(() => PreviewChanged(id,LoadPreview(id)),DispatcherPriority.Background);
+                dispatcher.InvokeAsync(() => PreviewChanged(id,null),DispatcherPriority.Background);
             return;
         }
         var tile = connections.FirstOrDefault(t => t.Profile.Id == id);
-        if (tile is not null) ApplyPreview(tile,snapshot);
+        // Resolve the latest persisted frame against the tile's current account.
+        // A delayed notification or a restored older profile cannot reveal a frame
+        // captured for the same stable ID at a different endpoint.
+        if (tile is not null) ApplyPreview(tile,LoadPreview(tile.Profile));
     }
 
     private static void ApplyPreview(ConnectionTile tile, PreviewSnapshot? snapshot)
@@ -346,7 +347,7 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
             var tile = new ConnectionTile(c, c.GroupId is Guid id ? groups[id] : Catalogue.Ungrouped,
                 image?.Art ?? -1, image?.IsOpen ?? false);
             if (viewer != null) tile.SetState(viewer.State(c.Id));
-            if (previewStore is not null) ApplyPreview(tile,LoadPreview(c.Id));
+            if (previewStore is not null) ApplyPreview(tile,LoadPreview(c));
             return tile;
         }).ToArray();
         if (section != Favorites && section != All && CurrentGroup is null) section = All;
