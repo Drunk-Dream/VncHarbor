@@ -56,9 +56,18 @@ try {
         $notices = Join-Path $stage.FullName 'notices'
         New-Item -ItemType Directory -Path $notices | Out-Null
         $hostNoticeFiles = @(Get-ChildItem -LiteralPath $hostPack.FullName -File | Where-Object { $_.Name -match '^(LICENSE|THIRD[-_ ]?PARTY[-_ ]?NOTICES)(\.txt|\.md)?$' })
-        if (!($hostNoticeFiles | Where-Object { $_.Name -match '^LICENSE' })) { throw "Missing publisher apphost license." }
+        # Some SDK-local apphost packs omit license files. Microsoft's Windows
+        # licensing list puts the native apphost (not single-file bundle) under
+        # MIT. Preserve the publisher's upstream MIT text in that case.
+        if (!($hostNoticeFiles | Where-Object { $_.Name -match '^LICENSE' })) {
+            Copy-Item -LiteralPath docs/licenses/dotnet-MIT.txt -Destination (Join-Path $notices "$hostId-$hostVersion-LICENSE.txt")
+        }
         foreach ($notice in $hostNoticeFiles) { Copy-Item -LiteralPath $notice.FullName -Destination (Join-Path $notices "$hostId-$hostVersion-$($notice.Name)") }
-        @("$hostId $hostVersion", 'Apphost license information: https://github.com/dotnet/core/blob/main/license-information-windows.md',
+        @("$hostId $hostVersion", "Official package: https://www.nuget.org/packages/$hostId/$hostVersion",
+          "Source: https://github.com/dotnet/runtime/tree/v$hostVersion",
+          "Third-party notices: https://github.com/dotnet/runtime/blob/v$hostVersion/THIRD-PARTY-NOTICES.TXT",
+          'Publisher MIT license text: https://github.com/dotnet/core/blob/main/LICENSE.TXT',
+          'Apphost license information: https://github.com/dotnet/core/blob/main/license-information-windows.md',
           'Install .NET 10 Desktop Runtime x64 independently: https://dotnet.microsoft.com/download/dotnet/10.0') |
             Set-Content -LiteralPath (Join-Path $notices 'runtime-sources.txt') -Encoding utf8
 
