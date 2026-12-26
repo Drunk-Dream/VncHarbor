@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -33,6 +34,16 @@ internal static class PreviewSmoke
             Check(store.Load(second) == null, "connection isolation");
             Check(!store.Save(first, new([1,2,3], DateTimeOffset.UtcNow)) && store.Load(first)?.CapturedAt == stamp,
                 "invalid frame must not replace prior image");
+            Check(PreviewStore.HasBoundedPngHeader(png), "valid PNG header");
+            var oversized = png.ToArray();
+            BinaryPrimitives.WriteUInt32BigEndian(oversized.AsSpan(16,4), int.MaxValue);
+            Check(!PreviewStore.HasBoundedPngHeader(oversized), "huge decoded width rejected before image decoding");
+            Check(!store.Save(first, new(oversized, DateTimeOffset.UtcNow)) && store.Load(first)?.CapturedAt == stamp,
+                "oversized image must not replace valid frame");
+            BinaryPrimitives.WriteUInt32BigEndian(oversized.AsSpan(16,4), 16);
+            BinaryPrimitives.WriteUInt32BigEndian(oversized.AsSpan(20,4), 401);
+            Check(!PreviewStore.HasBoundedPngHeader(oversized), "height bound");
+            Check(!PreviewStore.HasBoundedPngHeader(png.AsSpan(0,24)), "truncated IHDR rejected");
             var revision = store.Revision(first);
             store.Delete(first);
             Check(!store.Save(first, snapshot, revision) && store.Load(first) == null, "clear invalidates in-flight capture");

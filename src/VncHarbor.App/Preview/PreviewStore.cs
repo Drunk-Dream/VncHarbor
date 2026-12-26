@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.IO;
 using System.Windows.Media.Imaging;
 using VncHarbor.Core;
@@ -18,9 +19,21 @@ internal sealed class PreviewStore(string appDataDirectory) : IPreviewCleanup
 
     private string FilePath(Guid id) => Path.Combine(directory, id.ToString("N") + ".preview");
     public long Revision(Guid id) => revisions.GetValueOrDefault(id);
+    // Bound decoded memory before handing an untrusted or damaged local file
+    // to the image decoder. The decoder still checks the actual PNG structure.
+    internal static bool HasBoundedPngHeader(ReadOnlySpan<byte> png)
+    {
+        if (png.Length is < 33 or > MaxBytes ||
+            !png[..8].SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }) ||
+            BinaryPrimitives.ReadUInt32BigEndian(png[8..12]) != 13 ||
+            !png[12..16].SequenceEqual("IHDR"u8)) return false;
+        return BinaryPrimitives.ReadUInt32BigEndian(png[16..20]) is > 0 and <= 640 &&
+            BinaryPrimitives.ReadUInt32BigEndian(png[20..24]) is > 0 and <= 400;
+    }
+
     private static bool Valid(byte[] png)
     {
-        if (png.Length is < 8 or > MaxBytes) return false;
+        if (!HasBoundedPngHeader(png)) return false;
         try
         {
             using var stream = new MemoryStream(png, false);

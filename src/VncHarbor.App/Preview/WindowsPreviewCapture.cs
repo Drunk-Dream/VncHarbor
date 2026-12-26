@@ -91,7 +91,7 @@ internal static class WindowsPreviewCapture
             int hr = D3D11CreateDevice(0, 1, 0, 0x20, 0, 0, 7, out device, out _, out context);
             Marshal.ThrowExceptionForHR(hr);
             var iid = new Guid("54ec77fa-1377-44e6-8c32-88fd5f44c84c"); // IDXGIDevice
-            Marshal.ThrowExceptionForHR(Marshal.QueryInterface(device, ref iid, out dxgi));
+            Marshal.ThrowExceptionForHR(Marshal.QueryInterface(device, in iid, out dxgi));
             Marshal.ThrowExceptionForHR(CreateDirect3D11DeviceFromDXGIDevice(dxgi, out wrapped));
             return MarshalInterface<IDirect3DDevice>.FromAbi(wrapped);
         }
