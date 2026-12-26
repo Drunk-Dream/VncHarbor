@@ -101,10 +101,11 @@ jobs:
             }
             $width = $header[16] * 16777216 + $header[17] * 65536 + $header[18] * 256 + $header[19]
             $height = $header[20] * 16777216 + $header[21] * 65536 + $header[22] * 256 + $header[23]
-            # A collapsed editor now sizes to its content; bound controls are independently checked by WPF smoke.
+            # The compact editor has a smaller layout; bound controls are independently checked by WPF smoke.
             $editor = $shot.Name -in @('11-new-light.png', '12-edit-dark.png', '13-new-dark.png', '14-edit-light.png')
+            $minimumWidth = if ($editor) { 520 } else { 600 }
             $minimumHeight = if ($editor) { 350 } else { 400 }
-            if ($width -lt 600 -or $height -lt $minimumHeight) { throw "Snapshot is too small: $($shot.Name), ${width}x${height} px" }
+            if ($width -lt $minimumWidth -or $height -lt $minimumHeight) { throw "Snapshot is too small: $($shot.Name), ${width}x${height} px" }
             if (!$hashes.Add((Get-FileHash -LiteralPath $shot.FullName -Algorithm SHA256).Hash)) {
               throw "Duplicate snapshot: $($shot.Name)"
             }
