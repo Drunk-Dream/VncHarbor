@@ -36,7 +36,7 @@
         <Grid.ColumnDefinitions><ColumnDefinition x:Name="TitleLane" Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
         <DockPanel x:Name="SectionHeading" VerticalAlignment="Center" Margin="0,0,14,0" LastChildFill="True" MaxWidth="245">
           <TextBlock DockPanel.Dock="Right" Text="{Binding CountLabel}" VerticalAlignment="Center" Margin="8,3,0,0" Foreground="{DynamicResource MutedText}"/>
-          <TextBlock Text="{Binding Heading}" ToolTip="{Binding Heading}" Style="{StaticResource Title}"/>
+          <TextBlock x:Name="SectionTitle" Text="{Binding Heading}" ToolTip="{Binding Heading}" AutomationProperties.Name="{Binding Heading}" Style="{StaticResource Title}"/>
         </DockPanel>
         <Grid Grid.Column="1" x:Name="Commands"><Grid.ColumnDefinitions>
           <ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
@@ -50,7 +50,7 @@
             <Grid Margin="10,0,6,0"><Grid.ColumnDefinitions><ColumnDefinition Width="16"/><ColumnDefinition/></Grid.ColumnDefinitions>
               <Path Style="{StaticResource LineIcon}" Data="{StaticResource SearchIcon}" Width="14" Height="14"/>
               <Grid Grid.Column="1" Margin="8,0,0,0">
-                <TextBlock Text="Search connections" IsHitTestVisible="False" TextTrimming="CharacterEllipsis" VerticalAlignment="Center">
+                <TextBlock x:Name="SearchPlaceholder" Text="Search connections" IsHitTestVisible="False" TextTrimming="CharacterEllipsis" VerticalAlignment="Center">
                   <TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource Caption}"><Setter Property="Visibility" Value="Collapsed"/>
                     <Style.Triggers><DataTrigger Binding="{Binding SearchTerm}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers>
                   </Style></TextBlock.Style>

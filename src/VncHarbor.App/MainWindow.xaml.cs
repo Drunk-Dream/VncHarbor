@@ -16,13 +16,46 @@ public partial class MainWindow : Window
         var compact = width < 920;
         if (Model is { } model) model.IsCompact = compact;
         SidebarWidth.Width = new GridLength(compact ? 184 : 190);
-        TitleLane.Width = compact ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
-        Grid.SetColumnSpan(SectionHeading, compact ? 2 : 1);
+
+        // Reserve a readable search input before allocating space to the section heading.
+        var inset = (Thickness)FindResource("PageInset");
+        var available = width - SidebarWidth.Width.Value - inset.Left - inset.Right;
+        const double minimumSearch = 132; // includes icon, border and inset
+        const double minimumHeading = 100;
+        const double headingGap = 14;
+        // Sort, segmented view, primary action and appearance, including inter-control margins.
+        var fixedCommands = compact ? 199d : 244d;
+        var wrap = available < minimumHeading + headingGap + minimumSearch + fixedCommands;
+
+        TitleLane.Width = wrap ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
+        SectionHeading.MaxWidth = wrap
+            ? Math.Max(minimumHeading, Math.Min(245, available - 50 - headingGap))
+            : Math.Clamp(available - fixedCommands - minimumSearch - headingGap, minimumHeading, compact ? 200 : 245);
         SectionHeading.HorizontalAlignment = HorizontalAlignment.Left;
-        Grid.SetColumn(Commands, compact ? 0 : 1);
-        Grid.SetRow(Commands, compact ? 1 : 0);
-        Grid.SetColumnSpan(Commands, compact ? 2 : 1);
-        Commands.Margin = compact ? new Thickness(0,10,0,0) : new Thickness(0);
+
+        // Same controls and bindings in both arrangements; only the primary action moves to row one.
+        if (wrap && NewButton.Parent == Commands)
+        {
+            Commands.Children.Remove(NewButton);
+            Header.Children.Add(NewButton);
+        }
+        else if (!wrap && NewButton.Parent == Header)
+        {
+            Header.Children.Remove(NewButton);
+            // Preserve keyboard traversal and the declared command order.
+            Commands.Children.Insert(3,NewButton);
+        }
+        Grid.SetColumn(NewButton, wrap ? 1 : 3);
+        Grid.SetRow(NewButton, 0);
+        NewButton.HorizontalAlignment = wrap ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
+
+        Grid.SetColumn(Commands, wrap ? 0 : 1);
+        Grid.SetRow(Commands, wrap ? 1 : 0);
+        Grid.SetColumnSpan(Commands, wrap ? 2 : 1);
+        Commands.Margin = wrap ? new Thickness(0,10,0,0) : new Thickness(0);
+        SearchFrame.Width = wrap ? double.NaN : 290;
+        SearchFrame.HorizontalAlignment = wrap ? HorizontalAlignment.Stretch : HorizontalAlignment.Right;
+        SearchPlaceholder.Text = compact ? "Search" : "Search connections";
         NewButtonLabel.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
         NewButton.Width = compact ? (double)FindResource("ControlHeight") : double.NaN;
         NewButtonIcon.Width = NewButtonIcon.Height = compact ? (double)FindResource("IconSize") : 13;
