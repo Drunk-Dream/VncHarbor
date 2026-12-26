@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
-using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -32,8 +31,10 @@ internal static class RealViewerSmoke
         var folder = Directory.CreateTempSubdirectory("VncHarbor-rfb-");
         var vault = new WindowsCredentialStore();
         var installation = new ViewerInstallation(folder.FullName);
-        var store = new PreviewStore(folder.FullName);
+        var diagnostics = new LocalDiagnostics(folder.FullName);
+        var store = new PreviewStore(folder.FullName, diagnostics);
         var launcher = new ViewerLauncher(installation, vault);
+        ViewerLauncher? legacyLauncher = null;
         var repo = new JsonConnectionRepository(folder.FullName, vault);
         var processes = new List<(Guid Id, Process Process)>();
         var profiles = new List<ConnectionProfile>();
@@ -43,7 +44,8 @@ internal static class RealViewerSmoke
         bool finished = false;
         async Task<ViewerLaunch> Launch(ConnectionProfile profile, CancellationToken token)
         {
-            var launch = await launcher.StartAsync(profile, token);
+            var selectedLauncher = profile.Name == "Loopback B" && legacyLauncher != null ? legacyLauncher : launcher;
+            var launch = await selectedLauncher.StartAsync(profile, token);
             if (launch.Process is { } child)
                 processes.Add((profile.Id, Process.GetProcessById(child.Id)));
             return launch;
@@ -63,13 +65,15 @@ internal static class RealViewerSmoke
                 Thread.Sleep(30);
             } while (time.Elapsed.TotalSeconds < seconds);
             foreach (var (id, child) in processes)
-                Describe(child, sessions?.State(id));
+                Console.WriteLine($"Fixture Viewer diagnostic: state={sessions?.State(id)}, exited={child.HasExited}");
+            var logPath = Path.Combine(folder.FullName, "logs", LocalDiagnostics.FileName);
+            if (File.Exists(logPath)) Console.WriteLine(File.ReadAllText(logPath));
             throw new InvalidOperationException(error + " " + model.Notice);
         }
         void Restart()
         {
             sessions?.Dispose();
-            sessions = new ViewerSessions(Launch, folder.FullName, store);
+            sessions = new ViewerSessions(Launch, folder.FullName, store, diagnostics);
             model = new ShellViewModel(new JsonConnectionRepository(folder.FullName, vault), sessions,
                 store, installation);
             sessions.Recover(model.Items.Select(x => x.Profile).ToArray());
@@ -125,6 +129,18 @@ internal static class RealViewerSmoke
             installation.Save(viewer);
             using (var image = installation.Resolve(viewer))
                 Require(image?.SupportsAutomaticPassword == true, "Official automatic-auth fixture not recognized.");
+            string? legacy = Environment.GetEnvironmentVariable("VNCHARBOR_TEST_LEGACY_VIEWER");
+            if (!string.IsNullOrEmpty(legacy))
+            {
+                var legacyInstallation = new ViewerInstallation(Path.Combine(folder.FullName, "legacy-viewer"));
+                legacyInstallation.Save(legacy);
+                using var legacyImage = legacyInstallation.Resolve(legacy);
+                Require(legacyImage?.SupportsAutomaticPassword == true &&
+                    legacyImage.ParsedVersion is { Major: 1, Minor: 13, Build: 1 },
+                    "Official minimum-version Viewer fixture not recognized.");
+                legacyLauncher = new ViewerLauncher(legacyInstallation, vault);
+                Console.WriteLine("Real Viewer smoke: B uses official legacy 1.13.1 Viewer.");
+            }
             window.Width = 1070; window.Height = 680;
             shell.Preferences.SetTheme(ShellViewModel.LightTheme);
             Restart();
@@ -241,6 +257,15 @@ internal static class RealViewerSmoke
                 Require(removed == null && store.Load(b) == null &&
                     !File.Exists(Path.Combine(folder.FullName, "previews", b.Id.ToString("N") + ".preview")) &&
                     repo.Load().Connections.Count == 0, "Final credential/preview/catalogue cleanup failed.");
+            var log = File.ReadAllText(Path.Combine(folder.FullName, "logs", LocalDiagnostics.FileName));
+            Require(log.Contains("ViewerOpened") && log.Contains("ViewerClosed") && log.Contains("viewer=1.16.2") &&
+                (!capture || log.Contains("status=Saved")),
+                "Actual Viewer/preview diagnostic lifecycle was not recorded.");
+            if (legacyLauncher != null) Require(log.Contains("viewer=1.13.1"), "Legacy Viewer version missing from diagnostics.");
+            Require(new[] { "127.0.0.1", "Loopback A", "Loopback B", "SmokeA12", "SmokeB34",
+                "VncHarbor fixture", viewer }.All(secret => !log.Contains(secret, StringComparison.OrdinalIgnoreCase)),
+                "Actual Viewer diagnostics disclosed synthetic sensitive payload.");
+            Console.WriteLine("Real Viewer smoke: local diagnostics recorded lifecycle and preview status without sensitive fixture fields.");
             finished = true;
             Console.WriteLine("Real Viewer smoke: two loopback VncAuth desktops, reuse, isolated close, recovery, reconnect and deletion passed.");
         }
@@ -297,49 +322,13 @@ internal static class RealViewerSmoke
         return count > image.PixelWidth * image.PixelHeight / 3;
     }
 
-    // Failure diagnostics are scoped to the two explicitly synthesized Viewer
-    // processes. Never enumerate or log windows of the user's other sessions.
-    private static void Describe(Process child, ViewerState? state)
-    {
-        try
-        {
-            Console.WriteLine($"Fixture Viewer diagnostic: state={state}, exited={child.HasExited}");
-            if (child.HasExited) return;
-            EnumWindows((hwnd, _) =>
-            {
-                GetWindowThreadProcessId(hwnd, out uint pid);
-                if (pid != (uint)child.Id) return true;
-                var title = new StringBuilder(512);
-                var cls = new StringBuilder(128);
-                GetWindowText(hwnd, title, title.Capacity);
-                GetClassName(hwnd, cls, cls.Capacity);
-                var owner = GetWindow(hwnd, 4);
-                var hr = DwmGetWindowAttribute(hwnd, 14, out int cloaked, sizeof(int));
-                GetWindowRect(hwnd, out var bounds);
-                Console.WriteLine($"Fixture HWND: class={cls}, title={title}, visible={IsWindowVisible(hwnd)}, enabled={IsWindowEnabled(hwnd)}, iconic={IsIconic(hwnd)}, owner={(owner != 0)}, ownerVisible={owner != 0 && IsWindowVisible(owner)}, style=0x{GetWindowLongPtr(hwnd, -16).ToInt64():x}, exStyle=0x{GetWindowLongPtr(hwnd, -20).ToInt64():x}, size={bounds.Right - bounds.Left}x{bounds.Bottom - bounds.Top}, cloakResult=0x{hr:x}, cloaked={cloaked}");
-                return true;
-            }, 0);
-        }
-        catch (Exception ex) { Console.Error.WriteLine("Fixture diagnostic unavailable: " + ex.GetType().Name); }
-    }
-
     [StructLayout(LayoutKind.Sequential)]
     private struct Bounds { public int Left, Top, Right, Bottom; }
-    private delegate bool WindowCallback(nint hwnd, nint data);
-    [DllImport("user32.dll")] private static extern bool EnumWindows(WindowCallback callback, nint data);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool PostMessage(nint hwnd, uint message, nint wParam, nint lParam);
-    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint hwnd, out uint id);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(nint hwnd, StringBuilder name, int capacity);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(nint hwnd, StringBuilder text, int capacity);
-    [DllImport("user32.dll")] private static extern bool IsWindowVisible(nint hwnd);
-    [DllImport("user32.dll")] private static extern bool IsWindowEnabled(nint hwnd);
     [DllImport("user32.dll")] private static extern bool IsIconic(nint hwnd);
     [DllImport("user32.dll")] private static extern bool ShowWindowAsync(nint hwnd, int command);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(nint hwnd, nint after, int x, int y, int width, int height, uint flags);
-    [DllImport("user32.dll")] private static extern nint GetWindow(nint hwnd, uint command);
     [DllImport("user32.dll")] private static extern bool GetWindowRect(nint hwnd, out Bounds bounds);
-    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] private static extern nint GetWindowLongPtr(nint hwnd, int index);
-    [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(nint hwnd, int attribute, out int value, int size);
 
     private static void Require(bool condition, string error)
     {

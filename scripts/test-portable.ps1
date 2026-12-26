@@ -52,6 +52,12 @@ try {
         throw "Unexpected initial portable layout."
     }
     Start-Manager 0
+    $logPath = Join-Path $data 'logs/diagnostics.log'
+    if (!(Test-Path -LiteralPath $logPath -PathType Leaf)) { throw "Local diagnostic log missing from portable data." }
+    $firstLog = Get-Content -LiteralPath $logPath -Raw
+    if (!$firstLog.Contains('ApplicationStarted') -or !$firstLog.Contains('ApplicationStopped')) {
+        throw "Normal packaged startup/shutdown did not record local diagnostic lifecycle."
+    }
     if (Test-Path -LiteralPath (Join-Path $data 'viewer-managed')) {
         throw "First startup automatically configured third-party software."
     }
@@ -72,6 +78,11 @@ try {
     foreach ($relative in $persist) { $before[$relative] = (Get-FileHash -LiteralPath (Join-Path $data $relative)).Hash }
     Expand-Archive -LiteralPath $ZipPath -DestinationPath $destination -Force
     Start-Manager 0
+    $secondLog = Get-Content -LiteralPath $logPath -Raw
+    if (!$secondLog.StartsWith($firstLog) -or $secondLog.Length -le $firstLog.Length -or
+        $secondLog.Contains('example.invalid') -or $secondLog.Contains('Portable sample')) {
+        throw "Upgrade did not preserve the safe local diagnostic log."
+    }
     foreach ($relative in $persist) {
         if ((Get-FileHash -LiteralPath (Join-Path $data $relative)).Hash -ne $before[$relative]) {
             throw "Upgrade changed persisted data: $relative."

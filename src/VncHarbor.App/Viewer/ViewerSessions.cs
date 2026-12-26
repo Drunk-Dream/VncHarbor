@@ -10,7 +10,7 @@ internal enum ViewerState { Closed, Starting, Open }
 
 // All transitions run on the WPF dispatcher. Reserve the ID before the first await.
 internal sealed class ViewerSessions(Func<ConnectionProfile, CancellationToken, Task<ViewerLaunch>> start,
-    string? directory = null, PreviewStore? previews = null) : IDisposable
+    string? directory = null, PreviewStore? previews = null, LocalDiagnostics? diagnostics = null) : IDisposable
 {
     private readonly Dictionary<Guid, Process?> active = [];
     private readonly Dictionary<Guid, ViewerWindow> windows = [];
@@ -93,6 +93,7 @@ internal sealed class ViewerSessions(Func<ConnectionProfile, CancellationToken, 
         var id = profile.Id;
         var token = lifetime.Token;
         var notice = "Viewer closed or canceled before a window opened. Try again.";
+        int diagnosticSession = 0;
         try
         {
             ViewerWindow? window = null;
@@ -107,7 +108,10 @@ internal sealed class ViewerSessions(Func<ConnectionProfile, CancellationToken, 
                     {
                         windows[id] = window;
                         Changed?.Invoke(id, ViewerState.Open, null);
-                        if (previews != null) _ = CaptureLoopAsync(profile, window, token);
+                        diagnosticSession = diagnostics?.NewSession() ?? 0;
+                        diagnostics?.Write(DiagnosticLevel.Info, DiagnosticEvent.ViewerOpened, diagnosticSession,
+                            viewer: SafeViewerVersion(path));
+                        if (previews != null) _ = CaptureLoopAsync(profile, window, diagnosticSession, token);
                         await process.WaitForExitAsync(token);
                         notice = process.ExitCode == 0 ? null : "TigerVNC exited unexpectedly. Check the connection and retry.";
                         break;
@@ -126,6 +130,7 @@ internal sealed class ViewerSessions(Func<ConnectionProfile, CancellationToken, 
         catch (Exception) { notice = "Could not track the TigerVNC window. Check the taskbar."; }
         finally
         {
+            if (diagnosticSession != 0) diagnostics?.Write(DiagnosticLevel.Info, DiagnosticEvent.ViewerClosed, diagnosticSession);
             if (!token.IsCancellationRequested)
             {
                 windows.Remove(id);
@@ -138,10 +143,35 @@ internal sealed class ViewerSessions(Func<ConnectionProfile, CancellationToken, 
         }
     }
 
-    private async Task CaptureLoopAsync(ConnectionProfile profile, ViewerWindow identity, CancellationToken token)
+    private static Version? SafeViewerVersion(string path)
+    {
+        try
+        {
+            var info = FileVersionInfo.GetVersionInfo(path);
+            return Version.TryParse(info.ProductVersion, out var version) ? version : null;
+        }
+        catch (Exception) { return null; }
+    }
+
+    private async Task CaptureLoopAsync(ConnectionProfile profile, ViewerWindow identity, int diagnosticSession,
+        CancellationToken token)
     {
         var id = profile.Id;
         if (previews == null) return;
+        var rate = new PreviewDiagnosticRate();
+        var elapsed = Stopwatch.StartNew();
+        void Report(PreviewObservation observation)
+        {
+            if (diagnostics == null || !rate.ShouldWrite(observation, elapsed.Elapsed)) return;
+            var level = observation.Status switch
+            {
+                PreviewStatus.Saved or PreviewStatus.Minimized or PreviewStatus.NoVisibleWindow or
+                    PreviewStatus.Disabled or PreviewStatus.RevisionChanged => DiagnosticLevel.Info,
+                PreviewStatus.CaptureFailed or PreviewStatus.SaveFailed => DiagnosticLevel.Error,
+                _ => DiagnosticLevel.Warning
+            };
+            diagnostics.Write(level, DiagnosticEvent.Preview, diagnosticSession, observation);
+        }
         try
         {
             // Window discovery may first see an authentication dialog. Do not
@@ -150,20 +180,58 @@ internal sealed class ViewerSessions(Func<ConnectionProfile, CancellationToken, 
             while (!token.IsCancellationRequested &&
                 windows.TryGetValue(id, out var current) && ReferenceEquals(current, identity))
             {
-                var hwnd = identity.DesktopHandle();
-                if (hwnd != 0)
+                var inspection = identity.InspectDesktop();
+                var hwnd = inspection.Handle;
+                var windowObservation = inspection.Observation;
+                PreviewObservation WithWindow(PreviewObservation value) => value with
+                {
+                    Dpi = windowObservation.Dpi, Visible = windowObservation.Visible,
+                    Timers = windowObservation.Timers, OtherWindow = windowObservation.OtherWindow,
+                    Width = value.Width == 0 ? windowObservation.Width : value.Width,
+                    Height = value.Height == 0 ? windowObservation.Height : value.Height
+                };
+                if (hwnd == 0) Report(windowObservation);
+                else
                 {
                     var revision = previews.Revision(id);
+                    int stage = (int)PreviewStage.Support;
                     try
                     {
-                        var snapshot = await Task.Run(() => WindowsPreviewCapture.CaptureAsync(identity, hwnd, token), token);
-                        if (!token.IsCancellationRequested && snapshot != null &&
-                            windows.TryGetValue(id, out current) && ReferenceEquals(current, identity) &&
-                            identity.DesktopHandle() == hwnd)
-                            previews.Save(profile, snapshot, revision);
+                        var work = Task.Run(() => WindowsPreviewCapture.CaptureAsync(identity, hwnd, token,
+                            phase => Volatile.Write(ref stage, (int)phase)), token);
+                        // Detect a driver/WinRT await that never finishes. Do not
+                        // spawn another graphics session while this one is live.
+                        if (diagnostics != null &&
+                            await Task.WhenAny(work, Task.Delay(TimeSpan.FromSeconds(10), token)) != work &&
+                            !token.IsCancellationRequested)
+                            Report(WithWindow(new(PreviewStatus.CaptureStalled, (PreviewStage)Volatile.Read(ref stage))));
+                        var result = await work;
+                        if (result.Snapshot == null) Report(WithWindow(result.Observation));
+                        else if (!token.IsCancellationRequested &&
+                            windows.TryGetValue(id, out current) && ReferenceEquals(current, identity))
+                        {
+                            if (identity.DesktopHandle() != hwnd)
+                                Report(WithWindow(new(PreviewStatus.IdentityChanged, PreviewStage.Save)));
+                            else
+                            {
+                                try
+                                {
+                                    var saved = previews.Save(profile, result.Snapshot, revision);
+                                    Report(WithWindow(new(saved, PreviewStage.Save,
+                                        Width: result.Observation.Width, Height: result.Observation.Height)));
+                                }
+                                catch (Exception ex)
+                                {
+                                    Report(WithWindow(new(PreviewStatus.SaveFailed, PreviewStage.Save, ex.HResult)));
+                                }
+                            }
+                        }
                     }
                     catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
-                    catch (Exception) { /* Capture unavailable: leave the previous local image untouched. */ }
+                    catch (Exception ex)
+                    {
+                        Report(WithWindow(new(PreviewStatus.CaptureFailed, (PreviewStage)Volatile.Read(ref stage), ex.HResult)));
+                    }
                 }
                 await Task.Delay(TimeSpan.FromSeconds(hwnd == 0 ? 3 : 20), token);
             }

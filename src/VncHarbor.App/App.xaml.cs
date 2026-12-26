@@ -12,6 +12,7 @@ public partial class App : Application
     private ApplicationPreferenceState? preferences;
     private ViewerSessions? sessions;
     private SingleInstance? instance;
+    private LocalDiagnostics? diagnostics;
     private ManagerLifecycle? lifecycle;
     private LifecycleSmoke.ChildControl? smokeControl;
 
@@ -84,10 +85,12 @@ public partial class App : Application
                     Shutdown(0);
                     return;
                 }
+                diagnostics = new LocalDiagnostics(directoryPath);
+                diagnostics.Write(DiagnosticLevel.Info, DiagnosticEvent.ApplicationStarted);
                 var vault = new WindowsCredentialStore();
                 var installation = new ViewerInstallation(directoryPath);
-                var previews = new PreviewStore(directoryPath);
-                sessions = new ViewerSessions(new ViewerLauncher(installation, vault).StartAsync, directoryPath, previews: previews);
+                var previews = new PreviewStore(directoryPath, diagnostics);
+                sessions = new ViewerSessions(new ViewerLauncher(installation, vault).StartAsync, directoryPath, previews: previews, diagnostics: diagnostics);
                 model = new ShellViewModel(new JsonConnectionRepository(directoryPath, vault), sessions,
                     previews: previews, installation: installation, preferences: new ApplicationPreferenceState(applicationSettings));
                 sessions.Recover(model.Items.Select(t => t.Profile).ToArray());
@@ -131,6 +134,7 @@ public partial class App : Application
                         ShellSmoke.Run(window, model, screenshot, screenshots!);
                         ViewerSmoke.Run(window, model, screenshots!);
                         PreviewSmoke.Run();
+                        LocalDiagnosticsSmoke.Run();
                         InstanceSmoke.Run();
                         LifecycleSmoke.Run(window, model, screenshots!);
                         PreviewUiSmoke.Run(window, model, screenshots!);
@@ -159,6 +163,7 @@ public partial class App : Application
         smokeControl?.Dispose();
         lifecycle?.Dispose();
         sessions?.Dispose();
+        diagnostics?.Write(DiagnosticLevel.Info, DiagnosticEvent.ApplicationStopped);
         instance?.Dispose();
         base.OnExit(e);
     }

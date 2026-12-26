@@ -222,11 +222,12 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
         if (tile is not null) ApplyPreview(tile,LoadPreview(tile.Profile));
     }
 
-    private static void ApplyPreview(ConnectionTile tile, PreviewSnapshot? snapshot)
+    private void ApplyPreview(ConnectionTile tile, PreviewSnapshot? snapshot)
     {
         if (snapshot is null) { tile.SetPreview(null,null); return; }
         if (PreviewBitmap.Decode(snapshot.Png) is { } image)
             tile.SetPreview(image,snapshot.CapturedAt);
+        else previewStore?.ReportRead(new(PreviewStatus.TileDecodeFailed, PreviewStage.Display));
         // A malformed update never replaces the last usable in-memory frame.
     }
 
