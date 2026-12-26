@@ -120,6 +120,14 @@ internal static class ManagedViewerUiSmoke
                     dialog.ManagedFeedback.Text.Contains("canceled"),"Cancel changed current installation");
 
                 Stage(dialog);
+                var originalMetadata = transport.DirectoryHtml;
+                transport.DirectoryHtml = originalMetadata.Replace("43173c3cfd18e9007cb367c7404a3d69dc70c4d9",new string('a',40));
+                CheckRelease(dialog);
+                Require(!dialog.UseManagedButton.IsEnabled && !dialog.SaveButton.IsEnabled,
+                    "same-version changed checksum invalidates the staged selection");
+                transport.DirectoryHtml = originalMetadata;
+                CheckRelease(dialog);
+                Stage(dialog);
                 dialog.DialogResult = false; // cancel the selected, verified but unactivated version
             });
             Require(installation.Managed.InstalledVersion is null && installation.ManualPath().Length == 0,

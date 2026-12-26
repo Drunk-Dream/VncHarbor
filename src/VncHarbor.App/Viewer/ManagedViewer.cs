@@ -24,6 +24,8 @@ internal sealed class ManagedViewer(string directory, HttpClient? transport = nu
     private static readonly Uri Latest = new("https://api.github.com/repos/TigerVNC/tigervnc/releases/latest");
     private static readonly Uri ScoopManifest = new("https://raw.githubusercontent.com/ScoopInstaller/Extras/master/bucket/tigervnc-viewer.json");
     private readonly Dictionary<ManagedViewerRelease,string> stagedHashes = [];
+    private volatile ManagedViewerRelease? observed;
+    private ManagedViewerRelease Observe(ManagedViewerRelease release) { observed = release; return release; }
     private readonly SemaphoreSlim gate = new(1,1);
     private HttpClient Client => transport ?? official;
     private string Root => Path.Combine(directory, "viewer-managed");
@@ -114,7 +116,7 @@ internal sealed class ManagedViewer(string directory, HttpClient? transport = nu
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(30));
         token = timeout.Token;
-        using var json = JsonDocument.Parse(await Metadata(Latest,token));
+        using var json = JsonDocument.Parse(await Metadata(Latest,token),new JsonDocumentOptions { AllowDuplicateProperties = false });
         var release = json.RootElement;
         if (release.GetProperty("draft").GetBoolean() || release.GetProperty("prerelease").GetBoolean() ||
             release.GetProperty("tag_name").GetString() is not { } tag || !tag.StartsWith('v') ||
@@ -123,16 +125,22 @@ internal sealed class ManagedViewer(string directory, HttpClient? transport = nu
 
         // If upstream publishes the exact standalone asset and official SHA-256
         // through its release API, future versions work without a catalogue update.
+        string? githubDigest = null;
         if (release.TryGetProperty("assets", out var assets))
         foreach (var asset in assets.EnumerateArray())
         {
             if (asset.GetProperty("name").GetString() != AssetName(version) ||
-                asset.GetProperty("browser_download_url").GetString() != GitHubAsset(version).AbsoluteUri ||
-                !asset.TryGetProperty("digest", out var value) || value.ValueKind != JsonValueKind.String) continue;
-            var digest = value.GetString();
-            if (digest is { Length: 71 } && digest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase) &&
-                IsSha256(digest[7..])) return new(version, GitHubAsset(version), digest[7..],"SHA256","Official GitHub release asset");
+                asset.GetProperty("browser_download_url").GetString() != GitHubAsset(version).AbsoluteUri) continue;
+            if (!asset.TryGetProperty("digest", out var value) || value.ValueKind == JsonValueKind.Null) continue;
+            var digest = value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+            if (digest is not { Length: 71 } || !digest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase) ||
+                !IsSha256(digest[7..]))
+                throw new InvalidDataException("Invalid official GitHub Viewer checksum.");
+            if (githubDigest != null && !StringComparer.OrdinalIgnoreCase.Equals(githubDigest,digest[7..]))
+                throw new InvalidDataException("Conflicting official GitHub Viewer checksums.");
+            githubDigest = digest[7..];
         }
+        if (githubDigest != null) return Observe(new(version,GitHubAsset(version),githubDigest,"SHA256","Official GitHub release asset"));
         // SourceForge's directory embeds file metadata keyed by exact filename.
         // Prefer the official directory, and only consult the independently
         // maintained Scoop entry if the official metadata cannot be obtained.
@@ -145,13 +153,13 @@ internal sealed class ManagedViewer(string directory, HttpClient? transport = nu
                 e is OperationCanceledException && !token.IsCancellationRequested) { }
         }
         if (html != null && SourceForgeChecksum(html,AssetName(version)) is { } officialHash)
-            return new(version,SourceForge(version),officialHash.Digest,officialHash.Algorithm,"Official SourceForge file metadata");
+            return Observe(new(version,SourceForge(version),officialHash.Digest,officialHash.Algorithm,"Official SourceForge file metadata"));
         byte[]? manifest = null;
         try { manifest = await Metadata(ScoopManifest,token); }
         catch (Exception e) when (e is HttpRequestException or IOException) { }
         if (manifest != null && ScoopChecksum(manifest,version) is { } scoop)
-            return new(version,SourceForge(version),scoop.Digest,scoop.Algorithm,"Scoop Extras x64 manifest");
-        return new(version,SourceForge(version),null,null,null);
+            return Observe(new(version,SourceForge(version),scoop.Digest,scoop.Algorithm,"Scoop Extras x64 manifest"));
+        return Observe(new(version,SourceForge(version),null,null,null));
     }
 
     private async Task<byte[]> Metadata(Uri uri,CancellationToken token)
@@ -190,6 +198,9 @@ internal sealed class ManagedViewer(string directory, HttpClient? transport = nu
             var reader = new Utf8JsonReader(bytes);
             using var file = JsonDocument.ParseValue(ref reader);
             var obj = file.RootElement;
+            var fields = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var property in obj.EnumerateObject())
+                if (!fields.Add(property.Name)) throw new InvalidDataException("Duplicate official Viewer file metadata field.");
             foreach (var field in new[] { ("sha256","SHA256"),("sha1","SHA1") })
             {
                 if (!obj.TryGetProperty(field.Item1,out var value) || value.ValueKind == JsonValueKind.Null) continue;
@@ -206,7 +217,7 @@ internal sealed class ManagedViewer(string directory, HttpClient? transport = nu
 
     private static (string Algorithm,string Digest)? ScoopChecksum(byte[] bytes,Version version)
     {
-        using var json = JsonDocument.Parse(bytes);
+        using var json = JsonDocument.Parse(bytes,new JsonDocumentOptions { AllowDuplicateProperties = false });
         var manifest = json.RootElement;
         if (manifest.GetProperty("version").GetString() != version.ToString()) return null;
         var arch = manifest.GetProperty("architecture").GetProperty("64bit");
@@ -223,10 +234,15 @@ internal sealed class ManagedViewer(string directory, HttpClient? transport = nu
         return null;
     }
 
-    private static Version ValidateRelease(ManagedViewerRelease release)
+    private Version ValidateRelease(ManagedViewerRelease release)
     {
+        if (observed is { } latest && latest.Version == release.Version && latest != release)
+            throw new InvalidOperationException("The official Viewer release information has changed. Check and download again.");
         if (!release.CanInstall || !StableVersion(release.Version.ToString(), out var version) ||
-            (release.DownloadUrl != GitHubAsset(version) && release.DownloadUrl != SourceForge(version)))
+            !(release.DownloadUrl == GitHubAsset(version) && release.Algorithm == "SHA256" &&
+              release.VerificationSource == "Official GitHub release asset" ||
+              release.DownloadUrl == SourceForge(version) &&
+              release.VerificationSource is "Official SourceForge file metadata" or "Scoop Extras x64 manifest"))
             throw new InvalidOperationException("No trusted checksum is available for this release.");
         return version;
     }

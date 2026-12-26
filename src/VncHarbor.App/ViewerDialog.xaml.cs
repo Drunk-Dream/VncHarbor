@@ -131,7 +131,7 @@ public partial class ViewerDialog : Window
 
     private bool CanDownload => release is { CanInstall:true } available &&
         (installedVersion is null || available.Version > installedVersion || managedMissing && available.Version == installedVersion) &&
-        (staged is null || staged.Value.Release.Version != available.Version);
+        (staged is null || staged.Value.Release != available);
 
     private void UpdateActions()
     {
@@ -141,7 +141,7 @@ public partial class ViewerDialog : Window
         RemoveManagedButton.IsEnabled = !busy && (hasManagedFiles || staged is not null);
         DownloadButton.IsEnabled = !busy && CanDownload;
         DownloadButton.Content = installedVersion is null ? "Download" : "Update";
-        if (staged is not null && release?.Version == staged.Value.Release.Version)
+        if (staged is not null && release == staged.Value.Release)
             DownloadButton.Content = "Downloaded";
         CancelOperationButton.IsEnabled = operation is not null && !operation.IsCancellationRequested;
     }
@@ -156,6 +156,16 @@ public partial class ViewerDialog : Window
             ReleaseStatus.Text = "Checking the official release…";
             var latest = await installation.Managed.CheckAsync(token);
             token.ThrowIfCancellationRequested();
+            if (staged is { } prior && prior.Release != latest)
+            {
+                staged = null;
+                if (pendingActivation != null)
+                {
+                    pendingActivation = null;
+                    selectionValid = false;
+                    Feedback.Text = "The official release information changed. Download and verify it again, or select another Viewer.";
+                }
+            }
             release = latest;
             ReleaseStatus.Text = $"Official TigerVNC · Version {latest.Version}\n{latest.DownloadUrl.Host}";
             ReleaseStatus.ToolTip = latest.DownloadUrl.AbsoluteUri + (latest.CanInstall ? $"\nChecksum: {latest.VerificationSource} ({latest.Algorithm})" : "");

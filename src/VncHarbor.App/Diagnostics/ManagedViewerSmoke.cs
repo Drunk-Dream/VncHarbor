@@ -49,29 +49,6 @@ internal static class ManagedViewerSmoke
         // requests are issued by this controlled test transport.
         Task.Run(RunAsync).GetAwaiter().GetResult();
         Console.WriteLine("Managed Viewer smoke: explicit discovery, integrity and rollback checks passed.");
-        Task.Run(RealOnceAsync).GetAwaiter().GetResult();
-    }
-
-    // Temporary one-time production HTTP validation; removed before final CI.
-    private static async Task RealOnceAsync()
-    {
-        var root = Path.Combine(Path.GetTempPath(),"VncHarbor-real-digest-" + Guid.NewGuid().ToString("N"));
-        try
-        {
-            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(45));
-            var manager = new ManagedViewer(root);
-            var release = await manager.CheckAsync(limit.Token);
-            Console.WriteLine($"Managed metadata real: {release.Version}; {release.VerificationSource}; {release.Algorithm}");
-            if (!release.CanInstall) throw new InvalidDataException("No trusted checksum from official metadata or matching Scoop manifest.");
-            await manager.InstallAsync(release,token:limit.Token);
-            manager.Activate(release);
-            using (var image = manager.Resolve()) Check(image != null,"real verified managed copy resolves");
-            manager.Remove();
-            Console.WriteLine("Managed metadata real: official executable downloaded, checksum verified, activated and removed.");
-        }
-        catch (Exception e) when (e is HttpRequestException or OperationCanceledException or InvalidDataException or JsonException)
-        { Console.WriteLine($"Managed metadata real: unverified ({e.GetType().Name}): {e.Message}"); }
-        finally { if (Directory.Exists(root)) Directory.Delete(root,true); }
     }
 
     private static async Task RunAsync()
@@ -98,6 +75,8 @@ internal static class ManagedViewerSmoke
             var futureSf = await manager.CheckAsync();
             Check(futureSf.CanInstall && futureSf.Algorithm == "SHA1" && futureSf.Digest == new string('A',40),
                 "future SourceForge exact x64 checksum");
+            handler.DirectoryHtml = """<script>var files={"vncviewer64-1.16.3.exe":{"sha1":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}};</script>""";
+            Check((await manager.CheckAsync()).Algorithm == "SHA256","official SHA256 preferred over SHA1");
             handler.DirectoryHtml = """<script>var files={"vncviewer64-1.16.3.exe":{},"vncviewer-1.16.3.exe":{"sha1":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}};</script>""";
             Check(!(await manager.CheckAsync()).CanInstall,"must not take sibling 32bit checksum");
             handler.ScoopJson = """{"version":"1.16.3","architecture":{"64bit":{"url":"https://sourceforge.net/projects/tigervnc/files/stable/1.16.3/vncviewer64-1.16.3.exe#/vncviewer.exe","hash":"sha1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}}""";
@@ -107,14 +86,29 @@ internal static class ManagedViewerSmoke
             try { await manager.CheckAsync(); }
             catch (InvalidDataException) { rejectedMalformed = true; }
             Check(rejectedMalformed,"malformed official hash blocks weaker fallback");
+            handler.DirectoryHtml = """<script>var files={"vncviewer64-1.16.3.exe":{"sha256":"INVALID","sha256":null,"sha1":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}};</script>""";
+            bool rejectedDuplicate = false;
+            try { await manager.CheckAsync(); }
+            catch (InvalidDataException) { rejectedDuplicate = true; }
+            Check(rejectedDuplicate,"duplicate official hash keys cannot downgrade trust");
             handler.DirectoryHtml = """<script>var files={"vncviewer64-1.16.3.exe":{} };</script>""";
             handler.ScoopJson = handler.ScoopJson.Replace("vncviewer64-1.16.3.exe","vncviewer-1.16.3.exe");
             Check(!(await manager.CheckAsync()).CanInstall,"wrong manifest filename rejected");
+            handler.ScoopJson = """{"version":"0.0.0","version":"1.16.3"}""";
+            bool rejectedDuplicateManifest = false;
+            try { await manager.CheckAsync(); }
+            catch (JsonException) { rejectedDuplicateManifest = true; }
+            Check(rejectedDuplicateManifest,"duplicate manifest version rejected");
             handler.ScoopJson = """{"version":"0.0.0"}""";
             handler.DirectoryHtml = priorDirectory;
             handler.AssetsJson = """[{"name":"vncviewer64-1.16.3.exe","browser_download_url":"https://github.com/TigerVNC/tigervnc/releases/download/v1.16.3/vncviewer64-1.16.3.exe","digest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]""";
             var future = await manager.CheckAsync();
             Check(future.CanInstall && future.DownloadUrl.Host == "github.com","future official asset SHA-256");
+            handler.AssetsJson = handler.AssetsJson.Replace("sha256:","sha256:bad");
+            bool rejectedGithub = false;
+            try { await manager.CheckAsync(); }
+            catch (InvalidDataException) { rejectedGithub = true; }
+            Check(rejectedGithub,"malformed exact GitHub asset checksum must not downgrade");
             handler.AssetsJson = "[]";
             handler.Tag = release.Version.ToString();
             async Task Reject(Func<Task> act, string label)
