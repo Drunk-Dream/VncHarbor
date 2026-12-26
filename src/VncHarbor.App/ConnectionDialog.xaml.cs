@@ -81,6 +81,14 @@ public partial class ConnectionDialog : Window
             return;
         }
 
+        try { TigerVncArguments.Endpoint(HostBox.Text.Trim(), port); }
+        catch (ArgumentException)
+        {
+            Feedback.Text = "Enter a valid host without a port. The full TigerVNC address must fit in 255 bytes.";
+            HostBox.Focus();
+            return;
+        }
+
         var entry = draft with
         {
             Name = NameBox.Text.Trim(),

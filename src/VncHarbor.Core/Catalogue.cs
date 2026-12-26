@@ -27,7 +27,7 @@ public sealed record ConnectionProfile(
 
     public static bool ValidHost(string host)
     {
-        if (string.IsNullOrWhiteSpace(host) || host.Any(char.IsWhiteSpace) || host.IndexOfAny(['[', ']', '%', '/']) >= 0)
+        if (string.IsNullOrWhiteSpace(host) || host.Any(c => char.IsWhiteSpace(c) || char.IsControl(c)) || host.IndexOfAny(['[', ']', '%', '/']) >= 0)
             return false;
         if (host.Contains(':'))
             return IPAddress.TryParse(host, out var ip) && ip.AddressFamily == AddressFamily.InterNetworkV6;

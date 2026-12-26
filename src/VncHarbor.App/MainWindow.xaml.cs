@@ -89,10 +89,22 @@ public partial class MainWindow : Window
         menu.IsOpen = true;
     }
 
+    private void ConfigureViewer(object sender, RoutedEventArgs e)
+    {
+        if (Model?.Installation is not { } installation)
+        {
+            Model?.ShowNotice("Viewer settings are disabled in preview mode.");
+            return;
+        }
+        var dialog = new ViewerDialog(installation) { Owner = this };
+        if (dialog.ShowDialog() == true) Model?.ShowNotice("Viewer saved. Open a connection to use it.");
+        AppearanceButton.Focus();
+    }
+
     private void ReflectChoices(object sender, RoutedEventArgs e)
     {
         if (sender is not ContextMenu menu || Model is not { } vm) return;
-        foreach (var item in menu.Items.OfType<MenuItem>())
+        foreach (var item in menu.Items.OfType<MenuItem>().Where(i => i.IsCheckable))
             item.IsChecked = Equals(item.Tag, vm.Theme) || Equals(item.Tag, vm.Sort);
     }
     private void ChooseTheme(object sender, RoutedEventArgs e) => Model?.SelectTheme.Execute(((MenuItem)sender).Tag);

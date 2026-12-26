@@ -9,6 +9,7 @@ namespace VncHarbor.App;
 public partial class App : Application
 {
     private ShellViewModel? viewModel;
+    private ViewerSessions? sessions;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -27,8 +28,17 @@ public partial class App : Application
         ShellViewModel model;
         try
         {
-            model = smokeTest || preview ? new ShellViewModel() :
-                new ShellViewModel(new JsonConnectionRepository(AppPaths.DataDirectory, new WindowsCredentialStore()));
+            if (smokeTest || preview) model = new ShellViewModel();
+            else
+            {
+                var directoryPath = AppPaths.DataDirectory;
+                var vault = new WindowsCredentialStore();
+                var installation = new ViewerInstallation(directoryPath);
+                sessions = new ViewerSessions(new ViewerLauncher(installation, vault).StartAsync);
+                model = new ShellViewModel(new JsonConnectionRepository(directoryPath, vault), sessions,
+                    installation: installation);
+                sessions.Recover(model.Items.Select(t => t.Profile.Id).ToArray());
+            }
         }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
         {
@@ -62,6 +72,7 @@ public partial class App : Application
         SystemEvents.UserPreferenceChanged -= SystemPreferenceChanged;
         if (viewModel is not null)
             viewModel.PropertyChanged -= ModelChanged;
+        sessions?.Dispose();
         base.OnExit(e);
     }
 

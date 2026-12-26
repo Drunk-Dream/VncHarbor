@@ -84,7 +84,7 @@ internal static class ShellSmoke
         Query("");
         model.Navigate.Execute(ShellViewModel.All);
         ClickChoice(window.SortButton,ShellViewModel.NameSort);
-        Require(model.Items.SequenceEqual(fixtures.OrderBy(c => c.Name,StringComparer.OrdinalIgnoreCase)), "Name sort");
+        Require(model.Items.Select(t => t.Profile).SequenceEqual(fixtures.OrderBy(c => c.Name,StringComparer.OrdinalIgnoreCase).Select(t => t.Profile)), "Name sort");
         ClickChoice(window.SortButton,ShellViewModel.RecentSort);
         Require(model.Items.Count == 12 && model.Items.Select(t => t.Profile.Id).SequenceEqual(fixtures.OrderByDescending(c => c.Profile.LastConnected).Select(c => c.Profile.Id)),"Most recent sort");
         ClickChoice(window.AppearanceButton,ShellViewModel.LightTheme);
@@ -125,7 +125,7 @@ internal static class ShellSmoke
         Require(model.Items.Count == 1 && model.Items[0].Name == "Tidepool", "Compact search");
         Query("");
         const string longGroup = "Extended infrastructure group for display validation";
-        model.SetPreview(fixtures.Select((row,index) => index == 0 ? row with { Group = longGroup, Profile = row.Profile with { GroupId = Guid.NewGuid() } } : row));
+        model.SetPreview(fixtures.Select((row,index) => index == 0 ? new ConnectionTile(row.Profile with { GroupId = Guid.NewGuid() }, longGroup, row.Art, row.IsOpen) : row));
         model.Navigate.Execute(longGroup); Sync();
         Require(window.SectionTitle.Text == longGroup && window.SectionTitle.ActualWidth < 220,
             "Long section title must be constrained");
@@ -175,7 +175,7 @@ internal static class ShellSmoke
         var services = new Probe();
         ShellViewModel Restart()
         {
-            var model = new ShellViewModel(new JsonConnectionRepository(folder.FullName, services), services, services);
+            var model = new ShellViewModel(new JsonConnectionRepository(folder.FullName, services), previews: services);
             window.DataContext = model;
             window.UpdateLayout();
             return model;
@@ -367,8 +367,6 @@ internal static class ShellSmoke
             var edited = model.Items.Single(t => t.Profile.Id == second.Id).Profile;
             Require(edited.GroupId is null && edited.Host == "iris.example" && edited.IsFavorite, "Edit/move not saved");
             window.ConnectionList.SelectedIndex = 0;
-            Choose("Open");
-            Require(services.Opened == second.Id, "Wrong Viewer target");
             model.RemoveGroup(first.GroupId!.Value);
             Require(model.Groups.Count == 0 && model.Items.Count == 2 && model.Items.All(t => t.Profile.GroupId is null),
                 "Group removal must preserve profiles");
@@ -477,18 +475,12 @@ internal static class ShellSmoke
         }
     }
 
-    private sealed class Probe : IViewerBackend, ICredentialStore, IPreviewCleanup
+    private sealed class Probe : ICredentialStore, IPreviewCleanup
     {
-        public Guid Opened;
         public bool FailCredential, FailWrite;
         public int Reads, Writes;
         public List<Guid> CredentialCalls { get; } = [];
         public List<Guid> PreviewCalls { get; } = [];
-        public Task OpenOrActivateAsync(ConnectionProfile profile, CancellationToken cancellationToken = default)
-        {
-            Opened = profile.Id;
-            return Task.CompletedTask;
-        }
         public SecureString? ReadPassword(ConnectionProfile profile)
         {
             Reads++;

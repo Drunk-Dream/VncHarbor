@@ -21,18 +21,20 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
     private bool compact;
 
     private readonly IConnectionRepository? repository;
-    private readonly IViewerBackend? viewer;
+    private readonly ViewerSessions? viewer;
     private readonly IPreviewCleanup? previews;
     private readonly Dictionary<Guid, ConnectionTile> artwork = [];
     private Catalogue catalogue = Catalogue.Empty;
     private bool readOnly;
     private readonly HashSet<Guid> deleting = [];
 
-    public ShellViewModel(IConnectionRepository? repository = null, IViewerBackend? viewer = null,
-        IPreviewCleanup? previews = null)
+    public ShellViewModel(IConnectionRepository? repository = null, ViewerSessions? viewer = null,
+        IPreviewCleanup? previews = null, ViewerInstallation? installation = null)
     {
         this.repository = repository;
         this.viewer = viewer;
+        Installation = installation;
+        if (viewer != null) viewer.Changed += ViewerChanged;
         this.previews = previews;
         Navigate = new ActionCommand(p =>
         {
@@ -77,6 +79,7 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
         Rebuild();
     }
 
+    public ViewerInstallation? Installation { get; }
     public ICommand Navigate { get; }
     public ICommand ChangeView { get; }
     public ICommand SelectTheme { get; }
@@ -129,6 +132,9 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
     {
         if (deleting.Contains(entry.Id)) return "Deletion is in progress.";
         var previous = catalogue.Connections.SingleOrDefault(c => c.Id == entry.Id);
+        if (previous != null && !previous.SameAccount(entry) && viewer?.State(entry.Id) is ViewerState.Open or ViewerState.Starting)
+            return "Close the Viewer before changing the address or username.";
+        if (previous != null) entry = entry with { LastConnected = previous.LastConnected };
         if (entry.RememberPassword)
         {
             if (!CanRemember) return "Password storage is unavailable.";
@@ -181,11 +187,39 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
         finally { deleting.Remove(profile.Id); }
     }
 
-    public async Task OpenAsync(ConnectionProfile entry)
+    public Task OpenAsync(ConnectionProfile entry)
     {
-        if (viewer is null) { ShowNotice("Viewer integration is not available yet."); return; }
-        try { await viewer.OpenOrActivateAsync(entry); }
-        catch (Exception) { ShowNotice("Unable to open or activate the Viewer."); }
+        if (viewer is null) ShowNotice("Viewer launch is disabled in preview mode.");
+        else if (!deleting.Contains(entry.Id) && catalogue.Connections.Contains(entry))
+            return viewer.OpenAsync(entry);
+        return Task.CompletedTask;
+    }
+
+    private string? viewerNotice;
+    private void ViewerChanged(Guid id, ViewerState state, string? notice)
+    {
+        var tile = connections.FirstOrDefault(t => t.Profile.Id == id);
+        if (tile == null) return;
+        if (viewerNotice == Notice && state != ViewerState.Open) ShowNotice("");
+        if (state == ViewerState.Open && tile.State == "Starting")
+        {
+            // Last used records a local Viewer window, never a successful login.
+            var updated = tile.Profile with { LastConnected = DateTimeOffset.UtcNow };
+            var next = catalogue.WithConnection(updated);
+            try
+            {
+                if (!readOnly && repository is not JsonConnectionRepository { RecoveryNotice: not null })
+                {
+                    repository?.Save(next);
+                    catalogue = next;
+                    tile.MarkUsed(updated);
+                    if (Sort == RecentSort && Items.Contains(tile) && Items.FirstOrDefault() != tile) Refresh();
+                }
+            }
+            catch (Exception) { notice = "Viewer opened. Could not save the last used time."; }
+        }
+        tile.SetState(state);
+        if (notice != null) ShowNotice(viewerNotice = $"{tile.Name} · {notice}");
     }
 
     private const string CleanupWarning = "Password cleanup pending. Check Credential Manager and retry saving or restart.";
@@ -220,8 +254,10 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
         connections = catalogue.Connections.Select(c =>
         {
             var image = artwork.GetValueOrDefault(c.Id);
-            return new ConnectionTile(c, c.GroupId is Guid id ? groups[id] : Catalogue.Ungrouped,
+            var tile = new ConnectionTile(c, c.GroupId is Guid id ? groups[id] : Catalogue.Ungrouped,
                 image?.Art ?? -1, image?.IsOpen ?? false);
+            if (viewer != null) tile.SetState(viewer.State(c.Id));
+            return tile;
         }).ToArray();
         if (section != Favorites && section != All && CurrentGroup is null) section = All;
         Refresh();
@@ -307,14 +343,31 @@ internal sealed class NavEntry(string name, string icon, Guid? groupId = null) :
         PropertyChanged?.Invoke(this,new(property));
     }
 }
-internal sealed record ConnectionTile(ConnectionProfile Profile, string Group, int Art = -1, bool IsOpen = false)
+internal sealed class ConnectionTile(ConnectionProfile initial, string group, int art = -1, bool initiallyOpen = false)
+    : INotifyPropertyChanged
 {
+    public string Group { get; } = group;
+    public int Art { get; } = art;
+    public ConnectionProfile Profile { get; private set; } = initial;
+    public string State { get; private set; } = initiallyOpen ? "Open" : "Closed";
+    public bool IsOpen => State == "Open";
+    public event PropertyChangedEventHandler? PropertyChanged;
+    public void SetState(ViewerState state)
+    {
+        State = state.ToString();
+        foreach (var name in new[] { nameof(State), nameof(IsOpen), nameof(Details), nameof(AccessibleName) })
+            PropertyChanged?.Invoke(this, new(name));
+    }
+    public void MarkUsed(ConnectionProfile profile)
+    {
+        Profile = profile;
+        PropertyChanged?.Invoke(this, new(nameof(LastUsed)));
+    }
     public string Name => Profile.Name;
     public string Address => Profile.Address;
     public bool IsFavorite => Profile.IsFavorite;
-    public string State => IsOpen ? "Open" : "Closed";
     public string LastUsed => Profile.LastConnected?.ToLocalTime().ToString("d") ?? "Never";
-    public string Details => $"{Name} · {Address} · {Group} · {State}\nLast connected: {Profile.LastConnected?.ToLocalTime().ToString("G") ?? "Never"}";
+    public string Details => $"{Name} · {Address} · {Group} · {State}\nLast used: {Profile.LastConnected?.ToLocalTime().ToString("G") ?? "Never"}";
     public string AccessibleName => $"{Name}, {Address}, {Group}, {State}" + (IsFavorite ? ", favorite" : "");
 }
 

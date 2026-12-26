@@ -94,9 +94,10 @@
               <TextBlock x:Name="NewButtonLabel" Text="New" VerticalAlignment="Center" Margin="6,0,0,0"/>
             </StackPanel>
           </Button>
-          <Button x:Name="AppearanceButton" Grid.Column="4" Margin="4,0,0,0" Style="{StaticResource IconButton}" ToolTip="Appearance"
-                  AutomationProperties.Name="Appearance" Click="ShowMenu">
+          <Button x:Name="AppearanceButton" Grid.Column="4" Margin="4,0,0,0" Style="{StaticResource IconButton}" ToolTip="Settings"
+                  AutomationProperties.Name="Settings" Click="ShowMenu">
             <Button.ContextMenu><ContextMenu Style="{StaticResource MenuSurface}" Opened="ReflectChoices">
+              <MenuItem Header="TigerVNC Viewer…" Click="ConfigureViewer"/>
               <MenuItem Header="Follow system theme" Tag="System" IsCheckable="True" Click="ChooseTheme"/>
               <MenuItem Header="Light theme" Tag="Light" IsCheckable="True" Click="ChooseTheme"/>
               <MenuItem Header="Dark theme" Tag="Dark" IsCheckable="True" Click="ChooseTheme"/>
@@ -137,7 +138,7 @@
         <Border Visibility="{Binding HasNotice,Converter={StaticResource BoolToVisibility}}" VerticalAlignment="Bottom" HorizontalAlignment="Center"
                 MaxWidth="440" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Outline}" BorderThickness="1" CornerRadius="{StaticResource CardRadius}" Padding="12,6" Margin="8">
           <DockPanel><Button DockPanel.Dock="Right" Content="Dismiss" Style="{StaticResource CommandButton}" Command="{Binding DismissNotice}"/>
-            <TextBlock Text="{Binding Notice}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,8,0"/>
+            <TextBlock Text="{Binding Notice}" AutomationProperties.LiveSetting="Polite" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,8,0"/>
           </DockPanel>
         </Border>
       </Grid>

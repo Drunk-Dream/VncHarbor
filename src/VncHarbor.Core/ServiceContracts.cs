@@ -28,12 +28,6 @@ public interface ICredentialStore : ICredentialCleanup
     void SavePassword(ConnectionProfile profile, SecureString replacement);
 }
 
-public interface IViewerBackend
-{
-    /// <summary>Opens the viewer or activates the existing session for the same connection.</summary>
-    Task OpenOrActivateAsync(ConnectionProfile profile, CancellationToken cancellationToken = default);
-}
-
 public interface IPreviewCleanup
 {
     Task DeletePreviewAsync(Guid connectionId, CancellationToken cancellationToken = default);
