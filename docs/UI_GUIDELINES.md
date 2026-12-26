@@ -51,3 +51,7 @@ VncHarbor 是以远程桌面连接管理为核心的 Windows 桌面工具。采�
 - [Windows CommandBar](https://learn.microsoft.com/windows/apps/design/controls/command-bar)
 - [Royal TS UI updates](https://blog.royalapps.com/blog/user-interface-updates-in-royal-ts-v5)
 - [RealVNC legacy release notes](https://help.realvnc.com/hc/en-us/articles/37090279361821-Release-Notes-legacy-RealVNC-Server-and-Viewer-6-x)
+
+## 应用标识
+
+应用标识使用 `src/VncHarbor.App/Assets/VncHarbor.svg` 的 Signal Light 灯塔方案：靛蓝圆角方形、白色灯塔与青绿色定向光束和底座。由同一矢量源生成 16、24、32、48、64、128、256 px 多尺寸 ICO，256 px PNG 用于主界面；EXE、主窗口、任务栏与托盘使用同一应用标识。缩放和浅/深主题不另换标识，不以主题颜色替换品牌填色。仅对应用标识使用该图案，普通命令图标延续主题语义化线条。

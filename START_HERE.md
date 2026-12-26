@@ -13,7 +13,9 @@ VncHarbor/
 │   ├── VncHarbor.App/    # WPF 界面与 Windows 集成
 │   └── VncHarbor.Core/   # 核心模型、契约与业务逻辑
 ├── tests/
-│   └── VncHarbor.Core.Tests/
+│   ├── VncHarbor.Core.Tests/
+│   └── VncHarbor.RfbFixture/ # 独立回环测试专用 peer，不随 ZIP
+├── scripts/               # 便携 ZIP 与摘要生成
 ├── AGENTS.md             # 开发、维护与安全约定
 ├── README.md             # 产品、构建、使用
 ├── START_HERE.md         # 贡献入口
@@ -30,7 +32,7 @@ VncHarbor/
 1. 阅读 README.md、AGENTS.md 和 [UI 设计规范](docs/UI_GUIDELINES.md)，确认工作树状态。
 2. 获取指定 Issue 的正文、依赖、最新讨论及验收条件，例如 `gh issue view 12 --comments`。
 3. 从最新目标基线创建任务分支。实现目标范围内的代码和测试，维护相关文档、清理不再使用的实现。
-4. 运行 README 中的构建和测试命令，提交对应 PR；Windows CI 会验证构建、测试、便携 ZIP 与适用的冒烟场景。
+4. 运行 README 中的构建和测试命令，提交对应 PR；Windows CI 验证构建、单元测试、便携 ZIP 解压、实际 WPF 操作及官方 Viewer 样本可用时的独立回环协议测试。验收构建使用 `require_real_viewer`。图标源 `src/VncHarbor.App/Assets/VncHarbor.svg`，保持 SVG、ICO（16/24/32/48/64/128/256）及 256 px PNG 同源，检查浅深底辨识度。
 5. PR 记录准确的验证结果、未验证事项及设计取舍。维护者验收后合并并关闭关联 Issue。
 
 ## 任务依赖

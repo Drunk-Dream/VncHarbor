@@ -117,12 +117,14 @@ public partial class App : Application
                 {
                     try
                     {
+                        IconSmoke.Run(window);
                         ShellSmoke.Run(window, model, screenshot, screenshots!);
                         ViewerSmoke.Run(window, model, screenshots!);
                         PreviewSmoke.Run();
                         InstanceSmoke.Run();
                         LifecycleSmoke.Run(window, model, screenshots!);
                         PreviewUiSmoke.Run(window, model, screenshots!);
+                        RealViewerSmoke.Run(window, model, screenshots!);
                         screenshots!.Complete();
                         Shutdown(0);
                     }

@@ -157,8 +157,10 @@ public partial class MainWindow : Window
             await model.RemoveAsync(tile.Profile);
     }
 
-    private bool Confirm(string question) => MessageBox.Show(this, question, "VncHarbor",
-        MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
+    // Isolated diagnostics exercise both outcomes without a blocking desktop prompt.
+    internal Func<string, bool>? ConfirmOverride { get; set; }
+    private bool Confirm(string question) => ConfirmOverride?.Invoke(question) ?? (MessageBox.Show(this, question, "VncHarbor",
+        MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes);
 
     private async void OpenRow(object sender, MouseButtonEventArgs e)
     {

@@ -104,6 +104,7 @@ internal static class LifecycleSmoke
             window.Close();
             Sync();
             Require(!window.IsVisible && manager.TrayVisible && manager.TrayMenu != null, "Close did not hide manager to native tray.");
+            Require(manager.TrayIcon is { } trayIcon && IconSmoke.HasBrandColors(trayIcon), "Native tray does not use the approved app icon.");
             var menu = manager.TrayMenu!;
             menu.Items[0].PerformClick();
             Sync();
@@ -151,8 +152,28 @@ internal static class LifecycleSmoke
             window.DataContext = previousModel;
             model.Preferences.ApplyTheme();
         }
+        CheckFreshStartup();
         CheckProcesses(folder.Path);
         Console.WriteLine("Lifecycle smoke: unified gear settings, theme/close save/discard/failure/restart, real window close/hide/restore, native tray menu callbacks, duplicate launch and release passed.");
+    }
+
+    private static void CheckFreshStartup()
+    {
+        using var clean = new TemporaryDirectory();
+        using var app = Start(clean.Path);
+        try
+        {
+            Wait(() => MainHandle(app) != 0, "Fresh extracted manager startup");
+            Require(new ApplicationSettings(clean.Path).Read() == new ApplicationPreferences() &&
+                !File.Exists(System.IO.Path.Combine(clean.Path, "viewer.txt")) &&
+                !Directory.Exists(System.IO.Path.Combine(clean.Path, "viewer-managed")) &&
+                !File.Exists(System.IO.Path.Combine(clean.Path, "connections.json")),
+                "Fresh start changed default settings or configured third-party software.");
+            Require(app.CloseMainWindow() && app.WaitForExit(10000) && app.ExitCode == 0,
+                "Fresh manager did not exit normally.");
+        }
+        finally { Stop(app); }
+        Console.WriteLine("Lifecycle smoke: clean extracted application starts without configuring or downloading Viewer.");
     }
 
     private static void CheckProcesses(string directory)

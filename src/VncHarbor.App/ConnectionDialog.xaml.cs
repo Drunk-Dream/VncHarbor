@@ -73,6 +73,13 @@ public partial class ConnectionDialog : Window
 
     private void Save(object sender, RoutedEventArgs e)
     {
+        var name = NameBox.Text.Trim();
+        if (name.Length == 0 || name.Any(char.IsControl) || model.NameInUse(name, draft.Id))
+        {
+            Feedback.Text = name.Length == 0 || name.Any(char.IsControl) ? "Enter a connection name." : "That connection name is already in use.";
+            NameBox.Focus();
+            return;
+        }
         if (!int.TryParse(PortBox.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int port)
             || port is < 1 or > 65535)
         {
@@ -91,7 +98,7 @@ public partial class ConnectionDialog : Window
 
         var entry = draft with
         {
-            Name = NameBox.Text.Trim(),
+            Name = name,
             Host = HostBox.Text.Trim(),
             Port = port,
             Username = Username,

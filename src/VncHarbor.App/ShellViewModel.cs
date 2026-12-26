@@ -130,6 +130,8 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
     }
 
     public bool CanRemember => repository is not null && !readOnly;
+    internal bool NameInUse(string name, Guid except) => catalogue.Connections.Any(c => c.Id != except &&
+        StringComparer.OrdinalIgnoreCase.Equals(c.Name, name));
 
     public string? SaveConnection(ConnectionProfile entry, SecureString? password = null)
     {
