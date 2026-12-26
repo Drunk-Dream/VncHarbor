@@ -50,7 +50,9 @@ dotnet test VncHarbor.slnx -c Release --no-build --no-restore
 dotnet publish src/VncHarbor.App/VncHarbor.App.csproj -c Release -r win-x64 --self-contained true -o artifacts/publish
 ```
  
-PR 对应 Actions 页面在编译与测试通过后提供便携 ZIP 及 SHA-256，开发产物自动保留 7 天。`--preview-data` 使用内存中的合成目录。`--smoke-test --screenshot-dir <目录>` 检查卡片、列表、主题、布局与对话框，通过临时目录验证保存和重载，通过便携程序自身创建无网络的合成子进程和窗口，检查打开、复用、恢复、关闭重连与凭据隔离。在当前用户的 Windows 凭据管理器中用随机测试 ID 写入、读取并清除合成凭据。CI 另在打包后下载固定版本官方 Viewer 测试样本，通过发布文件摘要校验后运行高级选项和 `--version`（不提供服务器地址）；该测试校验独立于应用运行时。可设置 `VNCHARBOR_TEST_VIEWER` 指向上述官方 exe 复现此项。不读写真实连接目录、不访问 VNC 服务器。测试还在临时目录验证预览保存、隔离、清除、重载和无效帧保留、旧账户备份隔离及独立进程单实例启动/激活；支持 WGC 的交互环境使用独立合成窗口验证真实捕获，而非实际 VNC 服务器。WGC 不可用时明确标注验证限制。CI 截图见 `shell-preview`。
+普通 PR Actions 仍执行编译、单元测试、自包含发布、临时 ZIP 解压及完整冒烟验证，仅上传小型测试结果，不默认保存便携 ZIP 或截图。需要产物时，在 Actions 手动运行 Windows cloud build：`screenshots` 默认 `none`，可填 `all` 或逗号分隔的精确 PNG 文件名（可从冒烟日志 `Smoke screenshot choices:` 查阅，例如 `11-new-light.png,26-previews-light.png`）；勾选 `upload_portable` 才上传便携 ZIP 和 SHA-256。截图仅渲染选中的场景，产物自动保留 7 天。
+
+`--preview-data` 使用内存中的合成目录。`--smoke-test` 检查卡片、列表、主题、布局与对话框，通过临时目录验证保存和重载，通过便携程序自身创建无网络的合成子进程和窗口，检查打开、复用、恢复、关闭重连与凭据隔离。在当前用户的 Windows 凭据管理器中用随机测试 ID 写入、读取并清除合成凭据。CI 另在打包后下载固定版本官方 Viewer 测试样本，通过发布文件摘要校验后运行高级选项和 `--version`（不提供服务器地址）；该测试校验独立于应用运行时。可设置 `VNCHARBOR_TEST_VIEWER` 指向上述官方 exe 复现此项。不读写真实连接目录、不访问 VNC 服务器。测试还在临时目录验证预览保存、隔离、清除、重载和无效帧保留、旧账户备份隔离及独立进程单实例启动/激活；支持 WGC 的交互环境使用独立合成窗口验证真实捕获，而非实际 VNC 服务器。WGC 不可用时明确标注验证限制。所有场景的布局、实际交互和尺寸验证都正常执行，无需截图。手动导出时可通过 `--smoke-test --screenshot-dir <目录>` 保留全部可用场景，或追加 `--screenshot-select <文件名,文件名>` 只导出所选 PNG；`all`、`none` 也可作为选择值。未知、当前不可用或重复文件名将报错；官方 Viewer 相关截图仅在固定测试样本可用时生成。CI 手动选择的截图见 `shell-preview`。
  
 ## 开发协作
 
