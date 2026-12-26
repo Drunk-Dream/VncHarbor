@@ -11,7 +11,7 @@ internal sealed record ViewerLaunch(Process? Process, string? Notice = null, str
 
 internal sealed class ViewerLauncher(ViewerInstallation installation, ICredentialStore vault)
 {
-    public const string Missing = "TigerVNC Viewer x64 not found or not recognized. Open Settings → TigerVNC Viewer to detect or select it.";
+    public const string Missing = "TigerVNC Viewer x64 not found or not recognized. Open Settings → TigerVNC Viewer to detect, select or download it.";
 
     public async Task<ViewerLaunch> StartAsync(ConnectionProfile profile, CancellationToken cancellation)
     {
@@ -19,7 +19,7 @@ internal sealed class ViewerLauncher(ViewerInstallation installation, ICredentia
         try { arguments = TigerVncArguments.Build(profile); }
         catch (ArgumentException) { return new(null, "Edit the address or advanced settings before opening TigerVNC."); }
 
-        using var image = await Task.Run(() => ViewerInstallation.Find(installation.ManualPath()), cancellation);
+        using var image = await Task.Run(() => installation.Resolve(installation.ManualPath()), cancellation);
         cancellation.ThrowIfCancellationRequested();
         if (image is null) return new(null, Missing);
 

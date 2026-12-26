@@ -35,6 +35,8 @@ internal static class ViewerSmoke
 
     public static void Run(MainWindow window, ShellViewModel shell, SmokeScreenshots screenshots)
     {
+        ManagedViewerSmoke.Run();
+        ManagedViewerUiSmoke.Run(window, shell, screenshots);
         var folder = Directory.CreateTempSubdirectory("VncHarbor-viewer-");
         var installation = new ViewerInstallation(folder.FullName);
         var vault = new WindowsCredentialStore();

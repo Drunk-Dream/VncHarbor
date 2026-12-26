@@ -69,6 +69,20 @@
       </ControlTemplate></Setter.Value>
     </Setter>
   </Style>
+  <Style x:Key="SecondaryButton" TargetType="Button" BasedOn="{StaticResource CommandButton}">
+    <Setter Property="Background" Value="{DynamicResource Surface}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource Outline}"/>
+  </Style>
+  <Style x:Key="TransferProgress" TargetType="ProgressBar">
+    <Setter Property="Height" Value="6"/>
+    <Setter Property="Foreground" Value="{DynamicResource AccentStrong}"/>
+    <Setter Property="Background" Value="{DynamicResource SubtleSurface}"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ProgressBar">
+      <Grid x:Name="PART_Track" Background="{TemplateBinding Background}">
+        <Border x:Name="PART_Indicator" HorizontalAlignment="Left" Background="{TemplateBinding Foreground}" CornerRadius="3"/>
+      </Grid>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
   <Style x:Key="IconButton" TargetType="Button" BasedOn="{StaticResource CommandButton}">
     <Setter Property="Width" Value="{StaticResource ControlHeight}"/>
     <Setter Property="Padding" Value="0"/>

@@ -1,4 +1,5 @@
 using System.IO;
+using System.Net.Http;
 using System.Runtime.InteropServices;
 using System.Diagnostics;
 using System.Reflection.PortableExecutable;
@@ -78,8 +79,14 @@ internal sealed class ViewerImage : IDisposable
     private static extern uint GetFinalPathNameByHandleW(SafeFileHandle handle, StringBuilder path, int length, int flags);
 }
 
-internal sealed class ViewerInstallation(string directory)
+internal sealed class ViewerInstallation(string directory, HttpClient? transport = null)
 {
+    public const string ManagedSelection = "@managed";
+    public ManagedViewer Managed { get; } = new(directory,transport);
+
+    public ViewerImage? Resolve(string choice) => choice == ManagedSelection
+        ? Managed.InstalledPath is { } path ? ViewerImage.Verify(path,"Managed") : null
+        : Find(choice);
     private string Preference => Path.Combine(directory, "viewer.txt");
 
     public string ManualPath()
