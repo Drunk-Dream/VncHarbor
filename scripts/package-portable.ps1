@@ -18,7 +18,8 @@ try {
             }
         }
         $version = [Diagnostics.FileVersionInfo]::GetVersionInfo($exe)
-        if ($version.ProductName -ne 'VncHarbor' -or $version.FileVersion -ne '0.1.0.0') {
+        $assembly = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $stage.FullName 'VncHarbor.App.dll'))
+        if ($version.ProductName -ne 'VncHarbor' -or $version.FileVersion -ne $assembly.FileVersion -or !$version.FileVersion) {
             throw "Unexpected packaged product/version."
         }
 
@@ -35,6 +36,12 @@ try {
         $dotnetRoot = Split-Path -Parent (Get-Command dotnet).Source
         $notices = Join-Path $stage.FullName 'notices'
         New-Item -ItemType Directory -Path $notices | Out-Null
+        $manifest = @('Resolved Microsoft runtime packs (Windows x64)',
+            'NuGet metadata can use MIT even where Windows-specific binaries have additional terms.',
+            'Official per-file licensing information: https://github.com/dotnet/core/blob/main/license-information-windows.md',
+            '.NET Library License: https://dotnet.microsoft.com/en-us/dotnet_library_license.htm',
+            'Windows SDK License: https://learn.microsoft.com/en-us/legal/windows-sdk/license',
+            'Public binary redistribution requires a separate review of those terms.', '')
         foreach ($framework in $frameworks) {
             $id = "$($framework.name).Runtime.win-x64"
             $ver = $framework.version
@@ -43,12 +50,24 @@ try {
             }) + @(Join-Path $dotnetRoot "packs/$id/$ver")
             $pack = $candidates | Where-Object { Test-Path -LiteralPath $_ -PathType Container } | Select-Object -First 1
             if (!$pack) { throw "Cannot locate resolved runtime pack $id $ver." }
-            foreach ($file in 'LICENSE.TXT', 'THIRD-PARTY-NOTICES.TXT') {
-                $source = Join-Path $pack $file
-                if (!(Test-Path -LiteralPath $source -PathType Leaf)) { throw "Missing runtime notice: $id/$file." }
-                Copy-Item -LiteralPath $source -Destination (Join-Path $notices "$id-$ver-$file")
+            # The desktop runtime currently supplies LICENSE (no extension);
+            # core supplies LICENSE.TXT plus its THIRD-PARTY-NOTICES.TXT.
+            # Preserve exact publisher files rather than assuming identical layouts.
+            $license = Get-ChildItem -LiteralPath $pack -File | Where-Object { $_.Name -match '^LICENSE(\.txt|\.md)?$' } | Select-Object -First 1
+            if (!$license) { throw "Missing publisher license file for $id $ver." }
+            Copy-Item -LiteralPath $license.FullName -Destination (Join-Path $notices "$id-$ver-LICENSE.txt")
+            $manifest += "$id $ver - publisher file $($license.Name)"
+            $third = @(Get-ChildItem -LiteralPath $pack -File | Where-Object { $_.Name -match '^THIRD[-_ ]?PARTY[-_ ]?NOTICES(\.txt|\.md)?$' })
+            if (!$third.Count) {
+                if ($framework.name -eq 'Microsoft.NETCore.App') { throw "Missing core runtime third-party notices." }
+                $manifest += "  No separate third-party notice file supplied at desktop runtime package root."
+            }
+            foreach ($file in $third) {
+                Copy-Item -LiteralPath $file.FullName -Destination (Join-Path $notices "$id-$ver-$($file.Name)")
+                $manifest += "  Publisher file $($file.Name)"
             }
         }
+        $manifest | Set-Content -LiteralPath (Join-Path $notices 'runtime-sources.txt') -Encoding utf8
 
         Copy-Item -LiteralPath README.md -Destination (Join-Path $stage.FullName 'README.md')
         $forbidden = @(Get-ChildItem -LiteralPath $stage.FullName -Recurse -File | Where-Object {

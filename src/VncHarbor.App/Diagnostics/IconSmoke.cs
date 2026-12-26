@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Reflection;
 using System.Windows;
 using System.Windows.Media.Imaging;
 using Drawing = System.Drawing;
@@ -20,7 +21,8 @@ internal static class IconSmoke
         if (associated == null || !HasBrandColors(associated))
             throw new InvalidOperationException("The executable is missing the approved native icon.");
         var file = FileVersionInfo.GetVersionInfo(Environment.ProcessPath!);
-        if (file.ProductName != "VncHarbor" || !file.ProductVersion!.StartsWith("0.1.0", StringComparison.Ordinal))
+        var version = typeof(App).Assembly.GetCustomAttribute<AssemblyFileVersionAttribute>()?.Version;
+        if (file.ProductName != "VncHarbor" || version == null || file.FileVersion != version)
             throw new InvalidOperationException("Wrong portable executable product or version.");
         Console.WriteLine("Icon smoke: seven ICO sizes, WPF window/sidebar and executable icon verified.");
     }

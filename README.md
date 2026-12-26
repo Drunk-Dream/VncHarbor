@@ -5,7 +5,7 @@
 ## 便携版 v0.1.0
 
 1. 获取验收通过的 `VncHarbor-win-x64.zip` 和同一构建的 `.sha256`；可用 `Get-FileHash .\VncHarbor-win-x64.zip -Algorithm SHA256` 核对摘要。
-2. Windows 10 2004（19041）或更新的 x64 Windows：将整个 ZIP 解压到新目录，双击 `VncHarbor.App.exe`。自包含包包含 .NET 运行时和相应许可/第三方声明（`notices/`），无需额外安装 .NET。不要只复制 EXE。
+2. Windows 10 2004（19041）或更新的 x64 Windows：将整个 ZIP 解压到新目录，双击 `VncHarbor.App.exe`。自包含包包含 .NET 运行时和实际 runtime pack 提供的许可/第三方声明及许可来源清单（`notices/`），无需额外安装 .NET。不要只复制 EXE。
 3. 首次启动默认显示空目录，**Settings → TigerVNC Viewer** 可检测现有 Viewer、手动指定可信 exe 或主动下载并校验官方便携 Viewer；应用不会自行下载或安装。通过 New 添加连接。
 4. 更新时退出 VncHarbor，将新 ZIP 解压到新目录再启动。当前用户的连接、应用设置、预览和凭据仍在 AppData/Windows 凭据管理器中，不随 ZIP 迁移。删除应用目录不会删除这些本地数据。
 
@@ -70,7 +70,7 @@ dotnet test VncHarbor.slnx -c Release --no-build --no-restore
 
 - [GitHub Issues](https://github.com/Drunk-Dream/VncHarbor/issues) 是需求、验收及任务状态的入口；通过独立分支和 Pull Request 提交变更。
 - [START_HERE.md](START_HERE.md)：贡献指南、项目结构和开发入口。 [AGENTS.md](AGENTS.md)：通用开发及仓库维护约定。 [UI_GUIDELINES.md](docs/UI_GUIDELINES.md)：唯一长期 UI 规范。
-- 公开发布前需由维护者确认项目授权许可证、Git 历史/Issue/PR/日志/产物的隐私检查、实际用户桌面键盘/鼠标及物理多屏 DPI 切换、真实授权服务器部署差异。受控 VncAuth 回环测试不会覆盖用户实际的 TLS、证书、网络条件或远程桌面内容。TigerVNC 为独立第三方程序，应用 ZIP 不再分发 Viewer；如需再分发或修改，应评估其 GPL 义务。
+- 公开发布前需由维护者确认项目授权许可证与 [Microsoft Windows .NET 二进制分发条款](https://github.com/dotnet/core/blob/main/license-information-windows.md)、Git 历史/Issue/PR/日志/产物的隐私检查、实际用户桌面键盘/鼠标及物理多屏 DPI 切换、真实授权服务器部署差异。受控 VncAuth 回环测试不会覆盖用户实际的 TLS、证书、网络条件或远程桌面内容。TigerVNC 为独立第三方程序，应用 ZIP 不再分发 Viewer；如需再分发或修改，应评估其 GPL 义务。
 
 ## 参考资料
 

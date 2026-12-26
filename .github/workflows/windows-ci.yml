@@ -117,6 +117,7 @@ jobs:
         id: smoke
         env:
           REQUESTED_SCREENSHOTS: ${{ steps.options.outputs.screenshots }}
+          REQUIRE_REAL_VIEWER: ${{ github.event_name == 'workflow_dispatch' && inputs.require_real_viewer }}
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -172,6 +173,7 @@ jobs:
               $captured = Select-String -LiteralPath $stdout -SimpleMatch 'Real Viewer smoke: WGC captured distinct authenticated desktops.' -Quiet
               $unavailable = Select-String -LiteralPath $stdout -SimpleMatch 'Real Viewer smoke: WGC unavailable in this desktop environment.' -Quiet
               if (!$passed -or ($captured -eq $unavailable)) { throw "Missing loopback integration result." }
+              if ($unavailable -and $env:REQUIRE_REAL_VIEWER -eq 'true') { throw "Release acceptance requires real loopback desktop capture." }
               if ($unavailable) { Write-Warning "Real loopback desktop capture not exercised: WGC unavailable." }
             }
           } finally {
