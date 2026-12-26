@@ -188,7 +188,7 @@ internal static class ShellSmoke
         var add=Bounds(window.NewButton);
         var settings=Bounds(window.AppearanceButton);
         var header=Bounds(window.Header);
-        var secondaries=new[]{window.SearchFrame,window.SortButton,window.CardsButton,window.ListButton,window.AppearanceButton};
+        var secondaries=new FrameworkElement[]{window.SearchFrame,window.SortButton,window.CardsButton,window.ListButton,window.AppearanceButton};
         var controls=secondaries.Append(window.SectionHeading).Append(window.NewButton).ToArray();
         for (int i = 0; i < controls.Length; ++i)
         {
