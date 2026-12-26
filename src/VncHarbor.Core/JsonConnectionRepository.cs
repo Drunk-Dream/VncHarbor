@@ -29,7 +29,7 @@ public sealed class JsonConnectionRepository(string directory) : IConnectionRepo
         Catalogue result;
         try
         {
-            result = original is null ? Catalogue.Empty : Parse(original);
+            result = original is null ? LoadMissingPrimary() : Parse(original);
         }
         catch (JsonException)
         {
@@ -47,6 +47,25 @@ public sealed class JsonConnectionRepository(string directory) : IConnectionRepo
         }
         loaded = true;
         return result;
+    }
+
+    private Catalogue LoadMissingPrimary()
+    {
+        var backup = Read(Backup);
+        if (backup is null) return Catalogue.Empty;
+
+        try
+        {
+            var result = Parse(backup);
+            RecoveryNotice = "Catalogue missing. Showing the last backup. Saving will recreate the catalogue and preserve the backup.";
+            return result;
+        }
+        catch (JsonException ex)
+        {
+            // Do not treat a missing primary with an unreadable backup as a fresh start:
+            // a later save would replace the only remaining recovery evidence.
+            throw new InvalidDataException("Catalogue missing and backup is damaged.", ex);
+        }
     }
 
     private static byte[]? Read(string file)

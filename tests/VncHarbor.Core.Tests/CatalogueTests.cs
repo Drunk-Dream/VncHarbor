@@ -130,6 +130,65 @@ public sealed class CatalogueFileTests : IDisposable
     }
 
     [Fact]
+    public void MissingPrimaryRecoversBackupAndPreservesItWhenSaving()
+    {
+        var store = Open();
+        var original = new ConnectionProfile(Guid.NewGuid(), "Original", "original.example");
+        store.Save(store.Load().WithConnection(original));
+        store.Save(Catalogue.Empty);
+        var backupPath = FilePath + ".bak";
+        var backupBytes = File.ReadAllBytes(backupPath);
+        File.Delete(FilePath);
+
+        var restarted = Open();
+        var recovered = restarted.Load();
+        Assert.Equal(original, Assert.Single(recovered.Connections));
+        Assert.Contains("missing", restarted.RecoveryNotice!);
+        Assert.False(File.Exists(FilePath));
+        Assert.Equal(backupBytes, File.ReadAllBytes(backupPath));
+
+        var recoveredAndEdited = recovered.WithConnection(original with { Name = "Restored" });
+        restarted.Save(recoveredAndEdited);
+        Assert.Equal(backupBytes, File.ReadAllBytes(backupPath));
+        Assert.Equal(recoveredAndEdited.Connections, Open().Load().Connections);
+        Assert.Null(restarted.RecoveryNotice);
+
+        // The subsequent normal save may rotate the backup, but only to a readable
+        // previous catalogue (the restored and edited primary).
+        var restoredBytes = File.ReadAllBytes(FilePath);
+        restarted.Save(Catalogue.Empty);
+        Assert.Equal(restoredBytes, File.ReadAllBytes(backupPath));
+    }
+
+    [Fact]
+    public void MissingPrimaryWithCorruptBackupFailsClosed()
+    {
+        const string damaged = "{bad";
+        var backupPath = FilePath + ".bak";
+        File.WriteAllText(backupPath, damaged);
+        var store = Open();
+
+        Assert.Throws<InvalidDataException>(() => store.Load());
+        Assert.Throws<InvalidOperationException>(() => store.Save(Catalogue.Empty));
+        Assert.False(File.Exists(FilePath));
+        Assert.Equal(damaged, File.ReadAllText(backupPath));
+    }
+
+    [Fact]
+    public void MissingPrimaryWithUnsupportedBackupVersionFailsClosed()
+    {
+        const string future = """{"Version":2,"Groups":[],"Connections":[]}""";
+        var backupPath = FilePath + ".bak";
+        File.WriteAllText(backupPath, future);
+        var store = Open();
+
+        Assert.Throws<NotSupportedException>(() => store.Load());
+        Assert.Throws<InvalidOperationException>(() => store.Save(Catalogue.Empty));
+        Assert.False(File.Exists(FilePath));
+        Assert.Equal(future, File.ReadAllText(backupPath));
+    }
+
+    [Fact]
     public void NeverOverwritesUnknownVersionOrAnotherWriter()
     {
         var first = Open();
