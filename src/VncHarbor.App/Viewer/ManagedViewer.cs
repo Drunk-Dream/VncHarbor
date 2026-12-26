@@ -3,12 +3,14 @@ using System.IO;
 using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text;
+using System.Text.RegularExpressions;
 
 namespace VncHarbor.App;
 
-internal sealed record ManagedViewerRelease(Version Version, Uri DownloadUrl, string? Sha256)
+internal sealed record ManagedViewerRelease(Version Version, Uri DownloadUrl, string? Digest, string? Algorithm, string? VerificationSource)
 {
-    public bool CanInstall => ManagedViewer.IsSha256(Sha256);
+    public bool CanInstall => ManagedViewer.ValidDigest(Algorithm,Digest) && VerificationSource != null;
 }
 
 // Only an explicit operation reaches the network. Managed binaries occupy a
@@ -20,12 +22,8 @@ internal sealed class ManagedViewer(string directory, HttpClient? transport = nu
         Timeout = TimeSpan.FromMinutes(5)
     };
     private static readonly Uri Latest = new("https://api.github.com/repos/TigerVNC/tigervnc/releases/latest");
-    // Independent SHA-256 of the official 1.16.2 standalone x64 release (also used
-    // by Windows CI). SourceForge publishes SHA1/MD5 only. No runtime binary pin.
-    private static readonly Dictionary<string,string> VerifiedSourceForge = new()
-    {
-        ["1.16.2"] = "58396D99556026DA6B906C9ED51AD6CB5C840CC3FB65E53653C52CA5A80BFAD9"
-    };
+    private static readonly Uri ScoopManifest = new("https://raw.githubusercontent.com/ScoopInstaller/Extras/master/bucket/tigervnc-viewer.json");
+    private readonly Dictionary<ManagedViewerRelease,string> stagedHashes = [];
     private readonly SemaphoreSlim gate = new(1,1);
     private HttpClient Client => transport ?? official;
     private string Root => Path.Combine(directory, "viewer-managed");
@@ -38,6 +36,7 @@ internal sealed class ManagedViewer(string directory, HttpClient? transport = nu
     }
     private static string AssetName(Version version) => $"vncviewer64-{version}.exe";
     private static Uri SourceForge(Version version) => new($"https://downloads.sourceforge.net/project/tigervnc/stable/{version}/{AssetName(version)}");
+    private static Uri SourceForgeDirectory(Version version) => new($"https://sourceforge.net/projects/tigervnc/files/stable/{version}/");
     private static Uri GitHubAsset(Version version) => new($"https://github.com/TigerVNC/tigervnc/releases/download/v{version}/{AssetName(version)}");
     private static bool StableVersion(string? value, out Version version)
     {
@@ -47,7 +46,10 @@ internal sealed class ManagedViewer(string directory, HttpClient? transport = nu
         return false;
     }
 
-    internal static bool IsSha256(string? value) => value is { Length: 64 } && value.All(Uri.IsHexDigit);
+    internal static bool ValidDigest(string? algorithm,string? digest) =>
+        digest != null && digest.Length == (algorithm == "SHA256" ? 64 : algorithm == "SHA1" ? 40 : 0) &&
+        digest.Length != 0 && digest.All(Uri.IsHexDigit);
+    private static bool IsSha256(string? value) => ValidDigest("SHA256",value);
 
     private IEnumerable<string> PendingDownloads() => Directory.EnumerateFiles(Root, ".download-*.exe")
         .Where(f => Guid.TryParseExact(Path.GetFileNameWithoutExtension(f)[10..], "N", out _));
@@ -112,23 +114,7 @@ internal sealed class ManagedViewer(string directory, HttpClient? transport = nu
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(30));
         token = timeout.Token;
-        using var request = new HttpRequestMessage(HttpMethod.Get, Latest);
-        request.Headers.UserAgent.ParseAdd("VncHarbor/0.1");
-        request.Headers.Accept.ParseAdd("application/vnd.github+json");
-        using var response = await Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
-        response.EnsureSuccessStatusCode();
-        if (response.Content.Headers.ContentLength > 1024*1024)
-            throw new InvalidDataException("Unexpected release metadata size.");
-        using var content = await response.Content.ReadAsStreamAsync(token);
-        using var bytes = new MemoryStream();
-        var buffer = new byte[8192];
-        int count;
-        while ((count = await content.ReadAsync(buffer, token)) != 0)
-        {
-            if (bytes.Length + count > 1024*1024) throw new InvalidDataException("Unexpected release metadata size.");
-            bytes.Write(buffer, 0, count);
-        }
-        using var json = JsonDocument.Parse(bytes.ToArray());
+        using var json = JsonDocument.Parse(await Metadata(Latest,token));
         var release = json.RootElement;
         if (release.GetProperty("draft").GetBoolean() || release.GetProperty("prerelease").GetBoolean() ||
             release.GetProperty("tag_name").GetString() is not { } tag || !tag.StartsWith('v') ||
@@ -145,18 +131,103 @@ internal sealed class ManagedViewer(string directory, HttpClient? transport = nu
                 !asset.TryGetProperty("digest", out var value) || value.ValueKind != JsonValueKind.String) continue;
             var digest = value.GetString();
             if (digest is { Length: 71 } && digest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase) &&
-                IsSha256(digest[7..])) return new(version, GitHubAsset(version), digest[7..]);
+                IsSha256(digest[7..])) return new(version, GitHubAsset(version), digest[7..],"SHA256","Official GitHub release asset");
         }
-        return new(version, SourceForge(version), VerifiedSourceForge.GetValueOrDefault(version.ToString()));
+        // SourceForge's directory embeds file metadata keyed by exact filename.
+        // Prefer the official directory, and only consult the independently
+        // maintained Scoop entry if the official metadata cannot be obtained.
+        string? html = null;
+        using (var sourceTimeout = CancellationTokenSource.CreateLinkedTokenSource(token))
+        {
+            sourceTimeout.CancelAfter(TimeSpan.FromSeconds(12));
+            try { html = Encoding.UTF8.GetString(await Metadata(SourceForgeDirectory(version),sourceTimeout.Token)); }
+            catch (Exception e) when (e is HttpRequestException or IOException ||
+                e is OperationCanceledException && !token.IsCancellationRequested) { }
+        }
+        if (html != null && SourceForgeChecksum(html,AssetName(version)) is { } officialHash)
+            return new(version,SourceForge(version),officialHash.Digest,officialHash.Algorithm,"Official SourceForge file metadata");
+        byte[]? manifest = null;
+        try { manifest = await Metadata(ScoopManifest,token); }
+        catch (Exception e) when (e is HttpRequestException or IOException) { }
+        if (manifest != null && ScoopChecksum(manifest,version) is { } scoop)
+            return new(version,SourceForge(version),scoop.Digest,scoop.Algorithm,"Scoop Extras x64 manifest");
+        return new(version,SourceForge(version),null,null,null);
+    }
+
+    private async Task<byte[]> Metadata(Uri uri,CancellationToken token)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get,uri);
+        request.Headers.UserAgent.ParseAdd("VncHarbor/0.1");
+        if (uri == Latest) request.Headers.Accept.ParseAdd("application/vnd.github+json");
+        using var response = await Client.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,token);
+        response.EnsureSuccessStatusCode();
+        const int limit = 4*1024*1024;
+        if (response.Content.Headers.ContentLength > limit) throw new InvalidDataException("Unexpected release metadata size.");
+        using var content = await response.Content.ReadAsStreamAsync(token);
+        using var bytes = new MemoryStream();
+        var buffer = new byte[8192];
+        int count;
+        while ((count = await content.ReadAsync(buffer,token)) != 0)
+        {
+            if (bytes.Length + count > limit) throw new InvalidDataException("Unexpected release metadata size.");
+            bytes.Write(buffer,0,count);
+        }
+        return bytes.ToArray();
+    }
+
+    internal static (string Algorithm,string Digest)? SourceForgeChecksum(string html,string filename)
+    {
+        // Scoop's SourceForge mode also reads the embedded filename-keyed data.
+        // Parse only that JSON object; a hash belonging to the next file cannot match.
+        var key = new Regex(Regex.Escape(JsonSerializer.Serialize(filename)) + @"\s*:\s*(?=\{)",
+            RegexOptions.CultureInvariant,TimeSpan.FromSeconds(1));
+        (string Algorithm,string Digest)? found = null;
+        int matches = 0;
+        foreach (Match match in key.Matches(html))
+        {
+            if (++matches > 8) throw new InvalidDataException("Ambiguous official Viewer metadata.");
+            var bytes = Encoding.UTF8.GetBytes(html[(match.Index+match.Length)..]);
+            var reader = new Utf8JsonReader(bytes);
+            using var file = JsonDocument.ParseValue(ref reader);
+            var obj = file.RootElement;
+            foreach (var field in new[] { ("sha256","SHA256"),("sha1","SHA1") })
+            {
+                if (!obj.TryGetProperty(field.Item1,out var value) || value.ValueKind == JsonValueKind.Null) continue;
+                if (value.ValueKind != JsonValueKind.String || !ValidDigest(field.Item2,value.GetString()))
+                    throw new InvalidDataException("Invalid official Viewer checksum.");
+                var candidate = (Algorithm:field.Item2,Digest:value.GetString()!.ToUpperInvariant());
+                if (found != null && found != candidate) throw new InvalidDataException("Conflicting official Viewer checksum metadata.");
+                found = candidate;
+                break;
+            }
+        }
+        return found;
+    }
+
+    private static (string Algorithm,string Digest)? ScoopChecksum(byte[] bytes,Version version)
+    {
+        using var json = JsonDocument.Parse(bytes);
+        var manifest = json.RootElement;
+        if (manifest.GetProperty("version").GetString() != version.ToString()) return null;
+        var arch = manifest.GetProperty("architecture").GetProperty("64bit");
+        string? url = arch.GetProperty("url").GetString();
+        if (url?.EndsWith("#/vncviewer.exe",StringComparison.Ordinal) == true) url = url[..^"#/vncviewer.exe".Length];
+        if (url != SourceForge(version).AbsoluteUri &&
+            url != SourceForgeDirectory(version).AbsoluteUri + AssetName(version)) return null;
+        string? hash = arch.GetProperty("hash").GetString();
+        if (IsSha256(hash)) return ("SHA256",hash!);
+        if (hash?.StartsWith("sha256:",StringComparison.OrdinalIgnoreCase) == true && IsSha256(hash[7..]))
+            return ("SHA256",hash[7..]);
+        if (hash?.StartsWith("sha1:",StringComparison.OrdinalIgnoreCase) == true && ValidDigest("SHA1",hash[5..]))
+            return ("SHA1",hash[5..]);
+        return null;
     }
 
     private static Version ValidateRelease(ManagedViewerRelease release)
     {
         if (!release.CanInstall || !StableVersion(release.Version.ToString(), out var version) ||
-            (release.DownloadUrl != GitHubAsset(version) &&
-             (release.DownloadUrl != SourceForge(version) ||
-              !StringComparer.OrdinalIgnoreCase.Equals(release.Sha256, VerifiedSourceForge.GetValueOrDefault(version.ToString())))))
-            throw new InvalidOperationException("No trusted SHA-256 is available for this release.");
+            (release.DownloadUrl != GitHubAsset(version) && release.DownloadUrl != SourceForge(version)))
+            throw new InvalidOperationException("No trusted checksum is available for this release.");
         return version;
     }
 
@@ -176,6 +247,7 @@ internal sealed class ManagedViewer(string directory, HttpClient? transport = nu
             if (File.Exists(Current)) RequireOrdinary(Current);
             var destination = PathFor(version);
             temporary = Path.Combine(Root, ".download-" + Guid.NewGuid().ToString("N") + ".exe");
+            string localSha256;
             using (var response = await Download(release.DownloadUrl, token))
             {
                 const int limit = 64*1024*1024;
@@ -184,6 +256,7 @@ internal sealed class ManagedViewer(string directory, HttpClient? transport = nu
                 using var input = await response.Content.ReadAsStreamAsync(token);
                 using var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, true);
                 using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+                using var sha1 = release.Algorithm == "SHA1" ? IncrementalHash.CreateHash(HashAlgorithmName.SHA1) : null;
                 byte[] buffer = new byte[65536];
                 long total = 0;
                 int read;
@@ -192,13 +265,16 @@ internal sealed class ManagedViewer(string directory, HttpClient? transport = nu
                     total += read;
                     if (total > limit) throw new InvalidDataException("Viewer download exceeds the size limit.");
                     hash.AppendData(buffer,0,read);
+                    sha1?.AppendData(buffer,0,read);
                     await output.WriteAsync(buffer.AsMemory(0,read), token);
                     if (length > 0) progress?.Report(Math.Min(0.99, (double)total / length.Value));
                 }
                 output.Flush(true);
+                localSha256 = Convert.ToHexString(hash.GetHashAndReset());
+                var expectedResult = sha1 == null ? localSha256 : Convert.ToHexString(sha1.GetHashAndReset());
                 if (length.HasValue && length != total || total == 0 ||
-                    !StringComparer.OrdinalIgnoreCase.Equals(Convert.ToHexString(hash.GetHashAndReset()), release.Sha256))
-                    throw new InvalidDataException("Viewer download failed its SHA-256 integrity check.");
+                    !StringComparer.OrdinalIgnoreCase.Equals(expectedResult, release.Digest))
+                    throw new InvalidDataException("Viewer download failed its expected checksum integrity check.");
             }
             using (var recognized = ViewerImage.Verify(temporary, "Managed"))
             {
@@ -211,10 +287,11 @@ internal sealed class ManagedViewer(string directory, HttpClient? transport = nu
             {
                 RequireOrdinary(destination);
                 using var existing = File.OpenRead(destination);
-                if (!StringComparer.OrdinalIgnoreCase.Equals(Convert.ToHexString(SHA256.HashData(existing)), release.Sha256))
+                if (!StringComparer.OrdinalIgnoreCase.Equals(Convert.ToHexString(SHA256.HashData(existing)), localSha256))
                     throw new InvalidOperationException("A different file occupies the managed version. Remove it before reinstalling.");
             }
             else File.Move(temporary, destination);
+            stagedHashes[release] = localSha256;
             progress?.Report(1);
             return destination;
         }
@@ -241,12 +318,13 @@ internal sealed class ManagedViewer(string directory, HttpClient? transport = nu
             RequireOrdinary(path);
             if (File.Exists(Current)) RequireOrdinary(Current);
             using var image = ViewerImage.Verify(path, "Managed");
-            if (image is null || image.ParsedVersion != version || !image.MatchesSha256(release.Sha256!))
+            if (!stagedHashes.TryGetValue(release,out var localSha256) || image is null ||
+                image.ParsedVersion != version || !image.MatchesSha256(localSha256))
                 throw new InvalidDataException("The managed Viewer no longer matches the verified download.");
             var marker = Current + "." + Guid.NewGuid().ToString("N");
             try
             {
-                File.WriteAllLines(marker,new[] { version.ToString(),release.Sha256! });
+                File.WriteAllLines(marker,new[] { version.ToString(),localSha256 });
                 File.Move(marker, Current,true);
             }
             finally { File.Delete(marker); }
@@ -315,6 +393,7 @@ internal sealed class ManagedViewer(string directory, HttpClient? transport = nu
                 File.Delete(file);
             foreach (var file in pending) File.Delete(file);
             File.Delete(Current);
+            stagedHashes.Clear();
             foreach (var file in files)
             {
                 var folder = Path.GetDirectoryName(file)!;

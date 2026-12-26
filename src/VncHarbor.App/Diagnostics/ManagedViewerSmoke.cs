@@ -1,6 +1,8 @@
 using System.IO;
 using System.Net;
 using System.Net.Http;
+using System.Security.Cryptography;
+using System.Text.Json;
 
 namespace VncHarbor.App;
 
@@ -14,6 +16,8 @@ internal static class ManagedViewerSmoke
     internal sealed class SyntheticHttp : HttpMessageHandler
     {
         public string Tag = "1.16.2", AssetsJson = "[]";
+        public string DirectoryHtml = """<script>var files={"vncviewer64-1.16.2.exe":{"sha1":"43173c3cfd18e9007cb367c7404a3d69dc70c4d9"}};</script>""";
+        public string ScoopJson = """{"version":"0.0.0"}""";
         public byte[] Bytes = [1,2,3];
         public bool Fail, RedirectOutside;
         public int Requests;
@@ -27,6 +31,10 @@ internal static class ManagedViewerSmoke
                 {
                     Content = new StringContent($$"""{"tag_name":"v{{Tag}}","draft":false,"prerelease":false,"assets":{{AssetsJson}} }""")
                 });
+            if (uri.Host == "sourceforge.net")
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(DirectoryHtml) });
+            if (uri.Host == "raw.githubusercontent.com")
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(ScoopJson) });
             if (RedirectOutside)
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Redirect)
                 { Headers = { Location = new Uri("https://outside.example/viewer.exe") } });
@@ -41,6 +49,29 @@ internal static class ManagedViewerSmoke
         // requests are issued by this controlled test transport.
         Task.Run(RunAsync).GetAwaiter().GetResult();
         Console.WriteLine("Managed Viewer smoke: explicit discovery, integrity and rollback checks passed.");
+        Task.Run(RealOnceAsync).GetAwaiter().GetResult();
+    }
+
+    // Temporary one-time production HTTP validation; removed before final CI.
+    private static async Task RealOnceAsync()
+    {
+        var root = Path.Combine(Path.GetTempPath(),"VncHarbor-real-digest-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+            var manager = new ManagedViewer(root);
+            var release = await manager.CheckAsync(limit.Token);
+            Console.WriteLine($"Managed metadata real: {release.Version}; {release.VerificationSource}; {release.Algorithm}");
+            if (!release.CanInstall) throw new InvalidDataException("No trusted checksum from official metadata or matching Scoop manifest.");
+            await manager.InstallAsync(release,token:limit.Token);
+            manager.Activate(release);
+            using (var image = manager.Resolve()) Check(image != null,"real verified managed copy resolves");
+            manager.Remove();
+            Console.WriteLine("Managed metadata real: official executable downloaded, checksum verified, activated and removed.");
+        }
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException or InvalidDataException or JsonException)
+        { Console.WriteLine($"Managed metadata real: unverified ({e.GetType().Name}): {e.Message}"); }
+        finally { if (Directory.Exists(root)) Directory.Delete(root,true); }
     }
 
     private static async Task RunAsync()
@@ -57,10 +88,30 @@ internal static class ManagedViewerSmoke
                 "fresh startup must not contact the network");
             var release = await manager.CheckAsync();
             Check(release.Version == new Version(1,16,2) && release.CanInstall &&
-                release.DownloadUrl.Host == "downloads.sourceforge.net","official version and digest");
+                release.DownloadUrl.Host == "downloads.sourceforge.net" && release.Algorithm == "SHA1" &&
+                release.VerificationSource == "Official SourceForge file metadata","official version and digest");
             handler.Tag = "1.16.3";
             var unknown = await manager.CheckAsync();
             Check(!unknown.CanInstall && unknown.Version > release.Version,"unverified newer release not installable");
+            var priorDirectory = handler.DirectoryHtml;
+            handler.DirectoryHtml = """<script>var files={"vncviewer64-1.16.3.exe":{"sha1":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},"vncviewer-1.16.3.exe":{"sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}};</script>""";
+            var futureSf = await manager.CheckAsync();
+            Check(futureSf.CanInstall && futureSf.Algorithm == "SHA1" && futureSf.Digest == new string('A',40),
+                "future SourceForge exact x64 checksum");
+            handler.DirectoryHtml = """<script>var files={"vncviewer64-1.16.3.exe":{},"vncviewer-1.16.3.exe":{"sha1":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}};</script>""";
+            Check(!(await manager.CheckAsync()).CanInstall,"must not take sibling 32bit checksum");
+            handler.ScoopJson = """{"version":"1.16.3","architecture":{"64bit":{"url":"https://sourceforge.net/projects/tigervnc/files/stable/1.16.3/vncviewer64-1.16.3.exe#/vncviewer.exe","hash":"sha1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}}""";
+            Check((await manager.CheckAsync()).VerificationSource == "Scoop Extras x64 manifest","exact Scoop fallback");
+            handler.DirectoryHtml = """<script>var files={"vncviewer64-1.16.3.exe":{"sha1":"INVALID"}};</script>""";
+            bool rejectedMalformed = false;
+            try { await manager.CheckAsync(); }
+            catch (InvalidDataException) { rejectedMalformed = true; }
+            Check(rejectedMalformed,"malformed official hash blocks weaker fallback");
+            handler.DirectoryHtml = """<script>var files={"vncviewer64-1.16.3.exe":{} };</script>""";
+            handler.ScoopJson = handler.ScoopJson.Replace("vncviewer64-1.16.3.exe","vncviewer-1.16.3.exe");
+            Check(!(await manager.CheckAsync()).CanInstall,"wrong manifest filename rejected");
+            handler.ScoopJson = """{"version":"0.0.0"}""";
+            handler.DirectoryHtml = priorDirectory;
             handler.AssetsJson = """[{"name":"vncviewer64-1.16.3.exe","browser_download_url":"https://github.com/TigerVNC/tigervnc/releases/download/v1.16.3/vncviewer64-1.16.3.exe","digest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]""";
             var future = await manager.CheckAsync();
             Check(future.CanInstall && future.DownloadUrl.Host == "github.com","future official asset SHA-256");
@@ -95,6 +146,8 @@ internal static class ManagedViewerSmoke
                 return;
             }
             handler.Bytes = File.ReadAllBytes(fixture);
+            Check(Convert.ToHexString(SHA1.HashData(handler.Bytes)).Equals(release.Digest,StringComparison.OrdinalIgnoreCase),
+                "independent old CI fixture matches published SHA-1");
             var path = await manager.InstallAsync(release);
             Check(manager.HasFiles && manager.InstalledPath == null && File.Exists(path),
                 "download staged without switching");
@@ -102,10 +155,19 @@ internal static class ManagedViewerSmoke
             installation.Save(ViewerInstallation.ManagedSelection);
             using (var selected = installation.Resolve(installation.ManualPath()))
                 Check(selected?.FileName == path && selected.Source == "Managed","managed explicit selection");
+            Check(File.ReadAllLines(Path.Combine(root,"viewer-managed","current.txt"))[1] ==
+                Convert.ToHexString(SHA256.HashData(handler.Bytes)),"local marker retains SHA256 not upstream SHA1");
+            handler.Tag = "1.16.1";
+            handler.DirectoryHtml = """<script>var files={"vncviewer64-1.16.1.exe":{"sha1":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}};</script>""";
+            var downgrade = await manager.CheckAsync();
+            await Reject(() => manager.InstallAsync(downgrade),"managed downgrade must be rejected");
+            handler.Tag = release.Version.ToString();
+            handler.DirectoryHtml = priorDirectory;
             var restarted = new ViewerInstallation(root,client);
             Check(restarted.Managed.InstalledPath == path,"managed selection restart");
             handler.Bytes = [1,2,3];
             await Reject(() => manager.InstallAsync(release),"bad replacement");
+            await Reject(() => manager.InstallAsync(futureSf),"future update checksum failure retains old copy");
             Check(manager.InstalledPath == path && File.Exists(path),"old version retained");
             // An appended byte leaves normal PE metadata recognizable but changes
             // the exact managed download. The local manual choice stays flexible.

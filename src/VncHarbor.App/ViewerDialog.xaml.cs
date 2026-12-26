@@ -158,7 +158,7 @@ public partial class ViewerDialog : Window
             token.ThrowIfCancellationRequested();
             release = latest;
             ReleaseStatus.Text = $"Official TigerVNC · Version {latest.Version}\n{latest.DownloadUrl.Host}";
-            ReleaseStatus.ToolTip = latest.DownloadUrl.AbsoluteUri;
+            ReleaseStatus.ToolTip = latest.DownloadUrl.AbsoluteUri + (latest.CanInstall ? $"\nChecksum: {latest.VerificationSource} ({latest.Algorithm})" : "");
             if (!latest.CanInstall)
                 ManagedFeedback.Text = "No trusted integrity check is available for this release. Download disabled.";
             else if (installedVersion is not null && latest.Version < installedVersion)
@@ -168,7 +168,7 @@ public partial class ViewerDialog : Window
             else if (installedVersion is not null && latest.Version == installedVersion && managedUsable)
                 ManagedFeedback.Text = "No newer supported release is available.";
             else
-                ManagedFeedback.Text = "Download and integrity-check the portable Viewer. Choose Use managed and Save afterward.";
+                ManagedFeedback.Text = $"Checksum: {latest.VerificationSource} ({latest.Algorithm}). Choose Download, Use managed and Save.";
         }, "Could not check the official release. Retry or browse to a local Viewer.");
     }
 
