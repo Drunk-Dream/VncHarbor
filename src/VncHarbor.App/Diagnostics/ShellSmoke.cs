@@ -260,11 +260,21 @@ internal static class ShellSmoke
                     "New profile defaults or credential controls");
                 Shot(d, "11-new-light.png");
                 Require(d.SizeToContent == SizeToContent.Height, "Editor must size to its content");
+                Press(d.SaveButton);
+                Require(d.IsVisible && d.Feedback.Text.Contains("connection name") && model.Items.Count == 0 &&
+                    FocusManager.GetFocusedElement(d) == d.NameBox, "Invalid name must keep editor and locate name field");
                 d.NameBox.Text = "Orchid";
                 d.HostBox.Text = "2001:db8::42";
                 d.PortBox.Text = "65536";
                 Press(d.SaveButton);
-                Require(d.IsVisible && d.Feedback.Text.Length > 0 && model.Items.Count == 0, "Invalid port committed");
+                Require(d.IsVisible && d.Feedback.Text.Length > 0 && model.Items.Count == 0 &&
+                    FocusManager.GetFocusedElement(d) == d.PortBox, "Invalid port must locate port field");
+                d.HostBox.Text = "bad host";
+                d.PortBox.Text = "6101";
+                Press(d.SaveButton);
+                Require(d.IsVisible && d.Feedback.Text.Contains("valid host") && FocusManager.GetFocusedElement(d) == d.HostBox,
+                    "Invalid host must locate host field");
+                d.HostBox.Text = "2001:db8::42";
                 d.PortBox.Text = "6101";
                 d.Quality.SelectedIndex = 7;
                 Require(d.Remember.Focusable && d.Remember.IsTabStop && d.SecretBox.Focusable &&
@@ -335,6 +345,10 @@ internal static class ShellSmoke
             Modal<ConnectionDialog>(() => Choose("Copy connection…"), d =>
             {
                 Require(d.Remember.IsChecked == false && !d.SecretBox.IsEnabled && Blank(d.SecretBox), "Copy retained credentials");
+                d.NameBox.Text = "Orchid";
+                Press(d.SaveButton);
+                Require(d.IsVisible && d.Feedback.Text.Contains("already in use") && FocusManager.GetFocusedElement(d) == d.NameBox,
+                    "Duplicate name must locate name field");
                 d.NameBox.Text = "Iris";
                 Press(d.SaveButton);
             });

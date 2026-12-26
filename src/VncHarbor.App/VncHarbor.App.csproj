@@ -1,6 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
+    <Version>0.1.0</Version>
+    <Product>VncHarbor</Product>
+    <AssemblyTitle>VncHarbor</AssemblyTitle>
+    <ApplicationIcon>Assets/VncHarbor.ico</ApplicationIcon>
     <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
     <UseWPF>true</UseWPF>
@@ -14,6 +18,8 @@
     <!-- Use explicit aliases for native tray integration only. -->
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />
+    <Resource Include="Assets/VncHarbor.ico" />
+    <Resource Include="Assets/VncHarbor.png" />
     <ProjectReference Include="../VncHarbor.Core/VncHarbor.Core.csproj" />
   </ItemGroup>
 </Project>

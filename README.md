@@ -2,6 +2,15 @@
 
 面向 Windows 的轻量 VNC 连接管理器，使用 TigerVNC Viewer 作为独立连接后端。
 
+## 便携版 v0.1.0
+
+1. 获取验收通过的 `VncHarbor-win-x64.zip` 和同一构建的 `.sha256`；可用 `Get-FileHash .\VncHarbor-win-x64.zip -Algorithm SHA256` 核对摘要。
+2. Windows 10 2004（19041）或更新的 x64 Windows：将整个 ZIP 解压到新目录，双击 `VncHarbor.App.exe`。自包含包包含 .NET 运行时和相应许可/第三方声明（`notices/`），无需额外安装 .NET。不要只复制 EXE。
+3. 首次启动默认显示空目录，**Settings → TigerVNC Viewer** 可检测现有 Viewer、手动指定可信 exe 或主动下载并校验官方便携 Viewer；应用不会自行下载或安装。通过 New 添加连接。
+4. 更新时退出 VncHarbor，将新 ZIP 解压到新目录再启动。当前用户的连接、应用设置、预览和凭据仍在 AppData/Windows 凭据管理器中，不随 ZIP 迁移。删除应用目录不会删除这些本地数据。
+
+当前为 v0.1.0 验收阶段；正式公开和 Release 由维护者确认。ZIP 不附带 TigerVNC。
+
 ## v0.1 产品目标
 
 - 简洁美观的 Windows 11 Fluent 风格：卡片/列表视图、单层分组、收藏、跨分组搜索、名称/最近连接排序、浅色/深色/跟随系统主题。主页突出远程桌面预览，低频操作收纳到右键菜单或悬停，高级选项折叠。
@@ -50,18 +59,18 @@ GitHub Actions 的 Windows Runner 使用 .NET 11 SDK 构建目标 .NET 10 LTS、
 dotnet restore VncHarbor.slnx
 dotnet build VncHarbor.slnx -c Release --no-restore
 dotnet test VncHarbor.slnx -c Release --no-build --no-restore
-dotnet publish src/VncHarbor.App/VncHarbor.App.csproj -c Release -r win-x64 --self-contained true -o artifacts/publish
+./scripts/package-portable.ps1
 ```
  
-普通 PR Actions 仍执行编译、单元测试、自包含发布、临时 ZIP 解压及完整冒烟验证，仅上传小型测试结果，不默认保存便携 ZIP 或截图。需要产物时，在 Actions 手动运行 Windows cloud build：`screenshots` 默认 `none`，可填 `all` 或逗号分隔的精确 PNG 文件名（可从冒烟日志 `Smoke screenshot choices:` 查阅，例如 `11-new-light.png,26-previews-light.png`）；勾选 `upload_portable` 才上传便携 ZIP 和 SHA-256。截图仅渲染选中的场景，产物自动保留 7 天。
+普通 PR Actions 仍执行编译、单元测试、自包含发布、临时 ZIP 解压及完整冒烟验证，仅上传小型测试结果，不默认保存便携 ZIP 或截图。需要产物时，在 Actions 手动运行 Windows cloud build：`screenshots` 默认 `none`，可填 `all` 或逗号分隔的精确 PNG 文件名（可从冒烟日志 `Smoke screenshot choices:` 查阅，例如 `11-new-light.png,26-previews-light.png`）；勾选 `upload_portable` 才上传便携 ZIP 和 SHA-256；验收构建另勾选 `require_real_viewer`，要求官方 Viewer 固定样本可用，避免网络不可用导致真实连接测试被跳过。截图仅渲染选中的场景，产物自动保留 7 天。
 
-`--preview-data` 使用内存中的合成目录。`--smoke-test` 检查卡片、列表、主题、布局与对话框，通过临时目录验证保存和重载，通过便携程序自身创建无网络的合成子进程和窗口，检查打开、复用、恢复、关闭重连与凭据隔离。在当前用户的 Windows 凭据管理器中用随机测试 ID 写入、读取并清除合成凭据。CI 另在打包后下载固定版本官方 Viewer 测试样本，通过发布文件摘要校验后运行高级选项和 `--version`（不提供服务器地址）；该测试校验独立于应用运行时。可设置 `VNCHARBOR_TEST_VIEWER` 指向上述官方 exe 复现此项。托管下载测试使用受控 HTTP 响应验证版本发现、取消、校验失败、异常重定向、先验证后切换、旧版本保留、托管副本篡改拒绝及移除；有固定官方测试样本时同时验证真实 PE/版本及文件完整性。不读写真实连接目录、不访问 VNC 服务器。测试还在临时目录验证预览保存、隔离、清除、重载和无效帧保留、旧账户备份隔离及独立进程单实例启动/激活；还验证统一设置入口、主题和关闭行为的保存/取消/失败、旧偏好迁移、跨页草稿保留及实际程序重启应用主题、真实 WPF 主窗口隐藏与恢复、原生托盘菜单回调，以及独立程序默认退出、托盘隐藏与重复启动恢复行为；支持 WGC 的交互环境使用独立合成窗口验证真实捕获，而非实际 VNC 服务器。WGC 不可用时明确标注验证限制。所有场景的布局、实际交互和尺寸验证都正常执行，无需截图。手动导出时可通过 `--smoke-test --screenshot-dir <目录>` 保留全部可用场景，或追加 `--screenshot-select <文件名,文件名>` 只导出所选 PNG；`all`、`none` 也可作为选择值。未知、当前不可用或重复文件名将报错；官方 Viewer 相关截图仅在固定测试样本可用时生成。CI 手动选择的截图见 `shell-preview`。
+`--preview-data` 使用内存中的合成目录。`--smoke-test` 检查卡片、列表、主题、布局与对话框，通过临时目录验证保存和重载，通过便携程序自身创建无网络的合成子进程和窗口，检查打开、复用、恢复、关闭重连与凭据隔离。在当前用户的 Windows 凭据管理器中用随机测试 ID 写入、读取并清除合成凭据。CI 另在打包后下载固定版本官方 Viewer 测试样本，通过发布文件摘要校验后运行高级选项和 `--version`（不提供服务器地址）；该测试校验独立于应用运行时。可设置 `VNCHARBOR_TEST_VIEWER` 指向上述官方 exe 复现此项。托管下载测试使用受控 HTTP 响应验证版本发现、取消、校验失败、异常重定向、先验证后切换、旧版本保留、托管副本篡改拒绝及移除；有固定官方测试样本时同时验证真实 PE/版本及文件完整性。不读写真实连接目录。官方 Viewer 样本可用时，单独构建测试专用回环 RFB 夹具（`tests/VncHarbor.RfbFixture`，不进入 ZIP），在两个 127.0.0.1 临时端口提供有不同合成密码和不同纯色桌面的 VncAuth 服务。客户端从真实 Windows 凭据管理器读取凭据，通过官方 Viewer 验证认证与实际桌面窗口，再检查重复打开、关闭隔离、会话恢复、重新连接、删除与本地清理；夹具独立验证认证及帧传输次数。在支持 WGC 的环境中验证两台真实协议连接的缩略图颜色与缓存隔离。失败、捕获不可用或缺少官方样本会明确记录。没有访问用户真实远程服务器。测试还在临时目录验证预览保存、隔离、清除、重载和无效帧保留、旧账户备份隔离及独立进程单实例启动/激活；还验证统一设置入口、主题和关闭行为的保存/取消/失败、旧偏好迁移、跨页草稿保留及实际程序重启应用主题、真实 WPF 主窗口隐藏与恢复、原生托盘菜单回调，以及独立程序默认退出、托盘隐藏与重复启动恢复行为；同时使用独立合成窗口覆盖拒绝错误窗口、失效帧等边界；真实协议连接与独立合成 HWND 捕获分开报告。WGC 不可用时明确标注验证限制。所有场景的布局、实际交互和尺寸验证都正常执行，无需截图。手动导出时可通过 `--smoke-test --screenshot-dir <目录>` 保留全部可用场景，或追加 `--screenshot-select <文件名,文件名>` 只导出所选 PNG；`all`、`none` 也可作为选择值。未知、当前不可用或重复文件名将报错；官方 Viewer 相关截图仅在固定测试样本可用时生成。CI 手动选择的截图见 `shell-preview`。
  
 ## 开发协作
 
 - [GitHub Issues](https://github.com/Drunk-Dream/VncHarbor/issues) 是需求、验收及任务状态的入口；通过独立分支和 Pull Request 提交变更。
 - [START_HERE.md](START_HERE.md)：贡献指南、项目结构和开发入口。 [AGENTS.md](AGENTS.md)：通用开发及仓库维护约定。 [UI_GUIDELINES.md](docs/UI_GUIDELINES.md)：唯一长期 UI 规范。
-- 公开发布前需完成相应验收、隐私和许可证检查。TigerVNC 为独立第三方程序，如需再分发或修改，应评估其 GPL 义务。
+- 公开发布前需由维护者确认项目授权许可证、Git 历史/Issue/PR/日志/产物的隐私检查、实际用户桌面键盘/鼠标及物理多屏 DPI 切换、真实授权服务器部署差异。受控 VncAuth 回环测试不会覆盖用户实际的 TLS、证书、网络条件或远程桌面内容。TigerVNC 为独立第三方程序，应用 ZIP 不再分发 Viewer；如需再分发或修改，应评估其 GPL 义务。
 
 ## 参考资料
 

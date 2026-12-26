@@ -21,6 +21,7 @@ internal sealed class ManagerLifecycle : IDisposable
     public bool MinimizeToTray => preferences.Current.MinimizeToTray;
     internal Forms.ContextMenuStrip? TrayMenu => menu;
     internal bool TrayVisible => tray?.Visible == true;
+    internal Drawing.Icon? TrayIcon => tray?.Icon;
 
     public ManagerLifecycle(Window window, ApplicationPreferenceState preferences, Action<string> notice)
     {
