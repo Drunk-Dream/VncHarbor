@@ -9,9 +9,11 @@ namespace VncHarbor.App;
 
 public partial class App : Application
 {
-    private ShellViewModel? viewModel;
+    private ApplicationPreferenceState? preferences;
     private ViewerSessions? sessions;
     private SingleInstance? instance;
+    private ManagerLifecycle? lifecycle;
+    private LifecycleSmoke.ChildControl? smokeControl;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -44,18 +46,31 @@ public partial class App : Application
             catch (ArgumentException ex) { Console.Error.WriteLine(ex.Message); Shutdown(2); return; }
         }
         var preview = Array.IndexOf(e.Args, "--preview-data") >= 0;
+        // Isolated extracted-app lifecycle tests never touch the real catalogue.
+        string? lifecycleTestDirectory = e.Args.Length == 2 && e.Args[0] == "--smoke-lifecycle" ? e.Args[1] : null;
+        if (lifecycleTestDirectory != null &&
+            (!Path.IsPathFullyQualified(lifecycleTestDirectory) ||
+             !StringComparer.OrdinalIgnoreCase.Equals(Path.GetDirectoryName(Path.GetFullPath(lifecycleTestDirectory)), Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetTempPath()))) ||
+             !Path.GetFileName(lifecycleTestDirectory).StartsWith("VncHarbor-lifecycle-", StringComparison.Ordinal)))
+        {
+            Console.Error.WriteLine("Lifecycle smoke requires an isolated temporary test directory.");
+            Shutdown(2);
+            return;
+        }
+        ApplicationSettings? applicationSettings = null;
         ShellViewModel model;
         try
         {
             if (smokeTest || preview) model = new ShellViewModel();
             else
             {
-                var directoryPath = AppPaths.DataDirectory;
+                var directoryPath = lifecycleTestDirectory ?? AppPaths.DataDirectory;
+                applicationSettings = new ApplicationSettings(directoryPath);
                 instance = SingleInstance.TryAcquire(directoryPath);
                 if (instance == null)
                 {
                     if (!SingleInstance.RequestActivation(directoryPath))
-                        MessageBox.Show("VncHarbor is already running. Restore it from the taskbar or its Windows session.", "VncHarbor");
+                        MessageBox.Show("VncHarbor is already running. Restore it from the taskbar or system tray in its Windows session.", "VncHarbor");
                     Shutdown(0);
                     return;
                 }
@@ -64,7 +79,7 @@ public partial class App : Application
                 var previews = new PreviewStore(directoryPath);
                 sessions = new ViewerSessions(new ViewerLauncher(installation, vault).StartAsync, directoryPath, previews: previews);
                 model = new ShellViewModel(new JsonConnectionRepository(directoryPath, vault), sessions,
-                    previews: previews, installation: installation);
+                    previews: previews, installation: installation, preferences: new ApplicationPreferenceState(applicationSettings));
                 sessions.Recover(model.Items.Select(t => t.Profile).ToArray());
             }
         }
@@ -75,31 +90,45 @@ public partial class App : Application
             return;
         }
         if (preview) model.SetPreview(PreviewFixtures.Create());
-        viewModel = model;
+        preferences = model.Preferences;
+        if (preferences.LoadWarning is { } warning) model.ShowNotice((model.Notice + " " + warning).Trim());
         var window = new MainWindow { DataContext = model };
-        ApplyTheme();
-        model.PropertyChanged += ModelChanged;
+        preferences.ApplyTheme();
         SystemEvents.UserPreferenceChanged += SystemPreferenceChanged;
         MainWindow = window;
-        instance?.Listen(() => Dispatcher.Invoke(() => ActivateManager(window)));
+        if (applicationSettings != null || preview && !smokeTest)
+        {
+            var manager = new ManagerLifecycle(window, preferences, model.ShowNotice);
+            lifecycle = manager;
+            instance?.Listen(() => Dispatcher.Invoke(manager.Restore));
+            if (lifecycleTestDirectory != null)
+                smokeControl = new LifecycleSmoke.ChildControl(lifecycleTestDirectory, Dispatcher, manager, preferences);
+        }
         if (smokeTest)
         {
             // Leave exit-code control with the smoke routine rather than the window close.
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
-            window.ContentRendered += (_, _) => Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(() =>
+            bool smokeStarted = false;
+            window.ContentRendered += (_, _) =>
             {
-                try
+                if (smokeStarted) return;
+                smokeStarted = true;
+                Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(() =>
                 {
-                    ShellSmoke.Run(window, model, screenshot, screenshots!);
-                    ViewerSmoke.Run(window, model, screenshots!);
-                    PreviewSmoke.Run();
-                    InstanceSmoke.Run();
-                    PreviewUiSmoke.Run(window, model, screenshots!);
-                    screenshots!.Complete();
-                    Shutdown(0);
-                }
-                catch (Exception ex) { Console.Error.WriteLine(ex); Trace.TraceError(ex.ToString()); Shutdown(1); }
-            }));
+                    try
+                    {
+                        ShellSmoke.Run(window, model, screenshot, screenshots!);
+                        ViewerSmoke.Run(window, model, screenshots!);
+                        PreviewSmoke.Run();
+                        InstanceSmoke.Run();
+                        LifecycleSmoke.Run(window, model, screenshots!);
+                        PreviewUiSmoke.Run(window, model, screenshots!);
+                        screenshots!.Complete();
+                        Shutdown(0);
+                    }
+                    catch (Exception ex) { Console.Error.WriteLine(ex); Trace.TraceError(ex.ToString()); Shutdown(1); }
+                }));
+            };
         }
 
         window.Show();
@@ -108,26 +137,17 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         SystemEvents.UserPreferenceChanged -= SystemPreferenceChanged;
-        if (viewModel is not null)
-            viewModel.PropertyChanged -= ModelChanged;
+        smokeControl?.Dispose();
+        lifecycle?.Dispose();
         sessions?.Dispose();
         instance?.Dispose();
         base.OnExit(e);
     }
 
-    // Shared activation entry point for duplicate launches; the tray mode
-    // can reuse this when it is implemented.
-    private static bool ActivateManager(Window window)
+    protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
     {
-        if (!window.IsVisible) window.Show();
-        if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
-        return window.Activate();
-    }
-
-    private void ModelChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
-    {
-        if (e.PropertyName == nameof(ShellViewModel.Theme))
-            ApplyTheme();
+        base.OnSessionEnding(e);
+        if (!e.Cancel) lifecycle?.AllowSessionEnding();
     }
 
     private void SystemPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
@@ -135,18 +155,8 @@ public partial class App : Application
         if (!Dispatcher.HasShutdownStarted)
             _ = Dispatcher.InvokeAsync(() =>
             {
-                if (viewModel?.Theme == ShellViewModel.SystemTheme) ApplyTheme();
+                if (preferences?.Current.Theme == ApplicationPreferences.System) preferences.ApplyTheme();
             });
     }
 
-    private void ApplyTheme()
-    {
-        var dark = viewModel?.Theme switch
-        {
-            ShellViewModel.DarkTheme => true,
-            ShellViewModel.LightTheme => false,
-            _ => ThemePalette.SystemPrefersDark(),
-        };
-        ThemePalette.Apply(Resources, dark);
-    }
 }

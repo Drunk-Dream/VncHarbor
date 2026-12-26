@@ -95,13 +95,8 @@
             </StackPanel>
           </Button>
           <Button x:Name="AppearanceButton" Grid.Column="4" Margin="4,0,0,0" Style="{StaticResource IconButton}" ToolTip="Settings"
-                  AutomationProperties.Name="Settings" Click="ShowMenu">
-            <Button.ContextMenu><ContextMenu Style="{StaticResource MenuSurface}" Opened="ReflectChoices">
-              <MenuItem Header="TigerVNC Viewer…" Click="ConfigureViewer"/>
-              <MenuItem Header="Follow system theme" Tag="System" IsCheckable="True" Click="ChooseTheme"/>
-              <MenuItem Header="Light theme" Tag="Light" IsCheckable="True" Click="ChooseTheme"/>
-              <MenuItem Header="Dark theme" Tag="Dark" IsCheckable="True" Click="ChooseTheme"/>
-            </ContextMenu></Button.ContextMenu><Path Style="{StaticResource LineIcon}" Data="{StaticResource SettingsIcon}" />
+                  AutomationProperties.Name="Settings" Click="ConfigureSettings">
+            <Path Style="{StaticResource LineIcon}" Data="{StaticResource SettingsIcon}" />
           </Button>
         </Grid>
       </Grid>

@@ -140,7 +140,7 @@ internal static class ViewerSmoke
             using var rejected = new ViewerSessions(real.StartAsync);
             var model = new ShellViewModel(repository, rejected, installation: installation);
             window.DataContext = model;
-            shell.SelectTheme.Execute(ShellViewModel.LightTheme);
+            shell.Preferences.SetTheme(ShellViewModel.LightTheme);
             window.Width = 800;
             window.Height = 570;
             Sync();
@@ -221,10 +221,14 @@ internal static class ViewerSmoke
             Wait(() => services.State(b.Id) == ViewerState.Open, "Reconnect failed after credential removal");
             Require(model.Notice.Contains(ICredentialStore.ManualFallback), "Manual fallback not reported");
             Shot(window.Shell, "22-fallback-dark");
-            shell.SelectTheme.Execute(ShellViewModel.LightTheme);
+            shell.Preferences.SetTheme(ShellViewModel.LightTheme);
             model.ChangeView.Execute(ShellViewModel.CardMode);
             Shot(window.Shell, "23-fallback-light");
 
+            // Simulate a Viewer with no visible window at manager exit (e.g.
+            // authentication dialog being replaced or a launching process).
+            ShowWindowAsync(hwnd, 0);
+            Wait(() => !IsWindowVisible(hwnd), "Viewer hide for recovery test failed");
             services.Dispose();
             services = new ViewerSessions(Launch, folder.FullName);
             Require(!first.HasExited, "Manager closed Viewer");
@@ -243,7 +247,9 @@ internal static class ViewerSmoke
             services.Recover([a with { Host = "changed.example" }], p => p == exe);
             Require(services.State(a.Id) == ViewerState.Closed, "Recovered window for mismatched endpoint");
             services.Recover([a, b, manual], p => p == exe);
-            Require(profiles.All(p => services.State(p.Id) == ViewerState.Open), "Window association recovery failed");
+            Require(services.State(a.Id) == ViewerState.Starting, "Launched Viewer without current HWND was not recovered");
+            ShowWindowAsync(hwnd, 5);
+            Wait(() => profiles.All(p => services.State(p.Id) == ViewerState.Open), "Window association recovery failed");
             ShowWindowAsync(hwnd, 6);
             Wait(() => IsIconic(hwnd), "Recovered minimize failed");
             services.OpenAsync(a).GetAwaiter().GetResult();
@@ -270,69 +276,74 @@ internal static class ViewerSmoke
     private static void CheckSettings(MainWindow window, ShellViewModel shell, ViewerInstallation installation,
         Action sync, Action<Func<bool>, string> wait, Action<FrameworkElement, string> shot)
     {
-        var menu = window.AppearanceButton.ContextMenu!.Items.OfType<MenuItem>().Single(i => Equals(i.Header, "TigerVNC Viewer…"));
         var original = installation.ManualPath();
-        Exception? failure = null;
-        var visited = false;
-        window.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(() =>
+        void Modal(Action<SettingsWindow, ViewerSettingsPage> inspect)
         {
-            var dialog = window.OwnedWindows.OfType<ViewerDialog>().SingleOrDefault();
-            try
+            Exception? failure = null;
+            bool visited = false;
+            window.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(() =>
             {
-                Require(dialog != null, "Settings menu did not open");
-                wait(() => dialog!.BrowseButton.IsEnabled, "Settings verification timeout");
-                Require(!dialog!.SaveButton.IsEnabled && dialog.Feedback.Text.Contains("not recognized") &&
-                    dialog.Location.ActualWidth > 200 && dialog.BrowseButton.Focusable, "Invalid path UI");
-                shot(dialog.Root, "19-settings-light");
-                shell.SelectTheme.Execute(ShellViewModel.DarkTheme);
-                sync();
-                shot(dialog.Root, "20-settings-dark");
-                if (Environment.GetEnvironmentVariable("VNCHARBOR_TEST_VIEWER") is { Length: > 0 } path)
+                var settings = window.OwnedWindows.OfType<SettingsWindow>().SingleOrDefault();
+                try
                 {
-                    // Supply the result of a native file picker to the same selection handler.
-                    var check = dialog.CheckAsync(path);
-                    wait(() => check.IsCompleted, "Manual selection timeout");
-                    Require(check.IsCompletedSuccessfully && dialog.SaveButton.IsEnabled &&
-                        dialog.Feedback.Text.Contains("Selected"), "Manual selection verification failed");
-                    shot(dialog.Root, "24-selected-dark");
-                    shell.SelectTheme.Execute(ShellViewModel.LightTheme);
-                    shot(dialog.Root, "25-selected-light");
-                    shell.SelectTheme.Execute(ShellViewModel.DarkTheme);
+                    Require(settings is { IsVisible: true } && settings.GeneralTab.IsSelected, "Gear did not open General settings directly");
+                    settings!.ConfirmDiscard = () => true;
+                    settings.ViewerTab.IsSelected = true;
+                    wait(() => settings.ViewerPage.BrowseButton.IsEnabled && settings.DetectButton.IsEnabled, "Settings verification timeout");
+                    inspect(settings, settings.ViewerPage);
+                    visited = true;
                 }
-                visited = true;
+                catch (Exception ex) { failure = ex; }
+                finally { if (settings?.IsVisible == true) settings.Close(); }
+            }));
+            window.AppearanceButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, window.AppearanceButton));
+            if (failure != null) throw failure;
+            Require(visited, "Settings window was not visited");
+        }
+
+        Modal((settings, page) =>
+        {
+            Require(!settings.SaveButton.IsEnabled && page.Feedback.Text.Contains("not recognized") &&
+                page.Location.ActualWidth > 200 && page.BrowseButton.Focusable, "Invalid path UI");
+            shot(settings.Root, "19-settings-light");
+            shell.Preferences.SetTheme(ShellViewModel.DarkTheme);
+            sync();
+            shot(settings.Root, "20-settings-dark");
+            if (Environment.GetEnvironmentVariable("VNCHARBOR_TEST_VIEWER") is { Length: > 0 } path)
+            {
+                // Supply the result of a native file picker to the same selection handler.
+                var check = page.CheckAsync(path);
+                wait(() => check.IsCompleted, "Manual selection timeout");
+                Require(check.IsCompletedSuccessfully && settings.SaveButton.IsEnabled &&
+                    page.Feedback.Text.Contains("Selected"), "Manual selection verification failed");
+                shot(settings.Root, "24-selected-dark");
+                shell.Preferences.SetTheme(ShellViewModel.LightTheme);
+                shot(settings.Root, "25-selected-light");
+                shell.Preferences.SetTheme(ShellViewModel.DarkTheme);
+                settings.GeneralTab.IsSelected = true;
+                settings.ViewerTab.IsSelected = true;
+                sync();
+                Require(settings.SaveButton.IsEnabled && StringComparer.OrdinalIgnoreCase.Equals(page.Location.Text, path),
+                    "Switching settings pages lost the manual Viewer draft");
             }
-            catch (Exception ex) { failure = ex; }
-            finally { dialog?.Close(); }
-        }));
-        menu.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent, menu));
-        if (failure != null) throw failure;
-        Require(visited && installation.ManualPath() == original, "Cancel changed Viewer selection");
+        });
+        Require(installation.ManualPath() == original, "Cancel changed Viewer selection");
 
         // Reopen the stale explicit path, select automatic discovery through its actual
         // button and save. This choice can be persisted even if no Viewer is installed.
-        visited = false;
-        window.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(() =>
+        Modal((settings, page) =>
         {
-            var dialog = window.OwnedWindows.OfType<ViewerDialog>().SingleOrDefault();
-            try
-            {
-                Require(dialog != null, "Could not reopen Viewer settings");
-                wait(() => dialog!.DetectButton.IsEnabled, "Initial detection timeout");
-                dialog!.DetectButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, dialog.DetectButton));
-                wait(() => dialog.DetectButton.IsEnabled, "Automatic detection timeout");
-                Require(dialog.SaveButton.IsEnabled &&
-                    (dialog.Location.Text.Length == 0
-                        ? dialog.Feedback.Text.Contains("future launches")
-                        : dialog.Feedback.Text.Contains("Auto-detect")), "Automatic mode could not be selected");
-                dialog.SaveButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent,dialog.SaveButton));
-                visited = true;
-            }
-            catch (Exception ex) { failure = ex; }
-            finally { if (dialog?.IsVisible == true) dialog.Close(); }
-        }));
-        menu.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent,menu));
-        if (failure != null) throw failure;
-        Require(visited && installation.ManualPath().Length == 0, "Automatic mode did not clear stale preference");
+            settings.DetectButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, settings.DetectButton));
+            wait(() => settings.DetectButton.IsEnabled, "Automatic detection timeout");
+            Require(settings.SaveButton.IsEnabled &&
+                (page.Location.Text.Length == 0
+                    ? page.Feedback.Text.Contains("future launches")
+                    : page.Feedback.Text.Contains("Auto-detect")), "Automatic mode could not be selected");
+            settings.SaveButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, settings.SaveButton));
+            Require(settings.IsVisible && !settings.SaveButton.IsEnabled && page.Feedback.Text.Contains("settings saved"),
+                "Viewer save must stay on the current page and clear its draft");
+        });
+        Require(installation.ManualPath().Length == 0, "Automatic mode did not clear stale preference");
     }
 
     private static void CheckFailures(ConnectionProfile profile, JsonConnectionRepository repository)
@@ -386,6 +397,7 @@ internal static class ViewerSmoke
         if (!ok) throw new InvalidOperationException(error);
     }
 
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(nint hwnd);
     [DllImport("user32.dll")] private static extern bool IsIconic(nint hwnd);
     [DllImport("user32.dll")] private static extern bool ShowWindowAsync(nint hwnd, int command);
     [DllImport("user32.dll")] private static extern nint GetForegroundWindow();

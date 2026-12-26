@@ -11,10 +11,18 @@ internal sealed class ViewerWindow(Process process, string image)
 {
     private readonly int pid = process.Id;
     private readonly long started = process.StartTime.ToUniversalTime().Ticks;
+    private readonly int session = process.SessionId;
+    private static readonly int managerSession = CurrentSession();
+
+    private static int CurrentSession()
+    {
+        using var current = Process.GetCurrentProcess();
+        return current.SessionId;
+    }
     private nint window;
 
     private bool Matches() => !process.HasExited && process.Id == pid &&
-        process.StartTime.ToUniversalTime().Ticks == started &&
+        process.StartTime.ToUniversalTime().Ticks == started && process.SessionId == session && session == managerSession &&
         StringComparer.OrdinalIgnoreCase.Equals(process.MainModule?.FileName, image);
 
     private static int Owner(nint hwnd)
@@ -31,8 +39,11 @@ internal sealed class ViewerWindow(Process process, string image)
 
     public Ticket? Snapshot(ConnectionProfile profile)
     {
-        if (!Locate()) return null;
-        var key = FormattableString.Invariant($"{profile.Id:N}/{ConnectionAccount.Digest(profile)}/{pid}/{started}/{image.ToUpperInvariant()}/{window}");
+        // Process identity survives authentication-dialog replacement and a
+        // Viewer that's still opening. Every actual window operation still
+        // enumerates this desktop and checks ownership separately.
+        if (!Matches()) return null;
+        var key = FormattableString.Invariant($"v2/{profile.Id:N}/{ConnectionAccount.Digest(profile)}/{pid}/{started}/{session}/{image.ToUpperInvariant()}");
         return new Ticket(profile.Id, pid, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key))));
     }
 
@@ -119,7 +130,9 @@ internal sealed class ViewerWindow(Process process, string image)
             _ = candidate.Handle;
             var path = candidate.MainModule?.FileName ?? "";
             var identity = new ViewerWindow(candidate, path);
-            // Locate enumerates this desktop. Never open a path from a saved record.
+            // Verify the live process, session and associated connection, not a
+            // transient HWND. WatchAsync later locates windows on this desktop.
+            // Old HWND-bound tickets fail the new digest and are safely ignored.
             if (identity.Snapshot(profile) == ticket && trusted(path) && identity.Matches())
                 return new ViewerLaunch(candidate, Image: path);
         }

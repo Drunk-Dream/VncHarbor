@@ -15,11 +15,11 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
 {
     public const string All = Catalogue.All, Favorites = Catalogue.Favorites;
     public const string CardMode = "Cards", ListMode = "List";
-    public const string SystemTheme = "System", LightTheme = "Light", DarkTheme = "Dark";
+    public const string SystemTheme = ApplicationPreferences.System, LightTheme = ApplicationPreferences.Light, DarkTheme = ApplicationPreferences.Dark;
     public const string RecentSort = "Recently used", NameSort = "Name";
 
     private IReadOnlyList<ConnectionTile> connections = [];
-    private string section = All, view = CardMode, theme = SystemTheme, sort = RecentSort, query = "";
+    private string section = All, view = CardMode, sort = RecentSort, query = "";
     private string notice = "";
     private ConnectionTile? selected;
     private bool compact;
@@ -34,11 +34,12 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
     private readonly HashSet<Guid> deleting = [];
 
     public ShellViewModel(IConnectionRepository? repository = null, ViewerSessions? viewer = null,
-        IPreviewCleanup? previews = null, ViewerInstallation? installation = null)
+        IPreviewCleanup? previews = null, ViewerInstallation? installation = null, ApplicationPreferenceState? preferences = null)
     {
         this.repository = repository;
         this.viewer = viewer;
         Installation = installation;
+        Preferences = preferences ?? new ApplicationPreferenceState();
         if (viewer != null) viewer.Changed += ViewerChanged;
         this.previews = previews;
         previewStore = previews as PreviewStore;
@@ -54,11 +55,6 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
         {
             if (p is not string mode || mode is not (CardMode or ListMode)) return;
             if (Set(ref view, mode, nameof(View))) Notify(nameof(IsListView));
-        });
-        SelectTheme = new ActionCommand(p =>
-        {
-            if (p is string value && value is SystemTheme or LightTheme or DarkTheme)
-                Set(ref theme, value, nameof(Theme));
         });
         SetSort = new ActionCommand(p =>
         {
@@ -89,7 +85,6 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
     public ViewerInstallation? Installation { get; }
     public ICommand Navigate { get; }
     public ICommand ChangeView { get; }
-    public ICommand SelectTheme { get; }
     public ICommand SetSort { get; }
     public ICommand DismissNotice { get; }
     private ObservableCollection<ConnectionTile> items = [];
@@ -102,7 +97,7 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
     public string Heading => query.Trim().Length > 0 ? "Search results" : section;
     public string CountLabel => Items.Count.ToString();
     public string Sort => sort;
-    public string Theme => theme;
+    public ApplicationPreferenceState Preferences { get; }
     public string View => view;
     public bool IsListView => view == ListMode;
     public bool IsEmpty => Items.Count == 0;

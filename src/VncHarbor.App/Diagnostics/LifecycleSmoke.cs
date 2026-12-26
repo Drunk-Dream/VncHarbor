@@ -1,0 +1,285 @@
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Threading;
+using VncHarbor.Core;
+
+namespace VncHarbor.App;
+
+/// <summary>Tests the real manager window, persisted setting, tray callbacks and extracted app startup.</summary>
+internal static class LifecycleSmoke
+{
+    public static void Run(MainWindow window, ShellViewModel model, SmokeScreenshots screenshots)
+    {
+        using var folder = new TemporaryDirectory();
+        var settings = new ApplicationSettings(folder.Path);
+        Require(settings.Read() == new ApplicationPreferences(), "Default settings must follow system and exit.");
+        var preference = System.IO.Path.Combine(folder.Path, "application.json");
+        // Existing close-only settings remain usable and default to System.
+        File.WriteAllText(preference, "{\"minimizeToTray\":false}");
+        var state = new ApplicationPreferenceState(settings);
+        Require(state.Current == new ApplicationPreferences(), "Close-only settings did not migrate to System theme.");
+        var previousModel = window.DataContext;
+        window.DataContext = new ShellViewModel(installation: new ViewerInstallation(folder.Path), preferences: state);
+        using var manager = new ManagerLifecycle(window, state, model.ShowNotice);
+        void Sync() => window.Dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+        static void Press(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, button));
+        void Dialog(Action<SettingsWindow> inspect)
+        {
+            Exception? failure = null;
+            bool visited = false;
+            window.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(() =>
+            {
+                var dialog = window.OwnedWindows.OfType<SettingsWindow>().SingleOrDefault();
+                try
+                {
+                    Require(dialog is { IsVisible: true } && dialog.GeneralTab.IsSelected,
+                        "Gear did not directly open General settings.");
+                    visited = true;
+                    dialog!.ConfirmDiscard = () => true;
+                    dialog.UpdateLayout();
+                    inspect(dialog);
+                }
+                catch (Exception ex) { failure = ex; }
+                finally { if (dialog?.IsVisible == true) { dialog.ConfirmDiscard = () => true; dialog.Close(); } }
+            }));
+            Press(window.AppearanceButton);
+            if (failure != null) throw failure;
+            Require(visited, "Settings command was not modal.");
+        }
+        void SelectTheme(SettingsWindow dialog, string theme) =>
+            dialog.ThemeBox.SelectedItem = dialog.ThemeBox.Items.Cast<ComboBoxItem>().Single(i => Equals(i.Tag, theme));
+        try
+        {
+            state.ApplyTheme();
+            Dialog(d =>
+            {
+                Require(d.MinimizeBox.IsChecked == false && d.MinimizeBox.Focusable &&
+                    d.SaveButton.IsDefault && d.CloseButton.IsCancel && !d.SaveButton.IsEnabled &&
+                    d.ThemeBox.FontWeight == FontWeights.Normal && d.MinimizeBox.FontWeight == FontWeights.Normal &&
+                    Equals((d.ThemeBox.SelectedItem as ComboBoxItem)?.Tag, ApplicationPreferences.System),
+                    "Missing default General settings or keyboard targets.");
+                SelectTheme(d, ApplicationPreferences.Light);
+                Press(d.SaveButton);
+                Sync();
+                Require(d.IsVisible && !d.SaveButton.IsEnabled &&
+                    Equals(Application.Current.Resources["ThemeName"], ApplicationPreferences.Light),
+                    "Saving General did not apply theme in the existing window.");
+                screenshots.Capture(d.Root, "30-application-light.png", SmokeScreenshots.Kind.Settings);
+                d.MinimizeBox.IsChecked = true;
+                SelectTheme(d, ApplicationPreferences.Dark);
+                Require(d.GeneralDirty && d.SaveButton.IsEnabled && Equals(Application.Current.Resources["ThemeName"],ApplicationPreferences.Light),
+                    "Unsaved General draft altered the live theme.");
+                d.ViewerTab.IsSelected = true;
+                d.GeneralTab.IsSelected = true;
+                Sync();
+                Require(d.MinimizeBox.IsChecked == true && Equals((d.ThemeBox.SelectedItem as ComboBoxItem)?.Tag, ApplicationPreferences.Dark) &&
+                    d.SaveButton.IsEnabled, "Page navigation lost General draft.");
+                int confirmations = 0;
+                d.ConfirmDiscard = () => { confirmations++; return false; };
+                d.Close();
+                Require(d.IsVisible && confirmations == 1, "Dirty close did not request one confirmation.");
+                d.ConfirmDiscard = () => { confirmations++; return true; };
+                d.Close();
+                Require(!d.IsVisible && confirmations == 2, "Confirmed discard did not close Settings.");
+            });
+            Require(state.Current == new ApplicationPreferences(ApplicationPreferences.Light,false) &&
+                settings.Read() == state.Current, "Discard changed saved General preferences.");
+            Dialog(d =>
+            {
+                d.MinimizeBox.IsChecked = true;
+                SelectTheme(d, ApplicationPreferences.Dark);
+                Press(d.SaveButton);
+                Sync();
+                Require(d.IsVisible && !d.HasDraft && Equals(Application.Current.Resources["ThemeName"], ApplicationPreferences.Dark),
+                    "General save failed to apply dark theme or clear draft.");
+                screenshots.Capture(d.Root, "31-application-dark.png", SmokeScreenshots.Kind.Settings);
+                d.ConfirmDiscard = () => throw new InvalidOperationException("Clean close asked for discard confirmation.");
+                d.Close();
+            });
+            Require(manager.MinimizeToTray && settings.Read() == new ApplicationPreferences(ApplicationPreferences.Dark,true),
+                "General save did not atomically persist theme and close preference.");
+            window.Close();
+            Sync();
+            Require(!window.IsVisible && manager.TrayVisible && manager.TrayMenu != null, "Close did not hide manager to native tray.");
+            var menu = manager.TrayMenu!;
+            menu.Items[0].PerformClick();
+            Sync();
+            Require(window.IsVisible && !manager.TrayVisible, "Open tray command did not restore manager.");
+            window.WindowState = WindowState.Minimized;
+            Require(manager.Restore() && window.WindowState != WindowState.Minimized, "Minimized manager did not restore.");
+            window.Close();
+            Sync();
+            Require(!window.IsVisible && manager.TrayVisible && ReferenceEquals(menu, manager.TrayMenu), "Repeated hide created another tray.");
+            Require(manager.Restore() && !manager.TrayVisible, "Hidden manager did not restore.");
+
+            // Exit menu closes a real WPF window even with hide mode selected.
+            var other = new Window { Title = "Synthetic lifecycle", Width = 320, Height = 160 };
+            using var secondary = new ManagerLifecycle(other, state, _ => { });
+            bool closed = false;
+            other.Closed += (_, _) => closed = true;
+            other.Show();
+            other.Close();
+            Sync();
+            Require(secondary.TrayVisible && !closed, "Tray mode unexpectedly closed test window.");
+            secondary.TrayMenu!.Items[2].PerformClick();
+            Sync();
+            Require(closed, "Exit tray command did not really close the window.");
+            Require(!secondary.TrayVisible, "Exit retained tray resources.");
+
+            // A failed save must leave the live preference intact.
+            File.Delete(preference);
+            Directory.CreateDirectory(preference);
+            Dialog(d =>
+            {
+                d.MinimizeBox.IsChecked = false;
+                SelectTheme(d, ApplicationPreferences.Light);
+                Press(d.SaveButton);
+                Require(d.IsVisible && d.GeneralFeedback.Text.Contains("Could not save"), "Failed save silently closed dialog.");
+            });
+            Require(manager.MinimizeToTray && state.Current.Theme == ApplicationPreferences.Dark &&
+                Equals(Application.Current.Resources["ThemeName"],ApplicationPreferences.Dark), "Failed save changed live preferences.");
+            Directory.Delete(preference);
+            settings.Save(new ApplicationPreferences(ApplicationPreferences.Dark,false));
+            Require(!new ApplicationSettings(folder.Path).Read().MinimizeToTray, "Explicit exit preference was not persisted.");
+        }
+        finally
+        {
+            if (!window.IsVisible) manager.Restore();
+            window.DataContext = previousModel;
+            model.Preferences.ApplyTheme();
+        }
+        CheckProcesses(folder.Path);
+        Console.WriteLine("Lifecycle smoke: unified gear settings, theme/close save/discard/failure/restart, real window close/hide/restore, native tray menu callbacks, duplicate launch and release passed.");
+    }
+
+    private static void CheckProcesses(string directory)
+    {
+        var settings = new ApplicationSettings(directory);
+        using (var first = Start(directory))
+        {
+            try
+            {
+                Wait(() => MainHandle(first) != 0, "Default manager startup");
+                Require(File.ReadAllText(System.IO.Path.Combine(directory,"smoke-theme.txt")) == "Dark/Dark", "Extracted restart did not apply saved dark theme.");
+                Require(first.CloseMainWindow() && first.WaitForExit(10000) && first.ExitCode == 0,
+                    "Default close did not exit extracted app.");
+            }
+            finally { Stop(first); }
+        }
+        settings.Save(new ApplicationPreferences(ApplicationPreferences.System,true));
+        using var primary = Start(directory);
+        try
+        {
+            Wait(() => MainHandle(primary) != 0, "Tray manager startup");
+            var systemAppearance = ThemePalette.SystemPrefersDark() ? ApplicationPreferences.Dark : ApplicationPreferences.Light;
+            Require(File.ReadAllText(System.IO.Path.Combine(directory,"smoke-theme.txt")) == "System/" + systemAppearance,
+                "Extracted restart did not apply saved System theme using Windows appearance.");
+            nint hwnd = MainHandle(primary);
+            Require(primary.CloseMainWindow(), "Could not request main close.");
+            Wait(() => !primary.HasExited && !IsWindowVisible(hwnd), "Main window did not hide in tray mode.");
+            using var duplicate = Start(directory);
+            try
+            {
+                Require(duplicate.WaitForExit(10000) && duplicate.ExitCode == 0, "Secondary manager did not exit.");
+                Wait(() => !primary.HasExited && IsWindowVisible(hwnd), "Secondary launch did not restore hidden manager.");
+            }
+            finally { Stop(duplicate); }
+            Require(primary.CloseMainWindow(), "Could not request restored manager close.");
+            Wait(() => !primary.HasExited && !IsWindowVisible(hwnd), "Restored manager did not hide again.");
+            // Signal only the isolated test manager. It invokes the same native
+            // tray menu item as a user's Exit click, then exits normally.
+            using (var signal = EventWaitHandle.OpenExisting(ExitSignal(directory))) signal.Set();
+            Require(primary.WaitForExit(10000) && primary.ExitCode == 0,
+                "Native tray Exit did not terminate the extracted manager cleanly.");
+        }
+        finally { Stop(primary); }
+        using var lease = SingleInstance.TryAcquire(directory);
+        Require(lease != null, "Manager process did not release catalogue lock.");
+    }
+
+    private static string ExitSignal(string directory) =>
+        @"Local\VncHarbor.LifecycleSmoke." + System.IO.Path.GetFileName(directory) + ".Exit";
+
+    // Exists only in the isolated --smoke-lifecycle process. Production
+    // startup never listens to this signal. The unique temporary directory
+    // is created by the parent smoke routine.
+    internal sealed class ChildControl : IDisposable
+    {
+        private readonly EventWaitHandle signal;
+        private readonly RegisteredWaitHandle listener;
+
+        public ChildControl(string directory, Dispatcher dispatcher, ManagerLifecycle manager, ApplicationPreferenceState preferences)
+        {
+            // Record applied resources only for the isolated packaged smoke.
+            File.WriteAllText(System.IO.Path.Combine(directory,"smoke-theme.txt"),
+                preferences.Current.Theme + "/" + Application.Current.Resources["ThemeName"]);
+            signal = new EventWaitHandle(false, EventResetMode.AutoReset, ExitSignal(directory));
+            listener = ThreadPool.RegisterWaitForSingleObject(signal, (_, _) =>
+            {
+                try
+                {
+                    dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        if (manager.TrayVisible)
+                            manager.TrayMenu?.Items[2].PerformClick();
+                    }));
+                }
+                catch (InvalidOperationException) { }
+            }, null, Timeout.Infinite, executeOnlyOnce: true);
+        }
+
+        public void Dispose()
+        {
+            listener.Unregister(null);
+            signal.Dispose();
+        }
+    }
+
+    private static Process Start(string directory)
+    {
+        var info = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false };
+        info.ArgumentList.Add("--smoke-lifecycle");
+        info.ArgumentList.Add(directory);
+        return Process.Start(info) ?? throw new InvalidOperationException("Manager test process unavailable.");
+    }
+
+    private static nint MainHandle(Process process)
+    {
+        if (process.HasExited) return 0;
+        process.Refresh();
+        return process.MainWindowHandle;
+    }
+
+    private static void Wait(Func<bool> condition, string error)
+    {
+        var timer = Stopwatch.StartNew();
+        do
+        {
+            if (condition()) return;
+            Thread.Sleep(30);
+        } while (timer.Elapsed.TotalSeconds < 8);
+        throw new InvalidOperationException(error);
+    }
+
+    private static void Stop(Process process)
+    {
+        if (process.HasExited) return;
+        process.Kill();
+        process.WaitForExit();
+    }
+
+    private static void Require(bool condition, string error)
+    {
+        if (!condition) throw new InvalidOperationException(error);
+    }
+
+    private sealed class TemporaryDirectory : IDisposable
+    {
+        public string Path { get; } = Directory.CreateTempSubdirectory("VncHarbor-lifecycle-").FullName;
+        public void Dispose() => Directory.Delete(Path, true);
+    }
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(nint hwnd);
+}

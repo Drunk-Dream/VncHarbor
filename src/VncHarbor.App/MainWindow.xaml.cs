@@ -89,15 +89,13 @@ public partial class MainWindow : Window
         menu.IsOpen = true;
     }
 
-    private void ConfigureViewer(object sender, RoutedEventArgs e)
+    private void ConfigureSettings(object sender, RoutedEventArgs e)
     {
-        if (Model?.Installation is not { } installation)
-        {
-            Model?.ShowNotice("Viewer settings are disabled in preview mode.");
-            return;
-        }
-        var dialog = new ViewerDialog(installation) { Owner = this };
-        if (dialog.ShowDialog() == true) Model?.ShowNotice("Viewer settings saved. Open a connection to use it.");
+        if (Model is not { } model) return;
+        var priorWarning = model.Preferences.LoadWarning;
+        new SettingsWindow(model.Preferences, model.Installation) { Owner = this }.ShowDialog();
+        if (priorWarning != null && model.Preferences.LoadWarning == null)
+            model.ShowNotice(model.Notice.Replace(priorWarning, "").Trim());
         AppearanceButton.Focus();
     }
 
@@ -105,9 +103,8 @@ public partial class MainWindow : Window
     {
         if (sender is not ContextMenu menu || Model is not { } vm) return;
         foreach (var item in menu.Items.OfType<MenuItem>().Where(i => i.IsCheckable))
-            item.IsChecked = Equals(item.Tag, vm.Theme) || Equals(item.Tag, vm.Sort);
+            item.IsChecked = Equals(item.Tag, vm.Sort);
     }
-    private void ChooseTheme(object sender, RoutedEventArgs e) => Model?.SelectTheme.Execute(((MenuItem)sender).Tag);
     private void ChooseSort(object sender, RoutedEventArgs e) => Model?.SetSort.Execute(((MenuItem)sender).Tag);
 
     private void SelectUnderPointer(object sender, MouseButtonEventArgs e)

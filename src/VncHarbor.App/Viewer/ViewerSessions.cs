@@ -15,6 +15,7 @@ internal sealed class ViewerSessions(Func<ConnectionProfile, CancellationToken, 
     private readonly Dictionary<Guid, Process?> active = [];
     private readonly Dictionary<Guid, ViewerWindow> windows = [];
     private readonly Dictionary<Guid, ConnectionProfile> accounts = [];
+    private readonly Dictionary<Guid, string> launchPaths = [];
     private readonly CancellationTokenSource lifetime = new();
 
     internal const string Waiting = "Waiting for TigerVNC. Check its window or close it to retry.";
@@ -42,6 +43,7 @@ internal sealed class ViewerSessions(Func<ConnectionProfile, CancellationToken, 
             if (ViewerWindow.Recover(ticket, profile, trusted ?? Verified) is not { Process: { } process } launch) continue;
             active.Add(ticket.Id, process);
             accounts[ticket.Id] = profile;
+            launchPaths[ticket.Id] = launch.Image!;
             _ = WatchAsync(profile, process, launch.Image!);
         }
     }
@@ -81,6 +83,7 @@ internal sealed class ViewerSessions(Func<ConnectionProfile, CancellationToken, 
         }
         active[id] = process;
         accounts[id] = profile;
+        launchPaths[id] = launch.Image!;
         Changed?.Invoke(id, ViewerState.Starting, launch.Notice);
         _ = WatchAsync(profile, process, launch.Image!);
     }
@@ -128,6 +131,7 @@ internal sealed class ViewerSessions(Func<ConnectionProfile, CancellationToken, 
                 windows.Remove(id);
                 active.Remove(id);
                 accounts.Remove(id);
+                launchPaths.Remove(id);
                 process.Dispose();
                 Changed?.Invoke(id, ViewerState.Closed, notice);
             }
@@ -174,16 +178,31 @@ internal sealed class ViewerSessions(Func<ConnectionProfile, CancellationToken, 
         if (directory != null)
         {
             var tickets = new List<ViewerWindow.Ticket>();
-            foreach (var (id, window) in windows)
+            foreach (var (id, process) in active)
             {
-                // The desktop HWND may have replaced the initial authentication dialog.
-                try { if (accounts.TryGetValue(id, out var profile) && window.Snapshot(profile) is { } ticket) tickets.Add(ticket); }
+                // A launched Viewer may not have shown a window yet, or it
+                // may replace the login dialog after manager exit.
+                try
+                {
+                    if (process != null && accounts.TryGetValue(id, out var profile) &&
+                        launchPaths.TryGetValue(id, out var path) && new ViewerWindow(process, path).Snapshot(profile) is { } ticket)
+                        tickets.Add(ticket);
+                }
                 catch (Exception) { }
             }
             try
             {
                 if (tickets.Count == 0) File.Delete(Tickets);
-                else File.WriteAllBytes(Tickets, JsonSerializer.SerializeToUtf8Bytes(tickets));
+                else
+                {
+                    var temporary = Tickets + "." + Guid.NewGuid().ToString("N");
+                    try
+                    {
+                        File.WriteAllBytes(temporary, JsonSerializer.SerializeToUtf8Bytes(tickets));
+                        File.Move(temporary, Tickets, true);
+                    }
+                    finally { File.Delete(temporary); }
+                }
             }
             catch (Exception) { /* Recovery is best effort. Never hold up exit. */ }
         }
