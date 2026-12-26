@@ -84,8 +84,8 @@
           </Border>
           <Button x:Name="NewButton" Grid.Column="3" Margin="9,0,0,0" Style="{StaticResource PrimaryButton}" Command="{Binding AddConnection}"
                   AutomationProperties.Name="New connection" ToolTip="New connection">
-            <StackPanel Orientation="Horizontal"><Path Style="{StaticResource LineIcon}" Data="{StaticResource AddIcon}" Width="13" Height="13" Stroke="{DynamicResource OnAccent}"/>
-              <TextBlock Text="New connection" VerticalAlignment="Center" Margin="6,0,0,0"/>
+            <StackPanel Orientation="Horizontal"><Path x:Name="NewButtonIcon" Style="{StaticResource LineIcon}" Data="{StaticResource AddIcon}" Width="13" Height="13" Stroke="{DynamicResource OnAccent}"/>
+              <TextBlock x:Name="NewButtonLabel" Text="New" VerticalAlignment="Center" Margin="6,0,0,0"/>
             </StackPanel>
           </Button>
           <Button x:Name="AppearanceButton" Grid.Column="4" Margin="4,0,0,0" Style="{StaticResource IconButton}" ToolTip="Appearance"

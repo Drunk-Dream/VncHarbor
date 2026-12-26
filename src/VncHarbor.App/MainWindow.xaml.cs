@@ -23,6 +23,11 @@ public partial class MainWindow : Window
         Grid.SetRow(Commands, compact ? 1 : 0);
         Grid.SetColumnSpan(Commands, compact ? 2 : 1);
         Commands.Margin = compact ? new Thickness(0,10,0,0) : new Thickness(0);
+        NewButtonLabel.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+        NewButton.Width = compact ? (double)FindResource("ControlHeight") : double.NaN;
+        NewButtonIcon.Width = NewButtonIcon.Height = compact ? (double)FindResource("IconSize") : 13;
+        if (compact) NewButton.Padding = new Thickness(0);
+        else NewButton.ClearValue(Control.PaddingProperty);
         GroupColumnHeader.Visibility = LastColumnHeader.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
     }
 

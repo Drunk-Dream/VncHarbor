@@ -43,6 +43,7 @@ internal static class ShellSmoke
                 end = p.X + element.ActualWidth;
             }
             Require(window.NewButton.ActualHeight >= 34 && window.SearchBox.ActualWidth > 80, "Commands too small");
+            CheckNewButton(window, model.IsCompact);
             Console.WriteLine($"Window: requested {width}x{height} DIP; client {root.ActualWidth:F0}x{root.ActualHeight:F0}.");
         }
         void Capture(string name)
@@ -167,8 +168,20 @@ internal static class ShellSmoke
         root.UpdateLayout();
         Require(Math.Abs(VisualTreeHelper.GetDpi(root).DpiScaleX-dpi.DpiScaleX) < .001 && Math.Abs(root.ActualWidth-width) < 1, "Independent WPF layout");
         Require(shell.SearchBox.ActualWidth > 80 && shell.NewButton.ActualHeight >= 34, "Detached command dimensions");
+        CheckNewButton(shell, width < 920);
         Save(root,path);
         shell.Close();
+    }
+
+    private static void CheckNewButton(MainWindow window, bool compact)
+    {
+        Require(window.NewButtonLabel.Text == "New" &&
+                window.NewButtonLabel.Visibility == (compact ? Visibility.Collapsed : Visibility.Visible) &&
+                window.NewButtonIcon.Visibility == Visibility.Visible &&
+                AutomationProperties.GetName(window.NewButton) == "New connection" &&
+                Equals(window.NewButton.ToolTip,"New connection") && window.NewButton.Focusable &&
+                (!compact || Math.Abs(window.NewButton.ActualWidth - window.NewButton.ActualHeight) < 1),
+                "Responsive new connection command");
     }
 
     private static void Save(FrameworkElement root,string path)
