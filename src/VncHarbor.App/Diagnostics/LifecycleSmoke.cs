@@ -145,12 +145,50 @@ internal static class LifecycleSmoke
             finally { Stop(duplicate); }
             Require(primary.CloseMainWindow(), "Could not request restored manager close.");
             Wait(() => !primary.HasExited && !IsWindowVisible(hwnd), "Restored manager did not hide again.");
-            // Process cleanup here is test-only; the in-process test above
-            // exercises the actual native Exit handler on a real WPF window.
+            // Signal only the isolated test manager. It invokes the same native
+            // tray menu item as a user's Exit click, then exits normally.
+            using (var signal = EventWaitHandle.OpenExisting(ExitSignal(directory))) signal.Set();
+            Require(primary.WaitForExit(10000) && primary.ExitCode == 0,
+                "Native tray Exit did not terminate the extracted manager cleanly.");
         }
         finally { Stop(primary); }
         using var lease = SingleInstance.TryAcquire(directory);
         Require(lease != null, "Manager process did not release catalogue lock.");
+    }
+
+    private static string ExitSignal(string directory) =>
+        @"Local\VncHarbor.LifecycleSmoke." + System.IO.Path.GetFileName(directory) + ".Exit";
+
+    // Exists only in the isolated --smoke-lifecycle process. Production
+    // startup never listens to this signal. The unique temporary directory
+    // is created by the parent smoke routine.
+    internal sealed class ChildControl : IDisposable
+    {
+        private readonly EventWaitHandle signal;
+        private readonly RegisteredWaitHandle listener;
+
+        public ChildControl(string directory, Dispatcher dispatcher, ManagerLifecycle manager)
+        {
+            signal = new EventWaitHandle(false, EventResetMode.AutoReset, ExitSignal(directory));
+            listener = ThreadPool.RegisterWaitForSingleObject(signal, (_, _) =>
+            {
+                try
+                {
+                    dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        if (manager.TrayVisible)
+                            manager.TrayMenu?.Items[2].PerformClick();
+                    }));
+                }
+                catch (InvalidOperationException) { }
+            }, null, Timeout.Infinite, executeOnlyOnce: true);
+        }
+
+        public void Dispose()
+        {
+            listener.Unregister(null);
+            signal.Dispose();
+        }
     }
 
     private static Process Start(string directory)
