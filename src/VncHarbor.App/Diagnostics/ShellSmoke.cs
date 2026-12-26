@@ -211,8 +211,7 @@ internal static class ShellSmoke
             dialog.UpdateLayout();
             window.Dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
             dialog.UpdateLayout();
-            Require(dialog.SaveButton.IsVisible && dialog.HostBox.ActualWidth > 150 &&
-                dialog.PortBox.ActualWidth >= 90 && dialog.GroupBox.ActualWidth > 100, "Clipped editor fields");
+            CheckEditorLayout(dialog);
             if (directory is not null) Save(dialog.Root, Path.Combine(directory, file));
         }
 
@@ -257,7 +256,7 @@ internal static class ShellSmoke
                     !d.SecretBox.IsEnabled && d.Remember.IsChecked == false && !d.Remember.IsEnabled,
                     "New profile defaults or credential controls");
                 Shot(d, "11-new-light.png");
-                Require(d.ActualHeight < 500, "Collapsed editor has unnecessary height");
+                Require(d.SizeToContent == SizeToContent.Height, "Editor must size to its content");
                 d.NameBox.Text = "Orchid";
                 d.HostBox.Text = "2001:db8::42";
                 d.PortBox.Text = "65536";
@@ -283,7 +282,24 @@ internal static class ShellSmoke
                 d.DialogResult = false;
             });
             Require(model.Items.Single().Profile == first, "Cancelled edit changed state");
-            Modal<ConnectionDialog>(() => Press(window.NewButton), d => Shot(d, "13-new-dark.png"));
+            Modal<ConnectionDialog>(() => Press(window.NewButton), d =>
+            {
+                Shot(d, "13-new-dark.png");
+                d.SizeToContent = SizeToContent.Manual;
+                d.Width = d.MinWidth;
+                d.Height = d.MinHeight;
+                d.Advanced.IsExpanded = true;
+                window.Dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+                d.UpdateLayout();
+                CheckEditorLayout(d);
+                Require(d.FormScroll.ScrollableHeight > 0, "Small editor must allow scrolling");
+                d.FormScroll.ScrollToEnd();
+                d.UpdateLayout();
+                window.Dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+                Require(d.ViewOnly.TranslatePoint(new Point(0,d.ViewOnly.ActualHeight),d.FormScroll).Y
+                    <= d.FormScroll.ActualHeight+1 && d.SaveButton.IsVisible && d.CancelButton.IsVisible,
+                    "Small editor must keep advanced fields and actions reachable");
+            });
             Modal<ConnectionDialog>(() => Choose("Copy connection…"), d =>
             {
                 d.NameBox.Text = "Iris";
@@ -336,6 +352,43 @@ internal static class ShellSmoke
         {
             window.DataContext = shell;
             folder.Delete(recursive: true);
+        }
+    }
+
+    private static void CheckEditorLayout(ConnectionDialog dialog)
+    {
+        Rect Bounds(FrameworkElement field) => new(field.TranslatePoint(new Point(),dialog.Root),new Size(field.ActualWidth,field.ActualHeight));
+        var name = Bounds(dialog.NameBox);
+        var address = Bounds(dialog.HostBox);
+        var port = Bounds(dialog.PortBox);
+        var group = Bounds(dialog.GroupBox);
+        var user = Bounds(dialog.UserBox);
+        var secret = Bounds(dialog.SecretBox);
+        var remember = Bounds(dialog.Remember);
+        var save = Bounds(dialog.SaveButton);
+        var cancel = Bounds(dialog.CancelButton);
+        Require(name.Width > 200 && address.Width > 150 && port.Width >= 90 &&
+                group.Width > 100 && user.Width > 100 && Math.Abs(name.Left-secret.Left) < 1 &&
+                Math.Abs(name.Right-secret.Right) < 1 &&
+                Math.Abs(address.Top-port.Top) < 1 && address.Right < port.Left &&
+                Math.Abs(group.Top-user.Top) < 1 && group.Right < user.Left &&
+                name.Bottom < address.Top && address.Bottom < group.Top &&
+                group.Bottom < secret.Top && secret.Bottom < remember.Top,
+            "Clipped or overlapping editor fields");
+        Require(dialog.SaveButton.IsVisible && dialog.CancelButton.IsVisible &&
+                save.Bottom <= dialog.Root.ActualHeight+1 && cancel.Right < save.Left &&
+                dialog.Remember.Template.FindName("Box",dialog.Remember) is Border mark &&
+                Equals(mark.Background,Application.Current.Resources["SubtleSurface"]),
+            "Editor actions or disabled checkbox styling");
+        if (dialog.Advanced.IsExpanded)
+        {
+            var quality = Bounds(dialog.Quality);
+            var compression = Bounds(dialog.Compression);
+            var viewOnly = Bounds(dialog.ViewOnly);
+            Require(quality.Width > 100 && compression.Width > 100 && viewOnly.Width > 100 &&
+                    Math.Abs(quality.Top-compression.Top) < 1 && Math.Abs(quality.Top-viewOnly.Top) < 1 &&
+                    quality.Right < compression.Left && compression.Right < viewOnly.Left,
+                "Advanced editor fields must remain readable");
         }
     }
 

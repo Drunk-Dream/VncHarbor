@@ -280,7 +280,7 @@
     <Setter Property="ShowInTaskbar" Value="False"/>
   </Style>
   <Style x:Key="FieldLabel" TargetType="TextBlock">
-    <Setter Property="Margin" Value="0,12,0,5"/>
+    <Setter Property="Margin" Value="0,12,0,4"/>
     <Setter Property="FontWeight" Value="SemiBold"/>
   </Style>
   <Style x:Key="Field" TargetType="Control">
@@ -298,7 +298,7 @@
     </ControlTemplate></Setter.Value></Setter>
     <Style.Triggers>
       <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
-      <Trigger Property="IsEnabled" Value="False"><Setter Property="Background" Value="{DynamicResource SubtleSurface}"/></Trigger>
+      <Trigger Property="IsEnabled" Value="False"><Setter Property="Background" Value="{DynamicResource SubtleSurface}"/><Setter Property="Foreground" Value="{DynamicResource MutedText}"/></Trigger>
     </Style.Triggers>
   </Style>
   <Style x:Key="Picker" TargetType="ComboBox" BasedOn="{StaticResource Field}">
@@ -336,6 +336,74 @@
           </Border>
         </Popup>
       </Grid>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <!-- Editor controls reuse the shell's semantic surface, border, focus and icon styles. -->
+  <Style x:Key="FormCheckBox" TargetType="CheckBox">
+    <Setter Property="MinHeight" Value="28"/>
+    <Setter Property="Foreground" Value="{DynamicResource PrimaryText}"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
+      <Grid Background="Transparent" VerticalAlignment="Center">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="18"/><ColumnDefinition/></Grid.ColumnDefinitions>
+        <Border x:Name="Box" Width="16" Height="16" VerticalAlignment="Center" CornerRadius="4"
+                Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Outline}" BorderThickness="1">
+          <Path x:Name="Mark" Data="M1,6 L4,9 L10,2" Style="{StaticResource LineIcon}" Width="10" Height="9"
+                Stroke="{DynamicResource OnAccent}" Visibility="Collapsed"/>
+        </Border>
+        <ContentPresenter Grid.Column="1" Margin="7,0,0,0" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+      </Grid>
+      <ControlTemplate.Triggers>
+        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+        <Trigger Property="IsChecked" Value="True">
+          <Setter TargetName="Box" Property="Background" Value="{DynamicResource AccentStrong}"/>
+          <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource AccentStrong}"/>
+          <Setter TargetName="Mark" Property="Visibility" Value="Visible"/>
+        </Trigger>
+        <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+        <Trigger Property="IsEnabled" Value="False">
+          <Setter Property="Foreground" Value="{DynamicResource MutedText}"/>
+          <Setter TargetName="Box" Property="Background" Value="{DynamicResource SubtleSurface}"/>
+          <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Outline}"/>
+          <Setter TargetName="Mark" Property="Stroke" Value="{DynamicResource MutedText}"/>
+        </Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style x:Key="FormExpanderHeader" TargetType="ToggleButton">
+    <Setter Property="Height" Value="{StaticResource ControlHeight}"/>
+    <Setter Property="Foreground" Value="{DynamicResource PrimaryText}"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="HorizontalContentAlignment" Value="Left"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ToggleButton">
+      <Border x:Name="Frame" CornerRadius="{StaticResource ControlRadius}" Background="Transparent"
+              BorderThickness="1" BorderBrush="Transparent" Padding="3,0">
+        <Grid>
+          <Grid.ColumnDefinitions><ColumnDefinition Width="16"/><ColumnDefinition/></Grid.ColumnDefinitions>
+          <Path x:Name="Chevron" Style="{StaticResource LineIcon}" Data="M5,2 L10,7 L5,12"
+                Width="11" Height="11" HorizontalAlignment="Center"/>
+          <ContentPresenter Grid.Column="1" Margin="7,0,0,0" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+        </Grid>
+      </Border>
+      <ControlTemplate.Triggers>
+        <Trigger Property="IsChecked" Value="True"><Setter TargetName="Chevron" Property="Data" Value="M2,5 L7,10 L12,5"/></Trigger>
+        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Frame" Property="Background" Value="{DynamicResource HoverFill}"/></Trigger>
+        <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style x:Key="FormExpander" TargetType="Expander">
+    <Setter Property="Focusable" Value="False"/>
+    <Setter Property="Foreground" Value="{DynamicResource PrimaryText}"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Expander">
+      <StackPanel>
+        <ToggleButton Style="{StaticResource FormExpanderHeader}" Content="{TemplateBinding Header}"
+                      AutomationProperties.Name="{Binding Header,RelativeSource={RelativeSource TemplatedParent}}"
+                      IsChecked="{Binding IsExpanded,RelativeSource={RelativeSource TemplatedParent},Mode=TwoWay}"/>
+        <ContentPresenter x:Name="ExpandedContent" Visibility="Collapsed"/>
+      </StackPanel>
+      <ControlTemplate.Triggers>
+        <Trigger Property="IsExpanded" Value="True"><Setter TargetName="ExpandedContent" Property="Visibility" Value="Visible"/></Trigger>
+      </ControlTemplate.Triggers>
     </ControlTemplate></Setter.Value></Setter>
   </Style>
 </ResourceDictionary>
