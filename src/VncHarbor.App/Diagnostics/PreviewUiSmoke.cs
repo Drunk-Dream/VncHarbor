@@ -67,7 +67,7 @@ internal static class PreviewUiSmoke
         {
             var repository = new JsonConnectionRepository(folder.FullName);
             repository.Save(repository.Load().WithConnection(a).WithConnection(b).WithConnection(c));
-            shell.SelectTheme.Execute(ShellViewModel.LightTheme);
+            shell.Preferences.SetTheme(ShellViewModel.LightTheme);
             window.Width = 1070; window.Height = 680; Sync();
             var model = Reload();
             var tileA = Tile(model,a.Id);
@@ -105,7 +105,7 @@ internal static class PreviewUiSmoke
             model = Reload();
             Require(Tile(model,a.Id).PreviewImage is null && Surface(Tile(model,a.Id)).Frame is null &&
                 Tile(model,b.Id).PreviewTime == laterTime,"Cleared thumbnail returned after reload");
-            shell.SelectTheme.Execute(ShellViewModel.DarkTheme);
+            shell.Preferences.SetTheme(ShellViewModel.DarkTheme);
             Shot("27-previews-cleared-dark");
 
             // Reusing a stable ID for a different endpoint must not carry the old desktop.
@@ -136,7 +136,7 @@ internal static class PreviewUiSmoke
         finally
         {
             window.DataContext = shell;
-            shell.SelectTheme.Execute(ShellViewModel.LightTheme);
+            shell.Preferences.SetTheme(ShellViewModel.LightTheme);
             folder.Delete(recursive:true);
         }
     }

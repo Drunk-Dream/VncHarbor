@@ -15,54 +15,91 @@ internal static class LifecycleSmoke
     {
         using var folder = new TemporaryDirectory();
         var settings = new ApplicationSettings(folder.Path);
-        Require(!settings.ReadMinimizeToTray(), "Default close setting must exit.");
-        using var manager = new ManagerLifecycle(window, settings, model.ShowNotice);
-        window.Lifecycle = manager;
+        Require(settings.Read() == new ApplicationPreferences(), "Default settings must follow system and exit.");
+        var preference = System.IO.Path.Combine(folder.Path, "application.json");
+        // Existing close-only settings remain usable and default to System.
+        File.WriteAllText(preference, "{\"minimizeToTray\":false}");
+        var state = new ApplicationPreferenceState(settings);
+        Require(state.Current == new ApplicationPreferences(), "Close-only settings did not migrate to System theme.");
+        var previousModel = window.DataContext;
+        window.DataContext = new ShellViewModel(installation: new ViewerInstallation(folder.Path), preferences: state);
+        using var manager = new ManagerLifecycle(window, state, model.ShowNotice);
         void Sync() => window.Dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
-        void Dialog(Action<ApplicationDialog> inspect)
+        static void Press(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, button));
+        void Dialog(Action<SettingsWindow> inspect)
         {
             Exception? failure = null;
             bool visited = false;
             window.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(() =>
             {
-                var dialog = window.OwnedWindows.OfType<ApplicationDialog>().SingleOrDefault();
+                var dialog = window.OwnedWindows.OfType<SettingsWindow>().SingleOrDefault();
                 try
                 {
-                    Require(dialog is { IsVisible: true }, "Application settings dialog not open.");
+                    Require(dialog is { IsVisible: true } && dialog.GeneralTab.IsSelected,
+                        "Gear did not directly open General settings.");
                     visited = true;
-                    dialog!.UpdateLayout();
+                    dialog!.ConfirmDiscard = () => true;
+                    dialog.UpdateLayout();
                     inspect(dialog);
                 }
                 catch (Exception ex) { failure = ex; }
-                finally { if (dialog?.IsVisible == true) dialog.Close(); }
+                finally { if (dialog?.IsVisible == true) { dialog.ConfirmDiscard = () => true; dialog.Close(); } }
             }));
-            var menuItem = window.AppearanceButton.ContextMenu!.Items.OfType<MenuItem>()
-                .Single(i => Equals(i.Header, "Application…"));
-            menuItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent, menuItem));
+            Press(window.AppearanceButton);
             if (failure != null) throw failure;
-            Require(visited, "Application settings command was not modal.");
+            Require(visited, "Settings command was not modal.");
         }
+        void SelectTheme(SettingsWindow dialog, string theme) =>
+            dialog.ThemeBox.SelectedItem = dialog.ThemeBox.Items.Cast<ComboBoxItem>().Single(i => Equals(i.Tag, theme));
         try
         {
-            model.SelectTheme.Execute(ShellViewModel.LightTheme);
+            state.ApplyTheme();
             Dialog(d =>
             {
                 Require(d.MinimizeBox.IsChecked == false && d.MinimizeBox.Focusable &&
-                    d.SaveButton.IsDefault && d.CancelButton.IsCancel, "Missing close setting default or keyboard target.");
+                    d.SaveButton.IsDefault && d.CloseButton.IsCancel && !d.SaveButton.IsEnabled &&
+                    Equals((d.ThemeBox.SelectedItem as ComboBoxItem)?.Tag, ApplicationPreferences.System),
+                    "Missing default General settings or keyboard targets.");
+                SelectTheme(d, ApplicationPreferences.Light);
+                Press(d.SaveButton);
+                Sync();
+                Require(d.IsVisible && !d.SaveButton.IsEnabled &&
+                    Equals(Application.Current.Resources["ThemeName"], ApplicationPreferences.Light),
+                    "Saving General did not apply theme in the existing window.");
                 screenshots.Capture(d.Root, "30-application-light.png", SmokeScreenshots.Kind.Settings);
                 d.MinimizeBox.IsChecked = true;
-                d.CancelButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, d.CancelButton));
+                SelectTheme(d, ApplicationPreferences.Dark);
+                Require(d.GeneralDirty && d.SaveButton.IsEnabled && Equals(Application.Current.Resources["ThemeName"],ApplicationPreferences.Light),
+                    "Unsaved General draft altered the live theme.");
+                d.ViewerTab.IsSelected = true;
+                d.GeneralTab.IsSelected = true;
+                Sync();
+                Require(d.MinimizeBox.IsChecked == true && Equals((d.ThemeBox.SelectedItem as ComboBoxItem)?.Tag, ApplicationPreferences.Dark) &&
+                    d.SaveButton.IsEnabled, "Page navigation lost General draft.");
+                int confirmations = 0;
+                d.ConfirmDiscard = () => { confirmations++; return false; };
+                d.Close();
+                Require(d.IsVisible && confirmations == 1, "Dirty close did not request one confirmation.");
+                d.ConfirmDiscard = () => { confirmations++; return true; };
+                d.Close();
+                Require(!d.IsVisible && confirmations == 2, "Confirmed discard did not close Settings.");
             });
-            Require(!manager.MinimizeToTray && !settings.ReadMinimizeToTray(), "Cancel changed preference.");
-            model.SelectTheme.Execute(ShellViewModel.DarkTheme);
+            Require(state.Current == new ApplicationPreferences(ApplicationPreferences.Light,false) &&
+                settings.Read() == state.Current, "Discard changed saved General preferences.");
             Dialog(d =>
             {
                 d.MinimizeBox.IsChecked = true;
-                d.UpdateLayout();
+                SelectTheme(d, ApplicationPreferences.Dark);
+                Press(d.SaveButton);
+                Sync();
+                Require(d.IsVisible && !d.HasDraft && Equals(Application.Current.Resources["ThemeName"], ApplicationPreferences.Dark),
+                    "General save failed to apply dark theme or clear draft.");
                 screenshots.Capture(d.Root, "31-application-dark.png", SmokeScreenshots.Kind.Settings);
-                d.SaveButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, d.SaveButton));
+                d.ConfirmDiscard = () => throw new InvalidOperationException("Clean close asked for discard confirmation.");
+                d.Close();
             });
-            Require(manager.MinimizeToTray && new ApplicationSettings(folder.Path).ReadMinimizeToTray(), "Save did not persist preference.");
+            Require(manager.MinimizeToTray && settings.Read() == new ApplicationPreferences(ApplicationPreferences.Dark,true),
+                "General save did not atomically persist theme and close preference.");
             window.Close();
             Sync();
             Require(!window.IsVisible && manager.TrayVisible && manager.TrayMenu != null, "Close did not hide manager to native tray.");
@@ -79,7 +116,7 @@ internal static class LifecycleSmoke
 
             // Exit menu closes a real WPF window even with hide mode selected.
             var other = new Window { Title = "Synthetic lifecycle", Width = 320, Height = 160 };
-            using var secondary = new ManagerLifecycle(other, settings, _ => { });
+            using var secondary = new ManagerLifecycle(other, state, _ => { });
             bool closed = false;
             other.Closed += (_, _) => closed = true;
             other.Show();
@@ -92,27 +129,29 @@ internal static class LifecycleSmoke
             Require(!secondary.TrayVisible, "Exit retained tray resources.");
 
             // A failed save must leave the live preference intact.
-            var preference = System.IO.Path.Combine(folder.Path, "application.json");
             File.Delete(preference);
             Directory.CreateDirectory(preference);
             Dialog(d =>
             {
                 d.MinimizeBox.IsChecked = false;
-                d.SaveButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, d.SaveButton));
-                Require(d.IsVisible && d.Feedback.Text.Contains("Could not save"), "Failed save silently closed dialog.");
+                SelectTheme(d, ApplicationPreferences.Light);
+                Press(d.SaveButton);
+                Require(d.IsVisible && d.GeneralFeedback.Text.Contains("Could not save"), "Failed save silently closed dialog.");
             });
-            Require(manager.MinimizeToTray, "Failed save changed live close behavior.");
+            Require(manager.MinimizeToTray && state.Current.Theme == ApplicationPreferences.Dark &&
+                Equals(Application.Current.Resources["ThemeName"],ApplicationPreferences.Dark), "Failed save changed live preferences.");
             Directory.Delete(preference);
-            settings.SaveMinimizeToTray(false);
-            Require(!new ApplicationSettings(folder.Path).ReadMinimizeToTray(), "Explicit exit preference was not persisted.");
+            settings.Save(new ApplicationPreferences(ApplicationPreferences.Dark,false));
+            Require(!new ApplicationSettings(folder.Path).Read().MinimizeToTray, "Explicit exit preference was not persisted.");
         }
         finally
         {
             if (!window.IsVisible) manager.Restore();
-            window.Lifecycle = null;
+            window.DataContext = previousModel;
+            model.Preferences.ApplyTheme();
         }
         CheckProcesses(folder.Path);
-        Console.WriteLine("Lifecycle smoke: settings save/cancel/failure, real window close/hide/restore, native tray menu callbacks, duplicate launch and release passed.");
+        Console.WriteLine("Lifecycle smoke: unified gear settings, theme/close save/discard/failure/restart, real window close/hide/restore, native tray menu callbacks, duplicate launch and release passed.");
     }
 
     private static void CheckProcesses(string directory)
@@ -123,16 +162,18 @@ internal static class LifecycleSmoke
             try
             {
                 Wait(() => MainHandle(first) != 0, "Default manager startup");
+                Require(File.ReadAllText(System.IO.Path.Combine(directory,"smoke-theme.txt")) == "Dark/Dark", "Extracted restart did not apply saved dark theme.");
                 Require(first.CloseMainWindow() && first.WaitForExit(10000) && first.ExitCode == 0,
                     "Default close did not exit extracted app.");
             }
             finally { Stop(first); }
         }
-        settings.SaveMinimizeToTray(true);
+        settings.Save(new ApplicationPreferences(ApplicationPreferences.Light,true));
         using var primary = Start(directory);
         try
         {
             Wait(() => MainHandle(primary) != 0, "Tray manager startup");
+            Require(File.ReadAllText(System.IO.Path.Combine(directory,"smoke-theme.txt")) == "Light/Light", "Extracted restart did not apply saved light theme.");
             nint hwnd = MainHandle(primary);
             Require(primary.CloseMainWindow(), "Could not request main close.");
             Wait(() => !primary.HasExited && !IsWindowVisible(hwnd), "Main window did not hide in tray mode.");
@@ -167,8 +208,11 @@ internal static class LifecycleSmoke
         private readonly EventWaitHandle signal;
         private readonly RegisteredWaitHandle listener;
 
-        public ChildControl(string directory, Dispatcher dispatcher, ManagerLifecycle manager)
+        public ChildControl(string directory, Dispatcher dispatcher, ManagerLifecycle manager, ApplicationPreferenceState preferences)
         {
+            // Record applied resources only for the isolated packaged smoke.
+            File.WriteAllText(System.IO.Path.Combine(directory,"smoke-theme.txt"),
+                preferences.Current.Theme + "/" + Application.Current.Resources["ThemeName"]);
             signal = new EventWaitHandle(false, EventResetMode.AutoReset, ExitSignal(directory));
             listener = ThreadPool.RegisterWaitForSingleObject(signal, (_, _) =>
             {

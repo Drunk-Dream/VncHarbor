@@ -1,40 +1,61 @@
-using System.ComponentModel;
 using System.Windows;
+using System.Windows.Controls;
 using Microsoft.Win32;
 
 namespace VncHarbor.App;
 
-public partial class ViewerDialog : Window
+public partial class ViewerSettingsPage : UserControl
 {
-    private readonly ViewerInstallation installation;
+    private ViewerInstallation installation = null!;
+    private bool initialized;
+    private string? savedChoice;
+    public event Action? StateChanged;
+    internal bool HasDraft => selectionValid && (savedChoice != manual || pendingActivation != null);
+    internal bool CanSave => !busy && HasDraft;
+    internal bool CanDetect => initialized && installation != null && !busy;
+    internal bool OperationRunning => operation != null;
     private string manual = "";
-    private bool selectionValid, busy, hasManagedFiles, closeAfterOperation, managedUsable, managedMissing;
+    private bool selectionValid, busy, hasManagedFiles, managedUsable, managedMissing;
     private Version? installedVersion;
     private ManagedViewerRelease? release;
     private (ManagedViewerRelease Release, string Path)? staged;
     private ManagedViewerRelease? pendingActivation;
     private CancellationTokenSource? operation;
 
-    internal ViewerDialog(ViewerInstallation installation)
+    public ViewerSettingsPage()
     {
         InitializeComponent();
-        this.installation = installation;
-        MaxHeight = Math.Max(MinHeight,SystemParameters.WorkArea.Height - 24);
-        Loaded += async (_, _) =>
-        {
-            RefreshManaged();
-            try { await CheckAsync(installation.ManualPath()); }
-            catch (Exception) { Feedback.Text = "Cannot read Viewer settings. Choose a Viewer or try auto-detection."; }
-        };
-        Closing += OnClosing;
     }
 
-    private async void Detect(object sender, RoutedEventArgs e) => await CheckAsync("", explicitAutomatic: true);
+    internal async void LoadOnce(ViewerInstallation? source)
+    {
+        if (initialized) return;
+        initialized = true;
+        if (source == null)
+        {
+            IsEnabled = false;
+            Feedback.Text = "Viewer installation settings are unavailable in this preview.";
+            StateChanged?.Invoke();
+            return;
+        }
+        installation = source;
+        RefreshManaged();
+        try
+        {
+            savedChoice = installation.ManualPath();
+            manual = savedChoice;
+            await CheckAsync(manual);
+        }
+        catch (Exception) { Feedback.Text = "Cannot read Viewer settings. Choose a Viewer or try auto-detection."; }
+        finally { UpdateActions(); }
+    }
+
+    internal async Task DetectAsync() => await CheckAsync("", explicitAutomatic: true);
 
     private async void Browse(object sender, RoutedEventArgs e)
     {
         var picker = new OpenFileDialog { Title = "Choose TigerVNC Viewer", Filter = "Viewer executable (*.exe)|*.exe" };
-        if (picker.ShowDialog(this) == true) await CheckAsync(picker.FileName);
+        if (picker.ShowDialog(Window.GetWindow(this)) == true) await CheckAsync(picker.FileName);
         else Feedback.Text = "Selection canceled. The previous choice is unchanged.";
     }
 
@@ -135,8 +156,7 @@ public partial class ViewerDialog : Window
 
     private void UpdateActions()
     {
-        SaveButton.IsEnabled = !busy && selectionValid;
-        BrowseButton.IsEnabled = DetectButton.IsEnabled = CheckReleaseButton.IsEnabled = !busy;
+        BrowseButton.IsEnabled = CheckReleaseButton.IsEnabled = !busy;
         UseManagedButton.IsEnabled = !busy && (managedUsable || staged is not null);
         RemoveManagedButton.IsEnabled = !busy && (hasManagedFiles || staged is not null);
         DownloadButton.IsEnabled = !busy && CanDownload;
@@ -144,6 +164,7 @@ public partial class ViewerDialog : Window
         if (staged is not null && release == staged.Value.Release)
             DownloadButton.Content = "Downloaded";
         CancelOperationButton.IsEnabled = operation is not null && !operation.IsCancellationRequested;
+        StateChanged?.Invoke();
     }
 
     private async void CheckRelease(object sender, RoutedEventArgs e)
@@ -212,7 +233,7 @@ public partial class ViewerDialog : Window
             Feedback.Text = $"Selected · Managed · Version {ready.Release.Version}\nSave to activate this downloaded Viewer.";
             selectionValid = true;
             UpdateActions();
-            SaveButton.Focus();
+            FocusSave();
         }
         else await CheckAsync(ViewerInstallation.ManagedSelection);
     }
@@ -220,7 +241,7 @@ public partial class ViewerDialog : Window
     private void RemoveManaged(object sender, RoutedEventArgs e)
     {
         if (busy || !hasManagedFiles && staged is null) return;
-        var confirmed = MessageBox.Show(this,
+        var confirmed = MessageBox.Show(Window.GetWindow(this),
             "Remove the Viewer copies managed by VncHarbor? Existing PATH, Scoop and manually installed software will remain. If the managed Viewer is selected, return to automatic detection.",
             "Remove managed Viewer",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No);
         if (confirmed != MessageBoxResult.Yes) return;
@@ -235,6 +256,7 @@ public partial class ViewerDialog : Window
             try
             {
                 if (installation.ManualPath() == ViewerInstallation.ManagedSelection) installation.Save("");
+                savedChoice = installation.ManualPath();
             }
             catch (Exception)
             {
@@ -280,8 +302,7 @@ public partial class ViewerDialog : Window
             busy = false;
             OperationPanel.Visibility = Visibility.Collapsed;
             RefreshManaged();
-            if (closeAfterOperation) Close();
-            else if (IsVisible)
+            if (IsVisible)
             {
                 if (downloading && staged is not null) UseManagedButton.Focus();
                 else if (DownloadButton.IsEnabled) DownloadButton.Focus();
@@ -298,17 +319,13 @@ public partial class ViewerDialog : Window
         UpdateActions();
     }
 
-    private void OnClosing(object? sender, CancelEventArgs e)
-    {
-        if (operation is null) return;
-        e.Cancel = true;
-        closeAfterOperation = true;
-        CancelOperation(this,new RoutedEventArgs());
-    }
+    internal void CancelPendingOperation() => CancelOperation(this, new RoutedEventArgs());
 
-    private void Save(object sender, RoutedEventArgs e)
+    private void FocusSave() => (Window.GetWindow(this) as SettingsWindow)?.SaveButton.Focus();
+
+    internal void Save()
     {
-        if (busy || !selectionValid) return;
+        if (!CanSave) return;
         bool unchanged;
         try { unchanged = installation.ManualPath() == manual; }
         catch (Exception)
@@ -324,7 +341,7 @@ public partial class ViewerDialog : Window
             catch (Exception)
             {
                 Feedback.Text = "Could not activate the downloaded Viewer. Check managed files and retry.";
-                SaveButton.Focus();
+                FocusSave();
                 return;
             }
             activated = true;
@@ -338,9 +355,11 @@ public partial class ViewerDialog : Window
             Feedback.Text = activated
                 ? "Managed version is installed, but the Viewer selection could not be saved. Retry Save."
                 : "Could not save Viewer settings. Check permissions and try again.";
-            SaveButton.Focus();
+            FocusSave();
             return;
         }
-        DialogResult = true;
+        savedChoice = manual;
+        Feedback.Text += "\nViewer settings saved. Open a connection to use it.";
+        UpdateActions();
     }
 }

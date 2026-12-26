@@ -9,7 +9,7 @@ namespace VncHarbor.App;
 
 public partial class App : Application
 {
-    private ShellViewModel? viewModel;
+    private ApplicationPreferenceState? preferences;
     private ViewerSessions? sessions;
     private SingleInstance? instance;
     private ManagerLifecycle? lifecycle;
@@ -79,7 +79,7 @@ public partial class App : Application
                 var previews = new PreviewStore(directoryPath);
                 sessions = new ViewerSessions(new ViewerLauncher(installation, vault).StartAsync, directoryPath, previews: previews);
                 model = new ShellViewModel(new JsonConnectionRepository(directoryPath, vault), sessions,
-                    previews: previews, installation: installation);
+                    previews: previews, installation: installation, preferences: new ApplicationPreferenceState(applicationSettings));
                 sessions.Recover(model.Items.Select(t => t.Profile).ToArray());
             }
         }
@@ -90,20 +90,19 @@ public partial class App : Application
             return;
         }
         if (preview) model.SetPreview(PreviewFixtures.Create());
-        viewModel = model;
+        preferences = model.Preferences;
+        if (preferences.LoadWarning is { } warning) model.ShowNotice((model.Notice + " " + warning).Trim());
         var window = new MainWindow { DataContext = model };
-        ApplyTheme();
-        model.PropertyChanged += ModelChanged;
+        preferences.ApplyTheme();
         SystemEvents.UserPreferenceChanged += SystemPreferenceChanged;
         MainWindow = window;
-        if (applicationSettings != null)
+        if (applicationSettings != null || preview && !smokeTest)
         {
-            var manager = new ManagerLifecycle(window, applicationSettings, model.ShowNotice);
+            var manager = new ManagerLifecycle(window, preferences, model.ShowNotice);
             lifecycle = manager;
-            window.Lifecycle = manager;
-            instance!.Listen(() => Dispatcher.Invoke(manager.Restore));
+            instance?.Listen(() => Dispatcher.Invoke(manager.Restore));
             if (lifecycleTestDirectory != null)
-                smokeControl = new LifecycleSmoke.ChildControl(lifecycleTestDirectory, Dispatcher, manager);
+                smokeControl = new LifecycleSmoke.ChildControl(lifecycleTestDirectory, Dispatcher, manager, preferences);
         }
         if (smokeTest)
         {
@@ -138,8 +137,6 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         SystemEvents.UserPreferenceChanged -= SystemPreferenceChanged;
-        if (viewModel is not null)
-            viewModel.PropertyChanged -= ModelChanged;
         smokeControl?.Dispose();
         lifecycle?.Dispose();
         sessions?.Dispose();
@@ -153,29 +150,13 @@ public partial class App : Application
         if (!e.Cancel) lifecycle?.AllowSessionEnding();
     }
 
-    private void ModelChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
-    {
-        if (e.PropertyName == nameof(ShellViewModel.Theme))
-            ApplyTheme();
-    }
-
     private void SystemPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
     {
         if (!Dispatcher.HasShutdownStarted)
             _ = Dispatcher.InvokeAsync(() =>
             {
-                if (viewModel?.Theme == ShellViewModel.SystemTheme) ApplyTheme();
+                if (preferences?.Current.Theme == ApplicationPreferences.System) preferences.ApplyTheme();
             });
     }
 
-    private void ApplyTheme()
-    {
-        var dark = viewModel?.Theme switch
-        {
-            ShellViewModel.DarkTheme => true,
-            ShellViewModel.LightTheme => false,
-            _ => ThemePalette.SystemPrefersDark(),
-        };
-        ThemePalette.Apply(Resources, dark);
-    }
 }

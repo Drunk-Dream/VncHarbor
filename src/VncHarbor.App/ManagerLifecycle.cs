@@ -11,36 +11,24 @@ namespace VncHarbor.App;
 internal sealed class ManagerLifecycle : IDisposable
 {
     private readonly Window window;
-    private readonly ApplicationSettings settings;
+    private readonly ApplicationPreferenceState preferences;
     private readonly Action<string> notice;
     private Forms.NotifyIcon? tray;
     private Forms.ContextMenuStrip? menu;
     private Drawing.Icon? icon;
     private bool exiting, disposed;
 
-    public bool MinimizeToTray { get; private set; }
+    public bool MinimizeToTray => preferences.Current.MinimizeToTray;
     internal Forms.ContextMenuStrip? TrayMenu => menu;
     internal bool TrayVisible => tray?.Visible == true;
 
-    public ManagerLifecycle(Window window, ApplicationSettings settings, Action<string> notice)
+    public ManagerLifecycle(Window window, ApplicationPreferenceState preferences, Action<string> notice)
     {
         this.window = window;
-        this.settings = settings;
+        this.preferences = preferences;
         this.notice = notice;
-        try { MinimizeToTray = settings.ReadMinimizeToTray(); }
-        catch (Exception)
-        {
-            notice("Application settings could not be read. Closing will exit the manager until you save a preference.");
-        }
         window.Closing += Closing;
         window.Closed += Closed;
-    }
-
-    public void SaveCloseBehavior(bool value)
-    {
-        // Live behavior changes only after a successful atomic save.
-        settings.SaveMinimizeToTray(value);
-        MinimizeToTray = value;
     }
 
     private void EnsureTray()
@@ -85,7 +73,7 @@ internal sealed class ManagerLifecycle : IDisposable
         {
             ReleaseTray();
             if (!window.IsVisible) window.Show();
-            notice("Could not minimize to the system tray. The manager is still open. Try again or change Settings → Application.");
+            notice("Could not minimize to the system tray. The manager is still open. Try again or change Settings → General.");
         }
     }
 

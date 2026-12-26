@@ -85,7 +85,7 @@ internal static class ShellSmoke
         Require(model.Items.Select(t => t.Profile).SequenceEqual(fixtures.OrderBy(c => c.Name,StringComparer.OrdinalIgnoreCase).Select(t => t.Profile)), "Name sort");
         ClickChoice(window.SortButton,ShellViewModel.RecentSort);
         Require(model.Items.Count == 12 && model.Items.Select(t => t.Profile.Id).SequenceEqual(fixtures.OrderByDescending(c => c.Profile.LastConnected).Select(c => c.Profile.Id)),"Most recent sort");
-        ClickChoice(window.AppearanceButton,ShellViewModel.LightTheme);
+        model.Preferences.SetTheme(ShellViewModel.LightTheme); Sync();
         CheckRealized("cards");
         var viewer = FindVisual<ScrollViewer>(window.ConnectionList);
         Require(viewer is not null && viewer.ScrollableHeight > 0, "Card catalogue must scroll");
@@ -98,10 +98,10 @@ internal static class ShellSmoke
         Capture("01-light-cards.png");
         if (single is not null) Save(root,single);
 
-        ClickChoice(window.AppearanceButton,ShellViewModel.DarkTheme);
+        model.Preferences.SetTheme(ShellViewModel.DarkTheme); Sync();
         Require(Equals(Application.Current.Resources["ThemeName"],ShellViewModel.DarkTheme), "Dark theme");
         Capture("02-dark-cards.png");
-        ClickChoice(window.AppearanceButton,ShellViewModel.LightTheme);
+        model.Preferences.SetTheme(ShellViewModel.LightTheme); Sync();
         window.ConnectionList.SelectedIndex = 1;
         var selection = model.Selected;
         window.ListButton.Command.Execute(window.ListButton.CommandParameter); Sync();
@@ -138,11 +138,11 @@ internal static class ShellSmoke
         Require(!model.IsCompact && Grid.GetRow(window.Commands) == 0,"Wide toolbar");
         CheckRealized("wide cards"); Capture("05-wide.png");
 
-        ClickChoice(window.AppearanceButton,ShellViewModel.DarkTheme);
+        model.Preferences.SetTheme(ShellViewModel.DarkTheme); Sync();
         window.ListButton.Command.Execute(window.ListButton.CommandParameter); Sync();
         CheckRealized("wide list"); Capture("10-wide-dark-list.png");
         window.CardsButton.Command.Execute(window.CardsButton.CommandParameter);
-        ClickChoice(window.AppearanceButton,ShellViewModel.LightTheme);
+        model.Preferences.SetTheme(ShellViewModel.LightTheme); Sync();
         Size(1070,680);
         model.SetPreview([]); Sync();
         Require(model.IsEmpty && !window.ConnectionList.IsVisible,"Empty state");
@@ -159,7 +159,7 @@ internal static class ShellSmoke
         Query("");
         CheckEditors(window, model, screenshots);
         CredentialSmoke.Run();
-        model.SelectTheme.Execute(ShellViewModel.SystemTheme); Sync();
+        model.Preferences.SetTheme(ShellViewModel.SystemTheme); Sync();
         Require(Equals(Application.Current.Resources["ThemeName"],ThemePalette.SystemPrefersDark() ? ShellViewModel.DarkTheme : ShellViewModel.LightTheme),"System theme");
         Console.WriteLine("VncHarbor WPF shell smoke check passed.");
     }
@@ -290,7 +290,7 @@ internal static class ShellSmoke
             Require(first.RememberPassword && first.CredentialId.HasValue && services.Writes == 2, "Saved password reference");
             services.CredentialCalls.Clear(); // compensation for the rejected write
             Require(first.Address == "[2001:db8::42]:6101" && first.Quality == 6, "Created profile");
-            shell.SelectTheme.Execute(ShellViewModel.DarkTheme);
+            shell.Preferences.SetTheme(ShellViewModel.DarkTheme);
             window.ConnectionList.SelectedIndex = 0;
             Modal<ConnectionDialog>(() => Choose("Edit or move…"), d =>
             {
@@ -347,7 +347,7 @@ internal static class ShellSmoke
             Require(second.Name == "Iris" && second.Id != first.Id && second.Host == first.Host, "Independent copy");
             Choose("Favorite");
             Require(model.Selected?.Profile.Id == second.Id && model.Selected.IsFavorite, "Favorite switched same-address selection");
-            shell.SelectTheme.Execute(ShellViewModel.LightTheme);
+            shell.Preferences.SetTheme(ShellViewModel.LightTheme);
             Modal<ConnectionDialog>(() => Choose("Edit or move…"), d =>
             {
                 d.Advanced.IsExpanded = true;
@@ -405,7 +405,7 @@ internal static class ShellSmoke
             Require(replaced.Username == "operator" && replaced.CredentialId.HasValue &&
                 replaced.CredentialId != first.CredentialId && services.CredentialCalls.Last() == first.Id,
                 "Replacement did not retire the old credential");
-            shell.SelectTheme.Execute(ShellViewModel.DarkTheme);
+            shell.Preferences.SetTheme(ShellViewModel.DarkTheme);
             Modal<ConnectionDialog>(() => Choose("Edit or move…"), d =>
             {
                 d.PortBox.Text = "6102";

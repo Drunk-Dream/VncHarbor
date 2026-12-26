@@ -21,7 +21,7 @@ VncHarbor/
 └── global.json           # SDK 选择
 ```
 
-应用层由 `App.xaml.cs` 组合核心存储、Windows 凭据、Viewer 会话和预览；`ManagerLifecycle` 集中管理主窗口关闭、托盘与恢复，应用设置独立于连接目录，Viewer 会话继续由 `ViewerSessions` 管理。
+应用层由 `App.xaml.cs` 组合核心存储、Windows 凭据、Viewer 会话和预览；`ManagerLifecycle` 集中管理主窗口关闭、托盘与恢复，`ApplicationPreferenceState` 持有单一已生效偏好（主题与关闭行为），通过 Core 的 `ApplicationSettings` 原子保存；`SettingsWindow` 管理 General 与 `ViewerSettingsPage` 两页的草稿和显式保存，应用设置独立于连接目录。Viewer 会话继续由 `ViewerSessions` 管理。
 
 新增目录、测试项目和文档以当前实际需要为准，淘汰的代码和说明及时更新或移除。文档维护规则见 AGENTS.md。
 

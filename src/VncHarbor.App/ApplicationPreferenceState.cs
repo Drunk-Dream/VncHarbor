@@ -1,0 +1,38 @@
+using System.Windows;
+using VncHarbor.Core;
+
+namespace VncHarbor.App;
+
+/// <summary>One applied manager preference snapshot. Dialogs edit drafts, not this state.</summary>
+internal sealed class ApplicationPreferenceState
+{
+    private readonly ApplicationSettings? store;
+    public ApplicationPreferences Current { get; private set; } = new();
+    public string? LoadWarning { get; }
+
+    public ApplicationPreferenceState(ApplicationSettings? store = null)
+    {
+        this.store = store;
+        try { if (store != null) Current = store.Read(); }
+        catch (Exception)
+        {
+            LoadWarning = "Application settings could not be read. System theme and direct exit are in use until you save.";
+        }
+    }
+
+    public void Save(ApplicationPreferences value)
+    {
+        if (!ApplicationPreferences.ValidTheme(value.Theme))
+            throw new ArgumentException("Invalid theme.", nameof(value));
+        // No live change until the durable write has succeeded.
+        store?.Save(value);
+        Current = value;
+        ApplyTheme();
+    }
+
+    public void SetTheme(string theme) => Save(Current with { Theme = theme });
+
+    public void ApplyTheme() => ThemePalette.Apply(Application.Current.Resources,
+        Current.Theme == ApplicationPreferences.Dark ||
+        Current.Theme == ApplicationPreferences.System && ThemePalette.SystemPrefersDark());
+}
