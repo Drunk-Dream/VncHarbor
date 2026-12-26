@@ -9,10 +9,16 @@ namespace VncHarbor.App;
 public partial class App : Application
 {
     private ShellViewModel? viewModel;
+    private ViewerSessions? sessions;
 
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        if (e.Args.FirstOrDefault() == "--smoke-viewer")
+        {
+            ViewerSmoke.Child(this, e.Args[1..]);
+            return;
+        }
         var smokeTest = Array.IndexOf(e.Args, "--smoke-test") >= 0;
         var single = Array.IndexOf(e.Args, "--screenshot");
         var gallery = Array.IndexOf(e.Args, "--screenshot-dir");
@@ -27,8 +33,17 @@ public partial class App : Application
         ShellViewModel model;
         try
         {
-            model = smokeTest || preview ? new ShellViewModel() :
-                new ShellViewModel(new JsonConnectionRepository(AppPaths.DataDirectory, new WindowsCredentialStore()));
+            if (smokeTest || preview) model = new ShellViewModel();
+            else
+            {
+                var directoryPath = AppPaths.DataDirectory;
+                var vault = new WindowsCredentialStore();
+                var installation = new ViewerInstallation(directoryPath);
+                sessions = new ViewerSessions(new ViewerLauncher(installation, vault).StartAsync, directoryPath);
+                model = new ShellViewModel(new JsonConnectionRepository(directoryPath, vault), sessions,
+                    installation: installation);
+                sessions.Recover(model.Items.Select(t => t.Profile.Id).ToArray());
+            }
         }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
         {
@@ -49,7 +64,12 @@ public partial class App : Application
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
             window.ContentRendered += (_, _) => Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(() =>
             {
-                try { ShellSmoke.Run(window, model, screenshot, directory); Shutdown(0); }
+                try
+                {
+                    ShellSmoke.Run(window, model, screenshot, directory);
+                    ViewerSmoke.Run(window, model, directory);
+                    Shutdown(0);
+                }
                 catch (Exception ex) { Console.Error.WriteLine(ex); Trace.TraceError(ex.ToString()); Shutdown(1); }
             }));
         }
@@ -62,6 +82,7 @@ public partial class App : Application
         SystemEvents.UserPreferenceChanged -= SystemPreferenceChanged;
         if (viewModel is not null)
             viewModel.PropertyChanged -= ModelChanged;
+        sessions?.Dispose();
         base.OnExit(e);
     }
 

@@ -89,10 +89,22 @@ public partial class MainWindow : Window
         menu.IsOpen = true;
     }
 
+    private void ConfigureViewer(object sender, RoutedEventArgs e)
+    {
+        if (Model?.Installation is not { } installation)
+        {
+            Model?.ShowNotice("Viewer settings are disabled in preview mode.");
+            return;
+        }
+        var dialog = new ViewerDialog(installation) { Owner = this };
+        if (dialog.ShowDialog() == true) Model?.ShowNotice("Viewer settings saved. Open a connection to use it.");
+        AppearanceButton.Focus();
+    }
+
     private void ReflectChoices(object sender, RoutedEventArgs e)
     {
         if (sender is not ContextMenu menu || Model is not { } vm) return;
-        foreach (var item in menu.Items.OfType<MenuItem>())
+        foreach (var item in menu.Items.OfType<MenuItem>().Where(i => i.IsCheckable))
             item.IsChecked = Equals(item.Tag, vm.Theme) || Equals(item.Tag, vm.Sort);
     }
     private void ChooseTheme(object sender, RoutedEventArgs e) => Model?.SelectTheme.Execute(((MenuItem)sender).Tag);
@@ -117,6 +129,7 @@ public partial class MainWindow : Window
             return;
         }
         FavoriteItem.IsChecked = item.IsFavorite;
+        ManualConnectItem.IsEnabled = item.Session == ViewerState.Closed;
     }
 
     private void NewConnection(object sender, RoutedEventArgs e)
@@ -141,7 +154,8 @@ public partial class MainWindow : Window
 
     private async void DeleteSelected(object sender, RoutedEventArgs e)
     {
-        if (Model is { Selected: { } tile } model && Confirm($"Delete ‘{tile.Name}’ and its local credential and preview?"))
+        if (Model is { Selected: { } tile } model && model.CheckDeletionAllowed(tile.Profile) &&
+            Confirm($"Delete ‘{tile.Name}’ and its local credential and preview?"))
             await model.RemoveAsync(tile.Profile);
     }
 
@@ -158,6 +172,11 @@ public partial class MainWindow : Window
     private async void OpenSelected(object sender, RoutedEventArgs e)
     {
         if (Model is { Selected: { } tile } model) await model.OpenAsync(tile.Profile);
+    }
+
+    private async void OpenManual(object sender, RoutedEventArgs e)
+    {
+        if (Model is { Selected: { } tile } model) await model.OpenAsync(tile.Profile, manual:true);
     }
 
     private void RowKey(object sender, KeyEventArgs e)

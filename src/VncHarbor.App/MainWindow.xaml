@@ -94,9 +94,10 @@
               <TextBlock x:Name="NewButtonLabel" Text="New" VerticalAlignment="Center" Margin="6,0,0,0"/>
             </StackPanel>
           </Button>
-          <Button x:Name="AppearanceButton" Grid.Column="4" Margin="4,0,0,0" Style="{StaticResource IconButton}" ToolTip="Appearance"
-                  AutomationProperties.Name="Appearance" Click="ShowMenu">
+          <Button x:Name="AppearanceButton" Grid.Column="4" Margin="4,0,0,0" Style="{StaticResource IconButton}" ToolTip="Settings"
+                  AutomationProperties.Name="Settings" Click="ShowMenu">
             <Button.ContextMenu><ContextMenu Style="{StaticResource MenuSurface}" Opened="ReflectChoices">
+              <MenuItem Header="TigerVNC Viewer…" Click="ConfigureViewer"/>
               <MenuItem Header="Follow system theme" Tag="System" IsCheckable="True" Click="ChooseTheme"/>
               <MenuItem Header="Light theme" Tag="Light" IsCheckable="True" Click="ChooseTheme"/>
               <MenuItem Header="Dark theme" Tag="Dark" IsCheckable="True" Click="ChooseTheme"/>
@@ -105,6 +106,7 @@
         </Grid>
       </Grid>
       <Grid Grid.Row="1">
+        <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
         <Grid Visibility="{Binding HasItems, Converter={StaticResource BoolToVisibility}}">
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
           <DockPanel x:Name="TableHead" Margin="11,0,11,6" LastChildFill="True" Visibility="{Binding IsListView,Converter={StaticResource BoolToVisibility}}">
@@ -118,6 +120,9 @@
                    PreviewMouseRightButtonDown="SelectUnderPointer" MouseDoubleClick="OpenRow" PreviewKeyDown="RowKey">
             <ListBox.ContextMenu><ContextMenu Style="{StaticResource MenuSurface}">
               <MenuItem Header="Open" Click="OpenSelected"/>
+              <MenuItem x:Name="ManualConnectItem" Header="Connect manually" Click="OpenManual"
+                        ToolTip="Open without the saved password; keep the current password settings."
+                        ToolTipService.ShowOnDisabled="True"/>
               <MenuItem Header="Edit or move…" Click="EditSelected"/>
               <MenuItem Header="Copy connection…" Click="DuplicateSelected"/>
               <MenuItem Header="Favorite" x:Name="FavoriteItem" IsCheckable="True" Click="ToggleFavorite"/>
@@ -134,10 +139,10 @@
           <TextBlock Text="{Binding EmptyTitle}" FontSize="19" FontWeight="SemiBold" TextAlignment="Center" Margin="0,14,0,4"/>
           <TextBlock Text="{Binding EmptyHint}" TextAlignment="Center" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
         </StackPanel>
-        <Border Visibility="{Binding HasNotice,Converter={StaticResource BoolToVisibility}}" VerticalAlignment="Bottom" HorizontalAlignment="Center"
-                MaxWidth="440" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Outline}" BorderThickness="1" CornerRadius="{StaticResource CardRadius}" Padding="12,6" Margin="8">
+        <Border Grid.Row="1" Visibility="{Binding HasNotice,Converter={StaticResource BoolToVisibility}}" VerticalAlignment="Bottom" HorizontalAlignment="Center"
+                MaxWidth="440" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Outline}" BorderThickness="1" CornerRadius="{StaticResource CardRadius}" Padding="12,6" Margin="0,8,0,0">
           <DockPanel><Button DockPanel.Dock="Right" Content="Dismiss" Style="{StaticResource CommandButton}" Command="{Binding DismissNotice}"/>
-            <TextBlock Text="{Binding Notice}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,8,0"/>
+            <TextBlock Text="{Binding Notice}" AutomationProperties.LiveSetting="Polite" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,8,0"/>
           </DockPanel>
         </Border>
       </Grid>
