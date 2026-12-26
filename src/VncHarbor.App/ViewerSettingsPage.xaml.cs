@@ -81,7 +81,9 @@ public partial class ViewerSettingsPage : UserControl
                 if (explicitAutomatic && path.Length == 0)
                 {
                     manual = "";
-                    Feedback.Text = "No TigerVNC Viewer found. Save to auto-detect on future launches.";
+                    Feedback.Text = savedChoice == ""
+                        ? "No TigerVNC Viewer found. Automatic detection is already selected for future launches."
+                        : "No TigerVNC Viewer found. Save to auto-detect on future launches.";
                     selectionValid = true;
                 }
                 else Feedback.Text = path.Length == 0
@@ -108,7 +110,9 @@ public partial class ViewerSettingsPage : UserControl
             if (explicitAutomatic && path.Length == 0)
             {
                 manual = "";
-                Feedback.Text = "Could not check for a Viewer. Save to auto-detect on future launches.";
+                Feedback.Text = savedChoice == ""
+                    ? "Could not check for a Viewer. Automatic detection remains selected for future launches."
+                    : "Could not check for a Viewer. Save to auto-detect on future launches.";
                 selectionValid = true;
             }
             else Feedback.Text = "Could not check the Viewer. Check file permissions and try again.";

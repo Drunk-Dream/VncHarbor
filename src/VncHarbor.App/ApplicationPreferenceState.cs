@@ -8,7 +8,7 @@ internal sealed class ApplicationPreferenceState
 {
     private readonly ApplicationSettings? store;
     public ApplicationPreferences Current { get; private set; } = new();
-    public string? LoadWarning { get; }
+    public string? LoadWarning { get; private set; }
 
     public ApplicationPreferenceState(ApplicationSettings? store = null)
     {
@@ -27,6 +27,7 @@ internal sealed class ApplicationPreferenceState
         // No live change until the durable write has succeeded.
         store?.Save(value);
         Current = value;
+        LoadWarning = null;
         ApplyTheme();
     }
 

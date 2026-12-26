@@ -168,12 +168,14 @@ internal static class LifecycleSmoke
             }
             finally { Stop(first); }
         }
-        settings.Save(new ApplicationPreferences(ApplicationPreferences.Light,true));
+        settings.Save(new ApplicationPreferences(ApplicationPreferences.System,true));
         using var primary = Start(directory);
         try
         {
             Wait(() => MainHandle(primary) != 0, "Tray manager startup");
-            Require(File.ReadAllText(System.IO.Path.Combine(directory,"smoke-theme.txt")) == "Light/Light", "Extracted restart did not apply saved light theme.");
+            var systemAppearance = ThemePalette.SystemPrefersDark() ? ApplicationPreferences.Dark : ApplicationPreferences.Light;
+            Require(File.ReadAllText(System.IO.Path.Combine(directory,"smoke-theme.txt")) == "System/" + systemAppearance,
+                "Extracted restart did not apply saved System theme using Windows appearance.");
             nint hwnd = MainHandle(primary);
             Require(primary.CloseMainWindow(), "Could not request main close.");
             Wait(() => !primary.HasExited && !IsWindowVisible(hwnd), "Main window did not hide in tray mode.");
