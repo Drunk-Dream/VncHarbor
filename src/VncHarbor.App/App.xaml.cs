@@ -127,6 +127,7 @@ public partial class App : Application
                     try
                     {
                         IconSmoke.Run(window);
+                        SettingsThemeSmoke.Run(window, model, screenshots!);
                         ShellSmoke.Run(window, model, screenshot, screenshots!);
                         ViewerSmoke.Run(window, model, screenshots!);
                         PreviewSmoke.Run();

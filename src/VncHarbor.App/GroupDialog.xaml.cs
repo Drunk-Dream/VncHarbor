@@ -11,6 +11,7 @@ public partial class GroupDialog : Window
     internal GroupDialog(ShellViewModel model, ConnectionGroup? group = null)
     {
         InitializeComponent();
+        NativeWindowTheme.Attach(this);
         this.model = model;
         id = group?.Id ?? Guid.NewGuid();
         Title = group is null ? "New group" : "Rename group";

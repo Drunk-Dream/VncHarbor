@@ -34,19 +34,33 @@ internal sealed class SmokeScreenshots
 
     public void Capture(FrameworkElement root, string name, Kind kind = Kind.Shell)
     {
-        if (!ValidName(name)) throw new InvalidOperationException("Invalid smoke screenshot name.");
         var dpi = VisualTreeHelper.GetDpi(root);
         int width = (int)Math.Ceiling(root.ActualWidth * dpi.DpiScaleX);
         int height = (int)Math.Ceiling(root.ActualHeight * dpi.DpiScaleY);
-        int minimumWidth = kind is Kind.Editor or Kind.Settings ? 520 : 600;
+        if (!Register(name, width, height, kind)) return;
+        ShellSmoke.Save(root, Path.Combine(directory!, name));
+        written.Add(name);
+    }
+
+    public void CaptureNative(System.Drawing.Bitmap frame, string name, Kind kind)
+    {
+        if (!Register(name, frame.Width, frame.Height, kind)) return;
+        Directory.CreateDirectory(directory!);
+        frame.Save(Path.Combine(directory!, name), System.Drawing.Imaging.ImageFormat.Png);
+        written.Add(name);
+    }
+
+    private bool Register(string name, int width, int height, Kind kind)
+    {
+        if (!ValidName(name)) throw new InvalidOperationException("Invalid smoke screenshot name.");
+        // Settings' 520-DIP minimum includes native non-client chrome.
+        int minimumWidth = kind == Kind.Settings ? 500 : kind == Kind.Editor ? 520 : 600;
         int minimumHeight = kind == Kind.Settings ? 180 : kind == Kind.Editor ? 350 : 400;
         if (width < minimumWidth || height < minimumHeight)
             throw new InvalidOperationException($"Smoke scene is too small: {name}, {width}x{height} px.");
         if (!scenes.TryAdd(name, (width, height)))
             throw new InvalidOperationException($"Duplicate smoke scene: {name}.");
-        if (directory is null || (selected != null && !selected.Contains(name))) return;
-        ShellSmoke.Save(root, Path.Combine(directory, name));
-        written.Add(name);
+        return directory is not null && (selected == null || selected.Contains(name));
     }
 
     public void Complete()

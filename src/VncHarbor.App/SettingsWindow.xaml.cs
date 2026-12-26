@@ -20,6 +20,7 @@ public partial class SettingsWindow : Window
     internal SettingsWindow(ApplicationPreferenceState preferences, ViewerInstallation? installation)
     {
         InitializeComponent();
+        NativeWindowTheme.Attach(this);
         this.preferences = preferences;
         this.installation = installation;
         MaxHeight = Math.Max(MinHeight, SystemParameters.WorkArea.Height - 24);

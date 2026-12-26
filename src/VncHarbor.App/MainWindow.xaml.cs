@@ -9,7 +9,11 @@ namespace VncHarbor.App;
 public partial class MainWindow : Window
 {
     private ShellViewModel? Model => DataContext as ShellViewModel;
-    public MainWindow() => InitializeComponent();
+    public MainWindow()
+    {
+        InitializeComponent();
+        NativeWindowTheme.Attach(this);
+    }
 
     private void OnWindowSizeChanged(object sender, SizeChangedEventArgs e) => Adapt(Shell.ActualWidth);
     internal void Adapt(double width)

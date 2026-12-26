@@ -35,6 +35,7 @@ internal static class ThemePalette
         Brush("HoverFill", "#EDF1F8", "#2A3446");
         Brush("OpenState", "#167364", "#79D2B1");
         resources["ThemeName"] = dark ? ShellViewModel.DarkTheme : ShellViewModel.LightTheme;
+        NativeWindowTheme.ApplyToOpenWindows(dark);
 
         void Brush(string label, string light, string night)
         {
