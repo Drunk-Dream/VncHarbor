@@ -64,7 +64,7 @@ internal static class PreviewSmoke
         // synthetic top-level HWND using the same production predicate.
         var shell = Application.Current.MainWindow;
         shell.Hide();
-        nint desktop = 0, dialog = 0;
+        nint desktop = 0, dialog = 0, timer = 0;
         nint brush = CreateSolidBrush(0x003366cc);
         nint instance = GetModuleHandle(null);
         var wc = new WindowClass
@@ -72,6 +72,8 @@ internal static class PreviewSmoke
             Instance = instance, Name = "vncviewer", Background = brush, Procedure = WindowProcedure
         };
         Check(RegisterClass(ref wc) != 0, "register synthetic window");
+        var timerClass = wc; timerClass.Name = "FLTimer";
+        Check(RegisterClass(ref timerClass) != 0, "register timer infrastructure fixture");
         try
         {
             desktop = CreateWindowEx(0, wc.Name, "Synthetic desktop - TigerVNC", 0x10cf0000,
@@ -81,6 +83,20 @@ internal static class PreviewSmoke
             using var process = Process.GetCurrentProcess();
             var window = new ViewerWindow(process, process.MainModule!.FileName);
             Check(window.DesktopHandle() == desktop, "eligible desktop HWND");
+            // Observed real TigerVNC registers and shows this non-UI FLTK timer
+            // window. The earlier all-visible-HWND rule rejected its desktop.
+            timer = CreateWindowEx(0x80, timerClass.Name, "", 0x94000000,
+                0, 0, 1, 1, 0, 0, instance, 0);
+            Check(timer != 0 && window.DesktopHandle() == desktop &&
+                window.Locate() && window.LocatedHandle == desktop, "FLTK timer must neither block capture nor become activation target");
+            SetWindowText(timer, "Not timer infrastructure");
+            Check(window.DesktopHandle() == 0, "titled lookalike timer remains ambiguous");
+            SetWindowText(timer, "");
+            Check(window.DesktopHandle() == desktop, "noninteractive timer eligible to ignore again");
+            Check(SetWindowPos(timer, 0, 0, 0, 120, 80, 0x0014) &&
+                window.DesktopHandle() == 0, "larger lookalike timer remains ambiguous");
+            DestroyWindow(timer); timer = 0;
+            Check(window.DesktopHandle() == desktop, "desktop restored after ambiguous timer closes");
             SetWindowText(desktop, "Synthetic desktop — TigerVNC");
             Check(window.DesktopHandle() == desktop, "localized caption separator");
             SetWindowText(desktop, " - TigerVNC");
@@ -121,7 +137,9 @@ internal static class PreviewSmoke
         finally
         {
             if (dialog != 0) DestroyWindow(dialog);
+            if (timer != 0) DestroyWindow(timer);
             if (desktop != 0) DestroyWindow(desktop);
+            UnregisterClass(timerClass.Name, instance);
             UnregisterClass(wc.Name, instance);
             DeleteObject(brush);
             shell.Show();
@@ -159,6 +177,7 @@ internal static class PreviewSmoke
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] private static extern bool SetWindowText(nint hwnd,string title);
     [DllImport("user32.dll")] private static extern bool ShowWindow(nint hwnd,int command);
     [DllImport("user32.dll")] private static extern bool UpdateWindow(nint hwnd);
+    [DllImport("user32.dll")] private static extern bool SetWindowPos(nint hwnd, nint after, int x, int y, int width, int height, uint flags);
     [DllImport("user32.dll")] private static extern bool DestroyWindow(nint hwnd);
     [DllImport("kernel32.dll", CharSet=CharSet.Unicode)] private static extern nint GetModuleHandle(string? filename);
     [DllImport("gdi32.dll")] private static extern nint CreateSolidBrush(uint color);

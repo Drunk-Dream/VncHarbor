@@ -20,6 +20,7 @@ internal sealed class ViewerWindow(Process process, string image)
         return current.SessionId;
     }
     private nint window;
+    internal nint LocatedHandle => window;
 
     private bool Matches() => !process.HasExited && process.Id == pid &&
         process.StartTime.ToUniversalTime().Ticks == started && process.SessionId == session && session == managerSession &&
@@ -53,11 +54,11 @@ internal sealed class ViewerWindow(Process process, string image)
         nint found = 0;
         EnumWindows((hwnd, _) =>
         {
-            if (!Owned(hwnd) || !IsWindowEnabled(hwnd)) return true;
+            if (!Owned(hwnd) || !IsWindowEnabled(hwnd) || IsTimerInfrastructure(hwnd)) return true;
             found = hwnd;
             return false;
         }, 0);
-        if (!Owned(found)) return false;
+        if (!Owned(found) || IsTimerInfrastructure(found)) return false;
         window = found;
         return true;
     }
@@ -66,7 +67,8 @@ internal sealed class ViewerWindow(Process process, string image)
     // is constructed only after ServerInit (CConn::initDone), and gives itself
     // the server-name + " - TigerVNC" caption. Login, certificate and failure
     // dialogs do not have that caption or a resizable desktop window.
-    // A PID with multiple visible windows is ambiguous: retain the old preview.
+    // A PID with multiple visible UI windows is ambiguous: retain the old preview.
+    // FLTK also creates a shown, zero/one-pixel timer HWND, which has no UI.
     public nint DesktopHandle()
     {
         try
@@ -76,7 +78,7 @@ internal sealed class ViewerWindow(Process process, string image)
             int visible = 0;
             EnumWindows((hwnd, _) =>
             {
-                if (!Owned(hwnd)) return true;
+                if (!Owned(hwnd) || IsTimerInfrastructure(hwnd)) return true;
                 visible++;
                 if (visible > 1) return false;
                 if (DesktopWindow(hwnd)) found = hwnd;
@@ -87,6 +89,32 @@ internal sealed class ViewerWindow(Process process, string image)
         }
         catch (Exception) { return 0; }
     }
+
+    // Actual TigerVNC on Windows uses FLTK's message timer. In FLTK 1.3
+    // (Fl_win32.cxx, repeat_timeout), FLTimer is a 0x0 or 1x1 unnamed
+    // WS_POPUP/WS_EX_TOOLWINDOW shown without activation. It must not
+    // count as visible desktop UI or become the activation target.
+    // Keep every other visible window ambiguous, even a larger/titled
+    // window of this same class. Unknown or failed metadata is not ignored.
+    private static bool IsTimerInfrastructure(nint hwnd)
+    {
+        var cls = new StringBuilder(128);
+        var title = new StringBuilder(2);
+        if (GetClassName(hwnd, cls, cls.Capacity) == 0 ||
+            !StringComparer.Ordinal.Equals(cls.ToString(), "FLTimer") ||
+            GetWindowText(hwnd, title, title.Capacity) != 0 ||
+            GetWindow(hwnd, 4) != 0 ||
+            !GetWindowRect(hwnd, out var bounds)) return false;
+        long style = GetWindowLongPtr(hwnd, -16).ToInt64();
+        long extended = GetWindowLongPtr(hwnd, -20).ToInt64();
+        // Allow one physical pixel (up to two pixels under DPI virtualization).
+        long width = (long)bounds.Right - bounds.Left, height = (long)bounds.Bottom - bounds.Top;
+        return (style & 0x80000000L) != 0 && (style & 0x00c40000L) == 0 &&
+            (extended & 0x80L) != 0 && width is >= 0 and <= 2 && height is >= 0 and <= 2;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Rect { public int Left, Top, Right, Bottom; }
 
     private static bool DesktopWindow(nint hwnd)
     {
@@ -150,6 +178,7 @@ internal sealed class ViewerWindow(Process process, string image)
     [DllImport("user32.dll")] private static extern bool ShowWindowAsync(nint hwnd, int command);
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(nint hwnd);
     [DllImport("user32.dll")] private static extern nint GetWindow(nint hwnd, uint command);
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(nint hwnd, out Rect bounds);
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] private static extern nint GetWindowLongPtr(nint hwnd, int index);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(nint hwnd, StringBuilder name, int capacity);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(nint hwnd, StringBuilder text, int capacity);

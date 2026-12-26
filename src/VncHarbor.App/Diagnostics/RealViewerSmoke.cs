@@ -288,13 +288,16 @@ internal static class RealViewerSmoke
                 GetClassName(hwnd, cls, cls.Capacity);
                 var owner = GetWindow(hwnd, 4);
                 var hr = DwmGetWindowAttribute(hwnd, 14, out int cloaked, sizeof(int));
-                Console.WriteLine($"Fixture HWND: class={cls}, title={title}, visible={IsWindowVisible(hwnd)}, enabled={IsWindowEnabled(hwnd)}, iconic={IsIconic(hwnd)}, owner={(owner != 0)}, ownerVisible={owner != 0 && IsWindowVisible(owner)}, style=0x{GetWindowLongPtr(hwnd, -16).ToInt64():x}, cloakResult=0x{hr:x}, cloaked={cloaked}");
+                GetWindowRect(hwnd, out var bounds);
+                Console.WriteLine($"Fixture HWND: class={cls}, title={title}, visible={IsWindowVisible(hwnd)}, enabled={IsWindowEnabled(hwnd)}, iconic={IsIconic(hwnd)}, owner={(owner != 0)}, ownerVisible={owner != 0 && IsWindowVisible(owner)}, style=0x{GetWindowLongPtr(hwnd, -16).ToInt64():x}, exStyle=0x{GetWindowLongPtr(hwnd, -20).ToInt64():x}, size={bounds.Right - bounds.Left}x{bounds.Bottom - bounds.Top}, cloakResult=0x{hr:x}, cloaked={cloaked}");
                 return true;
             }, 0);
         }
         catch (Exception ex) { Console.Error.WriteLine("Fixture diagnostic unavailable: " + ex.GetType().Name); }
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Bounds { public int Left, Top, Right, Bottom; }
     private delegate bool WindowCallback(nint hwnd, nint data);
     [DllImport("user32.dll")] private static extern bool EnumWindows(WindowCallback callback, nint data);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint hwnd, out uint id);
@@ -304,6 +307,7 @@ internal static class RealViewerSmoke
     [DllImport("user32.dll")] private static extern bool IsWindowEnabled(nint hwnd);
     [DllImport("user32.dll")] private static extern bool IsIconic(nint hwnd);
     [DllImport("user32.dll")] private static extern nint GetWindow(nint hwnd, uint command);
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(nint hwnd, out Bounds bounds);
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] private static extern nint GetWindowLongPtr(nint hwnd, int index);
     [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(nint hwnd, int attribute, out int value, int size);
 
