@@ -33,17 +33,7 @@ internal static class ShellSmoke
             requestedWidth = width; requestedHeight = height;
             window.Width = width; window.Height = height; Sync();
             window.Adapt(root.ActualWidth); Sync();
-            var controls = new FrameworkElement[]{window.SearchFrame,window.SortButton,window.CardsButton,window.ListButton,window.NewButton,window.AppearanceButton};
-            double end = -1;
-            foreach (var element in controls)
-            {
-                var p = element.TranslatePoint(new Point(), root);
-                Require(element.IsVisible && element.ActualWidth >= 22 && p.X >= end-.7 && p.X+element.ActualWidth <= root.ActualWidth+1,
-                    $"Command overlap or clipping: {element.Name} at {p.X} in {root.ActualWidth}");
-                end = p.X + element.ActualWidth;
-            }
-            Require(window.NewButton.ActualHeight >= 34 && window.SearchBox.ActualWidth > 80, "Commands too small");
-            CheckNewButton(window, model.IsCompact);
+            CheckHeader(window, root, model.IsCompact, expectWrap:false);
             Console.WriteLine($"Window: requested {width}x{height} DIP; client {root.ActualWidth:F0}x{root.ActualHeight:F0}.");
         }
         void Capture(string name)
@@ -126,7 +116,19 @@ internal static class ShellSmoke
         window.CardsButton.Command.Execute(window.CardsButton.CommandParameter);
         window.ConnectionList.SelectedItem = null;
         Size(800,570);
-        Require(model.IsCompact && Grid.GetRow(window.Commands) == 1,"Compact toolbar");
+        Require(model.IsCompact && Grid.GetRow(window.Commands) == 0,"Compact toolbar must remain on one row");
+        // Search and restore while the compact layout is active.
+        Query("tidepool.lab");
+        Require(model.Items.Count == 1 && model.Items[0].Name == "Tidepool", "Compact search");
+        Query("");
+        const string longGroup = "Extended infrastructure group for display validation";
+        model.SetConnections(fixtures.Select((row,index) => index == 0 ? row with { Group = longGroup } : row));
+        model.Navigate.Execute(longGroup); Sync();
+        Require(window.SectionTitle.Text == longGroup && window.SectionTitle.ActualWidth < 220,
+            "Long section title must be constrained");
+        CheckHeader(window,root,compact:true,expectWrap:false);
+        model.SetConnections(fixtures);
+        model.Navigate.Execute(ShellViewModel.All); Sync();
         CheckRealized("compact cards"); Capture("04-compact.png");
         Size(1440,900);
         Require(!model.IsCompact && Grid.GetRow(window.Commands) == 0,"Wide toolbar");
@@ -142,6 +144,9 @@ internal static class ShellSmoke
             SaveDetached(model,Path.Combine(directory,"07-high-dpi.png"),1054,641,new DpiScale(1.5,1.5));
             Console.WriteLine("Offscreen WPF layout and rasterization verified at 150%; physical monitor switching not exercised.");
         }
+        // Exercise the defensive two-row arrangement below the supported minimum width.
+        SaveDetached(model,null,660,531,new DpiScale(1,1), expectWrap:true);
+        window.Adapt(root.ActualWidth); Sync();
         Query("no-such-desktop");
         Require(model.IsEmpty && model.EmptyTitle == "No matching connections" && !window.ConnectionList.IsVisible,"Search empty state");
         Capture("08-no-results.png");
@@ -150,7 +155,7 @@ internal static class ShellSmoke
         Console.WriteLine("VncHarbor WPF shell smoke check passed.");
     }
 
-    private static void SaveDetached(ShellViewModel model,string path,double width,double height,DpiScale dpi)
+    private static void SaveDetached(ShellViewModel model,string? path,double width,double height,DpiScale dpi,bool expectWrap=false)
     {
         // Use a separate root: changing DPI on a live HWND's visual is not supported.
         var shell = new MainWindow { DataContext = model };
@@ -167,10 +172,57 @@ internal static class ShellSmoke
         root.Arrange(new Rect(0,0,width,height));
         root.UpdateLayout();
         Require(Math.Abs(VisualTreeHelper.GetDpi(root).DpiScaleX-dpi.DpiScaleX) < .001 && Math.Abs(root.ActualWidth-width) < 1, "Independent WPF layout");
-        Require(shell.SearchBox.ActualWidth > 80 && shell.NewButton.ActualHeight >= 34, "Detached command dimensions");
-        CheckNewButton(shell, width < 920);
-        Save(root,path);
+        CheckHeader(shell,root,width < 920,expectWrap);
+        if (path is not null) Save(root,path);
         shell.Close();
+    }
+
+    private static void CheckHeader(MainWindow window, FrameworkElement root, bool compact, bool expectWrap)
+    {
+        Rect Bounds(FrameworkElement element) => new(element.TranslatePoint(new Point(),root),
+            new Size(element.ActualWidth,element.ActualHeight));
+        static double CenterY(Rect area) => area.Y+area.Height/2;
+
+        var title=Bounds(window.SectionHeading);
+        var search=Bounds(window.SearchFrame);
+        var add=Bounds(window.NewButton);
+        var settings=Bounds(window.AppearanceButton);
+        var header=Bounds(window.Header);
+        var secondaries=new[]{window.SearchFrame,window.SortButton,window.CardsButton,window.ListButton,window.AppearanceButton};
+        var controls=secondaries.Append(window.SectionHeading).Append(window.NewButton).ToArray();
+        for (int i = 0; i < controls.Length; ++i)
+        {
+            var area=Bounds(controls[i]);
+            Require(controls[i].Visibility == Visibility.Visible && area.Width >= 22 &&
+                    area.Left >= header.Left-1 && area.Right <= header.Right+1 &&
+                    area.Top >= header.Top-1 && area.Bottom <= header.Bottom+1,
+                $"Header control clipped: {controls[i].Name}");
+            for (int j = 0; j < i; ++j)
+            {
+                var overlap=Rect.Intersect(area,Bounds(controls[j]));
+                Require(overlap.IsEmpty || overlap.Width < 1 || overlap.Height < 1,
+                    $"Header overlap: {controls[i].Name} and {controls[j].Name}");
+            }
+        }
+
+        Require(Grid.GetRow(window.Commands) == (expectWrap ? 1 : 0) && Math.Abs(settings.Right-header.Right) < 2,
+            "Header row or right edge alignment");
+        Require(secondaries.All(element => Math.Abs(CenterY(Bounds(element))-CenterY(search)) < 3),
+            "Search and secondary controls must share a row");
+        Require(window.SearchBox.ActualWidth > 80 && window.NewButton.ActualHeight >= 34 &&
+                window.SearchPlaceholder.Text == (compact ? "Search" : "Search connections") &&
+                Equals(window.SectionTitle.ToolTip,window.SectionTitle.Text) &&
+                AutomationProperties.GetName(window.SectionTitle) == window.SectionTitle.Text,
+            "Readable or accessible command labels");
+        if (expectWrap)
+            Require(Math.Abs(CenterY(title)-CenterY(add)) < 3 && Math.Abs(add.Right-header.Right) < 2 &&
+                    search.Top >= add.Bottom && Math.Abs(search.Left-header.Left) < 2,
+                "Fallback title/action and search rows");
+        else
+            Require(Math.Abs(CenterY(title)-CenterY(search)) < 3 && Math.Abs(CenterY(add)-CenterY(search)) < 3 &&
+                    title.Right <= search.Left+1 && Bounds(window.SortButton).Left-search.Right < 8,
+                "Single coherent header row");
+        CheckNewButton(window,compact);
     }
 
     private static void CheckNewButton(MainWindow window, bool compact)
