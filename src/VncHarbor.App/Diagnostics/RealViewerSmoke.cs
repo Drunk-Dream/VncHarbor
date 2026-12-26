@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
-using System.Security;
+using System.Runtime.InteropServices;
+using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -39,6 +40,7 @@ internal static class RealViewerSmoke
         ViewerSessions? sessions = null;
         ShellViewModel model = shell;
         bool capture = WindowsPreviewCapture.Supported;
+        bool finished = false;
         async Task<ViewerLaunch> Launch(ConnectionProfile profile, CancellationToken token)
         {
             var launch = await launcher.StartAsync(profile, token);
@@ -60,6 +62,8 @@ internal static class RealViewerSmoke
                 if (ready()) return;
                 Thread.Sleep(30);
             } while (time.Elapsed.TotalSeconds < seconds);
+            foreach (var (id, child) in processes)
+                Describe(child, sessions?.State(id));
             throw new InvalidOperationException(error + " " + model.Notice);
         }
         void Restart()
@@ -121,16 +125,37 @@ internal static class RealViewerSmoke
             shell.Preferences.SetTheme(ShellViewModel.LightTheme);
             Restart();
             Require(model.IsEmpty && model.CanRemember, "Fresh isolated connection catalogue failed.");
-            // Create via the real model/repository/vault boundary. ShellSmoke
-            // separately exercises actual editor controls with synthetic services.
+            // Use the actual modal editor and production repository/vault;
+            // the test peer credentials are fixed, synthetic and loopback-only.
             for (int i = 0; i < 2; i++)
             {
                 string name = i == 0 ? "Loopback A" : "Loopback B";
-                var profile = new ConnectionProfile(Guid.NewGuid(), name, "127.0.0.1", ports[i], RememberPassword: true);
-                using var secret = new SecureString();
-                foreach (char c in i == 0 ? "SmokeA12" : "SmokeB34") secret.AppendChar(c);
-                Require(model.SaveConnection(profile, secret) is null, "Real credential/catalogue save failed.");
-                profiles.Add(Tile(profile.Id).Profile);
+                int port = ports[i];
+                string secret = i == 0 ? "SmokeA12" : "SmokeB34";
+                Exception? error = null;
+                bool visited = false;
+                window.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(() =>
+                {
+                    var d = window.OwnedWindows.OfType<ConnectionDialog>().SingleOrDefault();
+                    try
+                    {
+                        Require(d is { IsVisible: true } && d.Remember.IsChecked == false, "New real fixture editor did not open.");
+                        visited = true;
+                        d!.NameBox.Text = name;
+                        d.HostBox.Text = "127.0.0.1";
+                        d.PortBox.Text = port.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                        d.Remember.IsChecked = true;
+                        d.SecretBox.Password = secret;
+                        d.SaveButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, d.SaveButton));
+                        Require(!d.IsVisible, "Real credential/catalogue editor save failed.");
+                    }
+                    catch (Exception ex) { error = ex; }
+                    finally { if (d?.IsVisible == true) d.Close(); }
+                }));
+                window.NewButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, window.NewButton));
+                if (error != null) throw new InvalidOperationException("Real fixture editor failed.", error);
+                Require(visited, "New action did not open modal editor.");
+                profiles.Add(model.Items.Single(x => x.Name == name).Profile);
             }
             var a = profiles[0]; var b = profiles[1];
             Open(a.Id);
@@ -189,21 +214,41 @@ internal static class RealViewerSmoke
                 Require(removed == null && store.Load(b) == null &&
                     !File.Exists(Path.Combine(folder.FullName, "previews", b.Id.ToString("N") + ".preview")) &&
                     repo.Load().Connections.Count == 0, "Final credential/preview/catalogue cleanup failed.");
+            finished = true;
             Console.WriteLine("Real Viewer smoke: two loopback VncAuth desktops, reuse, isolated close, recovery, reconnect and deletion passed.");
         }
         finally
         {
             window.ConfirmOverride = null;
             window.DataContext = shell;
-            sessions?.Dispose();
+            var cleanup = new List<Exception>();
+            void Clean(Action action) { try { action(); } catch (Exception ex) { cleanup.Add(ex); } }
+            Clean(() => sessions?.Dispose());
+            // Only process handles returned by this test's own launcher are
+            // touched. Continue cleaning the rest even if one has already exited.
             foreach (var (_, child) in processes)
             {
-                try { if (!child.HasExited) { child.Kill(); child.WaitForExit(5000); } }
-                finally { child.Dispose(); }
+                Clean(() =>
+                {
+                    if (!child.HasExited)
+                    {
+                        try { child.Kill(); } catch (InvalidOperationException) when (child.HasExited) { }
+                        if (!child.WaitForExit(5000)) throw new InvalidOperationException("Fixture Viewer cleanup timed out.");
+                    }
+                });
+                child.Dispose();
             }
-            foreach (var profile in profiles)
-                if (profile.CredentialId is Guid revision) vault.DeletePassword(profile.Id, revision);
-            folder.Delete(true);
+            // If a dialog failed after committing but before recording its ID,
+            // recover the synthetic credentials from the isolated catalogue.
+            Clean(() => profiles.AddRange(new JsonConnectionRepository(folder.FullName, vault).Load().Connections));
+            foreach (var profile in profiles.Where(x => x.CredentialId.HasValue).DistinctBy(x => (x.Id, x.CredentialId)))
+                Clean(() => vault.DeletePassword(profile.Id, profile.CredentialId!.Value));
+            Clean(() => folder.Delete(true));
+            if (cleanup.Count > 0)
+            {
+                if (finished) throw new AggregateException("Synthetic fixture cleanup failed.", cleanup);
+                Console.Error.WriteLine("Synthetic fixture cleanup encountered an error; preserving the original test failure.");
+            }
         }
     }
 
@@ -224,6 +269,43 @@ internal static class RealViewerSmoke
         }
         return count > image.PixelWidth * image.PixelHeight / 3;
     }
+
+    // Failure diagnostics are scoped to the two explicitly synthesized Viewer
+    // processes. Never enumerate or log windows of the user's other sessions.
+    private static void Describe(Process child, ViewerState? state)
+    {
+        try
+        {
+            Console.WriteLine($"Fixture Viewer diagnostic: state={state}, exited={child.HasExited}");
+            if (child.HasExited) return;
+            EnumWindows((hwnd, _) =>
+            {
+                GetWindowThreadProcessId(hwnd, out uint pid);
+                if (pid != (uint)child.Id) return true;
+                var title = new StringBuilder(512);
+                var cls = new StringBuilder(128);
+                GetWindowText(hwnd, title, title.Capacity);
+                GetClassName(hwnd, cls, cls.Capacity);
+                var owner = GetWindow(hwnd, 4);
+                var hr = DwmGetWindowAttribute(hwnd, 14, out int cloaked, sizeof(int));
+                Console.WriteLine($"Fixture HWND: class={cls}, title={title}, visible={IsWindowVisible(hwnd)}, enabled={IsWindowEnabled(hwnd)}, iconic={IsIconic(hwnd)}, owner={(owner != 0)}, ownerVisible={owner != 0 && IsWindowVisible(owner)}, style=0x{GetWindowLongPtr(hwnd, -16).ToInt64():x}, cloakResult=0x{hr:x}, cloaked={cloaked}");
+                return true;
+            }, 0);
+        }
+        catch (Exception ex) { Console.Error.WriteLine("Fixture diagnostic unavailable: " + ex.GetType().Name); }
+    }
+
+    private delegate bool WindowCallback(nint hwnd, nint data);
+    [DllImport("user32.dll")] private static extern bool EnumWindows(WindowCallback callback, nint data);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint hwnd, out uint id);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(nint hwnd, StringBuilder name, int capacity);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(nint hwnd, StringBuilder text, int capacity);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(nint hwnd);
+    [DllImport("user32.dll")] private static extern bool IsWindowEnabled(nint hwnd);
+    [DllImport("user32.dll")] private static extern bool IsIconic(nint hwnd);
+    [DllImport("user32.dll")] private static extern nint GetWindow(nint hwnd, uint command);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] private static extern nint GetWindowLongPtr(nint hwnd, int index);
+    [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(nint hwnd, int attribute, out int value, int size);
 
     private static void Require(bool condition, string error)
     {

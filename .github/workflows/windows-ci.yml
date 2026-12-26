@@ -161,12 +161,15 @@ jobs:
             Write-Host "Published app smoke exit code: $($proc.ExitCode)"
             if ($proc.ExitCode -ne 0) { throw "App smoke test failed (exit code $($proc.ExitCode))." }
             if ($rfb) {
+              $peerExitedEarly = $rfb.HasExited
+              if (!$peerExitedEarly) { Stop-Process -Id $rfb.Id -Force; $rfb.WaitForExit() }
               $auth = @(Get-Content $rfbOut)
+              if (![string]::IsNullOrWhiteSpace((Get-Content $rfbErr -Raw))) { throw "Independent loopback peer reported a protocol failure." }
               if (@($auth | Where-Object { $_ -eq 'AUTH_OK A' }).Count -ne 2 -or
                   @($auth | Where-Object { $_ -eq 'AUTH_OK B' }).Count -ne 1 -or
                   @($auth | Where-Object { $_ -eq 'FRAME_OK A' }).Count -ne 2 -or
                   @($auth | Where-Object { $_ -eq 'FRAME_OK B' }).Count -ne 1 -or
-                  @($auth | Where-Object { $_ -like 'AUTH_REJECTED*' }).Count -ne 0 -or $rfb.HasExited) {
+                  @($auth | Where-Object { $_ -like 'AUTH_REJECTED*' }).Count -ne 0 -or $peerExitedEarly) {
                 throw "Independent loopback peer did not confirm exactly two A handshakes and one B handshake with framebuffer traffic."
               }
               $passed = Select-String -LiteralPath $stdout -SimpleMatch 'Real Viewer smoke: two loopback VncAuth desktops, reuse, isolated close, recovery, reconnect and deletion passed.' -Quiet
