@@ -153,7 +153,8 @@ public partial class MainWindow : Window
 
     private async void DeleteSelected(object sender, RoutedEventArgs e)
     {
-        if (Model is { Selected: { } tile } model && Confirm($"Delete ‘{tile.Name}’ and its local credential and preview?"))
+        if (Model is { Selected: { } tile } model && model.CheckDeletionAllowed(tile.Profile) &&
+            Confirm($"Delete ‘{tile.Name}’ and its local credential and preview?"))
             await model.RemoveAsync(tile.Profile);
     }
 

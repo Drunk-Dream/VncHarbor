@@ -145,9 +145,20 @@ internal static class ViewerSmoke
             Open(a.Id);
             Require(launches == 1 && model.Selected?.State == "Starting", "Starting double click was not suppressed");
             Shot(window.Shell, "21-starting-dark");
+            var delete = window.ConnectionList.ContextMenu!.Items.OfType<MenuItem>()
+                .Single(i => Equals(i.Header, "Delete connection…"));
+            delete.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent,delete));
+            Require(model.Items.Any(t => t.Profile.Id == a.Id) && model.Notice.Contains("Close the TigerVNC Viewer") &&
+                services.State(a.Id) == ViewerState.Starting, "Starting connection deletion protection");
+            model.DismissNotice.Execute(null);
             gate.SetResult();
             Wait(() => services.State(a.Id) == ViewerState.Open, "Password-only Viewer did not open");
             var first = children.Single();
+            model.RemoveAsync(model.Items.Single(t => t.Profile.Id == a.Id).Profile).GetAwaiter().GetResult();
+            Require(model.Items.Any(t => t.Profile.Id == a.Id && t.Profile.CredentialId == a.CredentialId) &&
+                !first.HasExited && model.Notice.Contains("Close the TigerVNC Viewer") &&
+                services.State(a.Id) == ViewerState.Open, "Open connection deletion protection");
+            model.DismissNotice.Execute(null);
             first.Refresh();
             var hwnd = first.MainWindowHandle;
             Require(hwnd != 0 && first.MainWindowTitle == "Synthetic Viewer", "Wrong Viewer window");
@@ -261,6 +272,32 @@ internal static class ViewerSmoke
         menu.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent, menu));
         if (failure != null) throw failure;
         Require(visited && installation.ManualPath() == original, "Cancel changed Viewer selection");
+
+        // Reopen the stale explicit path, select automatic discovery through its actual
+        // button and save. This choice can be persisted even if no Viewer is installed.
+        visited = false;
+        window.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(() =>
+        {
+            var dialog = window.OwnedWindows.OfType<ViewerDialog>().SingleOrDefault();
+            try
+            {
+                Require(dialog != null, "Could not reopen Viewer settings");
+                wait(() => dialog!.DetectButton.IsEnabled, "Initial detection timeout");
+                dialog!.DetectButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, dialog.DetectButton));
+                wait(() => dialog.DetectButton.IsEnabled, "Automatic detection timeout");
+                Require(dialog.SaveButton.IsEnabled &&
+                    (dialog.Location.Text.Length == 0
+                        ? dialog.Feedback.Text.Contains("future launches")
+                        : dialog.Feedback.Text.Contains("Auto-detect")), "Automatic mode could not be selected");
+                dialog.SaveButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent,dialog.SaveButton));
+                visited = true;
+            }
+            catch (Exception ex) { failure = ex; }
+            finally { if (dialog?.IsVisible == true) dialog.Close(); }
+        }));
+        menu.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent,menu));
+        if (failure != null) throw failure;
+        Require(visited && installation.ManualPath().Length == 0, "Automatic mode did not clear stale preference");
     }
 
     private static void CheckFailures(ConnectionProfile profile, JsonConnectionRepository repository)

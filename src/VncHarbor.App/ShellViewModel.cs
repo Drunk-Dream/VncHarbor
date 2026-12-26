@@ -164,14 +164,20 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
         if (Commit(catalogue.WithoutGroup(id)) is { } error) ShowNotice(error);
     }
 
+    public bool CheckDeletionAllowed(ConnectionProfile profile)
+    {
+        if (readOnly) { ShowNotice("Saving disabled. Check the catalogue and restart."); return false; }
+        if (viewer?.State(profile.Id) is ViewerState.Starting or ViewerState.Open)
+        {
+            ShowNotice($"{profile.Name} · Close the TigerVNC Viewer before deleting this connection.");
+            return false;
+        }
+        return true;
+    }
+
     public async Task RemoveAsync(ConnectionProfile profile)
     {
-        if (readOnly) { ShowNotice("Saving disabled. Check the catalogue and restart."); return; }
-        if (viewer?.State(profile.Id) == ViewerState.Starting)
-        {
-            ShowNotice("Wait for the Viewer to open or close it before deleting.");
-            return;
-        }
+        if (!CheckDeletionAllowed(profile)) return;
         if (!catalogue.Connections.Any(c => c.Id == profile.Id) || !deleting.Add(profile.Id)) return;
         try
         {
