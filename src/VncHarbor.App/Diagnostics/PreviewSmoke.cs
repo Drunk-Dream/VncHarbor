@@ -142,6 +142,34 @@ internal static class PreviewSmoke
             Check(Math.Abs(pixel[0] - 0x33) < 20 && Math.Abs(pixel[1] - 0x66) < 20 &&
                 Math.Abs(pixel[2] - 0xcc) < 20, "WGC frame contains actual synthetic desktop, not an unrelated HWND");
             Console.WriteLine("Preview smoke: WGC synthetic HWND captured.");
+            // Exercise genuine WGC with a deterministic pool/content mismatch.
+            // An oversized pool has undefined pixels outside ContentSize; an
+            // undersized pool clips valid content and must be recreated.
+            foreach (var poolSize in new[] { new Windows.Graphics.SizeInt32 { Width = 700, Height = 500 },
+                         new Windows.Graphics.SizeInt32 { Width = 240, Height = 150 } })
+            {
+                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                var mismatch = Task.Run(() => WindowsPreviewCapture.CaptureAsync(window, desktop, deadline.Token,
+                    initialPoolSize: poolSize));
+                var mismatchPump = new DispatcherFrame();
+                _ = mismatch.ContinueWith(_ => Application.Current.Dispatcher.BeginInvoke(new Action(() => mismatchPump.Continue = false)));
+                Dispatcher.PushFrame(mismatchPump);
+                var recovered = mismatch.GetAwaiter().GetResult();
+                Check(recovered.Snapshot != null, $"WGC mismatched pool {poolSize.Width}x{poolSize.Height} rejected: {recovered.Observation.Status}/{recovered.Observation.Stage}");
+                using var recoveredStream = new MemoryStream(recovered.Snapshot!.Png);
+                var recoveredImage = new FormatConvertedBitmap(new PngBitmapDecoder(recoveredStream,
+                    BitmapCreateOptions.None, BitmapCacheOption.OnLoad).Frames[0], PixelFormats.Bgra32, null, 0);
+                Check(recoveredImage.PixelWidth == image.PixelWidth && recoveredImage.PixelHeight == image.PixelHeight,
+                    "fixed preview uses actual content dimensions, not padding or clipped pool dimensions");
+                foreach (var sample in new[] { (1, 1), (3, 1), (1, 3), (3, 3) })
+                {
+                    recoveredImage.CopyPixels(new Int32Rect(recoveredImage.PixelWidth*sample.Item1/4,
+                        recoveredImage.PixelHeight*sample.Item2/4, 1, 1), pixel, 4, 0);
+                    Check(Math.Abs(pixel[0] - 0x33) < 20 && Math.Abs(pixel[1] - 0x66) < 20 &&
+                        Math.Abs(pixel[2] - 0xcc) < 20, "mismatched pool recovery includes valid desktop content at all four interior quadrants");
+                }
+            }
+            Console.WriteLine("Preview smoke: actual WGC oversized/undersized pools preserve complete valid content.");
         }
         finally
         {

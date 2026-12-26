@@ -18,7 +18,7 @@ internal static class WindowsPreviewCapture
     internal readonly record struct CaptureResult(PreviewSnapshot? Snapshot, PreviewObservation Observation);
 
     public static async Task<CaptureResult> CaptureAsync(ViewerWindow identity, nint hwnd, CancellationToken token,
-        Action<PreviewStage>? progress = null)
+        Action<PreviewStage>? progress = null, Windows.Graphics.SizeInt32? initialPoolSize = null)
     {
         PreviewStage stage = PreviewStage.Support;
         int width = 0, height = 0;
@@ -35,7 +35,7 @@ internal static class WindowsPreviewCapture
             using var device = CreateDevice();
             Enter(PreviewStage.Item);
             var item = CreateItem(hwnd);
-            var size = item.Size;
+            var size = initialPoolSize ?? item.Size;
             width = size.Width;
             height = size.Height;
             if (width <= 0 || height <= 0 || width > 8192 || height > 8192) return Fail(PreviewStatus.InvalidSize);
