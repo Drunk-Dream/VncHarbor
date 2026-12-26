@@ -1,23 +1,31 @@
+using System.Security;
+
 namespace VncHarbor.Core;
 
 /// <summary>Persist the whole snapshot so a group change and its members commit together.</summary>
 public interface IConnectionRepository
 {
     Catalogue Load();
-    void Save(Catalogue catalogue);
+    // A replacement is supplied separately and is never part of the serializable snapshot.
+    void Save(Catalogue catalogue, SecureString? replacement = null);
 }
 
 public interface ICredentialCleanup
 {
-    Task DeletePasswordAsync(Guid connectionId, CancellationToken cancellationToken = default);
+    /// <summary>Idempotent, scoped to this connection and this revision only.</summary>
+    void DeletePassword(Guid connectionId, Guid credentialId);
 }
 
 public interface ICredentialStore : ICredentialCleanup
 {
-    /// <summary>Returns an optional password for immediate use by the authorized viewer backend.</summary>
-    Task<string?> ReadPasswordAsync(Guid connectionId, CancellationToken cancellationToken = default);
+    /// <summary>
+    /// Only for a user-initiated connection. Dispose immediately after handoff.
+    /// Null means use the Viewer's prompt. If RememberPassword is set, also show ManualFallback.
+    /// </summary>
+    SecureString? ReadPassword(ConnectionProfile profile);
+    const string ManualFallback = "Saved password unavailable. Enter it in TigerVNC or edit the connection to save it again.";
 
-    Task SavePasswordAsync(Guid connectionId, string password, CancellationToken cancellationToken = default);
+    void SavePassword(ConnectionProfile profile, SecureString replacement);
 }
 
 public interface IViewerBackend

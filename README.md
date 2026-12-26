@@ -15,7 +15,7 @@
 
 - C#、WPF、MVVM，应用目标 .NET 10 LTS（Windows x64）；构建使用 `global.json` 固定的 .NET 11 SDK，以兼容 SHA-256 Git 仓库的 SourceLink。界面遵循 [UI 设计规范](docs/UI_GUIDELINES.md)。
 - TigerVNC Viewer (`vncviewer.exe`) 由独立进程启动；支持已安装版本的自动检测、手动路径和用户主动下载经验证的官方便携 Viewer，应用 ZIP 不捆绑第三方程序。初版不 fork、不嵌入 Viewer 窗口、不实现 RFB 协议。
-- JSON 保存非敏感配置；Windows DPAPI CurrentUser 或 Windows Credential Manager 保存凭据；临时凭据交接范围严格限制到该连接的子进程。
+- JSON 保存非敏感配置；Windows 凭据管理器按本机当前 Windows 用户、连接 ID 和密码版本保存通用凭据。同一用户下的其他进程也可能读取这些凭据。
 - Windows Graphics Capture 优先捕获对应 Viewer 的最后有效桌面画面，按连接 ID 保存缩略图，失败时保留旧图或占位图，并支持清理。
 
 ## 初版工作范围
@@ -28,7 +28,9 @@
 - 右键连接可编辑、移动（修改分组）、复制、收藏或删除。副本有独立 ID，不继承凭据、连接或截图时间。左栏可创建单层分组，右键改名或删除分组，组内连接保留并移至未分组。分组名不可重复或使用内置分类名。
 - Ctrl+F 按名称、地址或分组跨组搜索，清空后恢复原分类。Ctrl+1/2 切换卡片/列表，按名称或最近连接时间排序，未连接过的排在最近记录之后。选中后可用 Shift+F10 打开菜单、F2 编辑、Delete 删除。
 - 非秘密数据保存在 `%LOCALAPPDATA%\VncHarbor\connections.json`。保存时原子替换，上一版保留为 `.bak`。损坏时提示并读取可用备份，无可用备份时显示空目录。下次保存会将损坏的原件另存为 `.damaged-*`。版本不支持、读取失败或其他窗口已修改时，先检查文件再重启。
-- 画质、压缩、只读为可选设置，默认沿用 Viewer。当前仅管理配置，密码输入和保存暂不可用。双击或 Enter 预留 Viewer 接口，尚不会启动进程、更新连接时间或捕获桌面。凭据、会话、截图分别见 #4、#5、#6。
+- 默认不保存密码，连接时由 TigerVNC 提示输入。勾选 Save password 后输入密码并保存。编辑时按配置显示保存状态，不读取或回填密码。留空保留原密码，输入新值替换，取消勾选并保存则清除。修改主机、端口或用户名后需重新输入或取消勾选。取消编辑不会改变已保存的密码。删除连接会删除对应凭据。
+- 保存时先写新版本，再发布配置并清理旧版本。两处存储无法同时提交。`connections.json.credential-pending` 只记录待核对的 ID，重启或再次保存时重试清理，请勿手动删除。清理失败时检查 Windows 凭据管理器和目录写权限。配置备份不备份密码。恢复旧文件、换用户或凭据失效后可重新编辑输入或改为手动认证。若目录丢失，可在凭据管理器中核对并移除不再需要的 `VncHarbor/<连接 ID>/<版本 ID>` 项。
+- 画质、压缩、只读为可选设置，默认沿用 Viewer。双击或 Enter 预留 Viewer 接口，尚不会启动进程、执行认证、更新连接时间或捕获桌面。会话、截图分别见 #5、#6。
 
 ## 构建与验证
  
@@ -43,7 +45,7 @@ dotnet test VncHarbor.slnx -c Release --no-build --no-restore
 dotnet publish src/VncHarbor.App/VncHarbor.App.csproj -c Release -r win-x64 --self-contained true -o artifacts/publish
 ```
  
-PR 对应 Actions 页面在编译与测试通过后提供便携 ZIP 及 SHA-256，开发产物自动保留 7 天。`--preview-data` 使用内存中的合成目录。`--smoke-test --screenshot-dir <目录>` 检查卡片、列表、主题、布局与对话框，通过临时目录验证保存和重载，使用模拟后端，不读写真实连接目录、不访问 VNC 服务器。CI 截图见 `shell-preview`。
+PR 对应 Actions 页面在编译与测试通过后提供便携 ZIP 及 SHA-256，开发产物自动保留 7 天。`--preview-data` 使用内存中的合成目录。`--smoke-test --screenshot-dir <目录>` 检查卡片、列表、主题、布局与对话框，通过临时目录验证保存和重载，使用模拟 Viewer，另以随机测试 ID 在当前用户的 Windows 凭据管理器中写入、读取并清除合成测试凭据。不读写真实连接目录、不访问 VNC 服务器。CI 截图见 `shell-preview`。
  
 ## 开发协作
 
@@ -54,5 +56,5 @@ PR 对应 Actions 页面在编译与测试通过后提供便携 ZIP 及 SHA-256�
 ## 参考资料
 
 - [TigerVNC](https://tigervnc.org/) · [Viewer 参数](https://tigervnc.org/doc/vncviewer.html)
-- [Windows DPAPI](https://learn.microsoft.com/dotnet/api/system.security.cryptography.protecteddata)
+- [Windows 凭据管理器](https://learn.microsoft.com/windows/win32/api/wincred/ns-wincred-credentialw)
 - [Windows Graphics Capture](https://learn.microsoft.com/windows/uwp/audio-video-camera/screen-capture)
