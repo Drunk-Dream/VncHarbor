@@ -225,6 +225,10 @@ internal static class ViewerSmoke
             model.ChangeView.Execute(ShellViewModel.CardMode);
             Shot(window.Shell, "23-fallback-light");
 
+            // Simulate a Viewer with no visible window at manager exit (e.g.
+            // authentication dialog being replaced or a launching process).
+            ShowWindowAsync(hwnd, 0);
+            Wait(() => !IsWindowVisible(hwnd), "Viewer hide for recovery test failed");
             services.Dispose();
             services = new ViewerSessions(Launch, folder.FullName);
             Require(!first.HasExited, "Manager closed Viewer");
@@ -243,7 +247,9 @@ internal static class ViewerSmoke
             services.Recover([a with { Host = "changed.example" }], p => p == exe);
             Require(services.State(a.Id) == ViewerState.Closed, "Recovered window for mismatched endpoint");
             services.Recover([a, b, manual], p => p == exe);
-            Require(profiles.All(p => services.State(p.Id) == ViewerState.Open), "Window association recovery failed");
+            Require(services.State(a.Id) == ViewerState.Starting, "Launched Viewer without current HWND was not recovered");
+            ShowWindowAsync(hwnd, 5);
+            Wait(() => profiles.All(p => services.State(p.Id) == ViewerState.Open), "Window association recovery failed");
             ShowWindowAsync(hwnd, 6);
             Wait(() => IsIconic(hwnd), "Recovered minimize failed");
             services.OpenAsync(a).GetAwaiter().GetResult();
@@ -386,6 +392,7 @@ internal static class ViewerSmoke
         if (!ok) throw new InvalidOperationException(error);
     }
 
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(nint hwnd);
     [DllImport("user32.dll")] private static extern bool IsIconic(nint hwnd);
     [DllImport("user32.dll")] private static extern bool ShowWindowAsync(nint hwnd, int command);
     [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
