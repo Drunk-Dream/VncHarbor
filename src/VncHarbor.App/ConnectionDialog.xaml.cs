@@ -1,0 +1,62 @@
+using System.Globalization;
+using System.Windows;
+using VncHarbor.Core;
+
+namespace VncHarbor.App;
+
+public partial class ConnectionDialog : Window
+{
+    private readonly ShellViewModel model;
+    private readonly ConnectionProfile draft;
+    private readonly ConnectionGroup[] groups;
+
+    internal ConnectionDialog(ShellViewModel model, ConnectionProfile? source = null, bool copy = false)
+    {
+        InitializeComponent();
+        MaxHeight = Math.Max(MinHeight, SystemParameters.WorkArea.Height - 24);
+        this.model = model;
+        Title = source is null ? "New connection" : copy ? "Copy connection" : "Edit connection";
+        draft = source is null ? new ConnectionProfile(Guid.NewGuid(), "", "", GroupId: model.CurrentGroup)
+            : copy ? source.Duplicate() : source;
+        NameBox.Text = draft.Name;
+        HostBox.Text = draft.Host;
+        PortBox.Text = draft.Port.ToString(CultureInfo.InvariantCulture);
+        UserBox.Text = draft.Username ?? "";
+        groups = model.Groups.OrderBy(g => g.Name, StringComparer.OrdinalIgnoreCase).ToArray();
+        GroupBox.ItemsSource = groups.Select(g => g.Name).Prepend(Catalogue.Ungrouped).ToArray();
+        GroupBox.SelectedIndex = Array.FindIndex(groups, g => g.Id == draft.GroupId) + 1;
+        string[] levels = ["Viewer default", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
+        Quality.ItemsSource = levels;
+        Compression.ItemsSource = levels;
+        ViewOnly.ItemsSource = new[] { "Viewer default", "On", "Off" };
+        Quality.SelectedIndex = draft.Quality + 1 ?? 0;
+        Compression.SelectedIndex = draft.Compression + 1 ?? 0;
+        ViewOnly.SelectedIndex = draft.ViewOnly switch { true => 1, false => 2, null => 0 };
+        Loaded += (_, _) => { NameBox.Focus(); NameBox.SelectAll(); };
+    }
+
+    private void Save(object sender, RoutedEventArgs e)
+    {
+        if (!int.TryParse(PortBox.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int port)
+            || port is < 1 or > 65535)
+        {
+            Feedback.Text = "Enter a TCP port from 1 to 65535.";
+            PortBox.Focus();
+            return;
+        }
+
+        var entry = draft with
+        {
+            Name = NameBox.Text.Trim(),
+            Host = HostBox.Text.Trim(),
+            Port = port,
+            Username = string.IsNullOrWhiteSpace(UserBox.Text) ? null : UserBox.Text.Trim(),
+            GroupId = GroupBox.SelectedIndex > 0 ? groups[GroupBox.SelectedIndex - 1].Id : null,
+            Quality = Quality.SelectedIndex > 0 ? Quality.SelectedIndex - 1 : null,
+            Compression = Compression.SelectedIndex > 0 ? Compression.SelectedIndex - 1 : null,
+            ViewOnly = ViewOnly.SelectedIndex switch { 1 => true, 2 => false, _ => null }
+        };
+        if (model.SaveConnection(entry) is { } error) Feedback.Text = error;
+        else DialogResult = true;
+    }
+}

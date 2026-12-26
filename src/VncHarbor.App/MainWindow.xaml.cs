@@ -1,3 +1,4 @@
+using VncHarbor.Core;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -107,10 +108,116 @@ public partial class MainWindow : Window
         if (e.OriginalSource is ScrollViewer scroll)
             TableHead.Margin = new Thickness(11,0,11 + (scroll.ComputedVerticalScrollBarVisibility == Visibility.Visible ? (scroll.Template?.FindName("PART_VerticalScrollBar",scroll) is ScrollBar bar ? bar.ActualWidth : 14) : 0),6);
     }
-    private void BeforeDetailsMenu(object sender, ContextMenuEventArgs e) { if (Model?.Selected is null) e.Handled = true; }
+    private void BeforeDetailsMenu(object sender, ContextMenuEventArgs e)
+    {
+        if (Model?.Selected is not { } item || (e.CursorLeft >= 0 &&
+            e.OriginalSource is DependencyObject source && ItemsControl.ContainerFromElement(ConnectionList, source) is null))
+        {
+            e.Handled = true;
+            return;
+        }
+        FavoriteItem.IsChecked = item.IsFavorite;
+    }
+
+    private void NewConnection(object sender, RoutedEventArgs e)
+    {
+        if (Model is { } model) new ConnectionDialog(model) { Owner = this }.ShowDialog();
+    }
+
+    private void EditSelected(object sender, RoutedEventArgs e) => Edit(false);
+    private void DuplicateSelected(object sender, RoutedEventArgs e) => Edit(true);
+    private void Edit(bool copy)
+    {
+        if (Model is { Selected: { } tile } model)
+            new ConnectionDialog(model, tile.Profile, copy) { Owner = this }.ShowDialog();
+    }
+
+    private void ToggleFavorite(object sender, RoutedEventArgs e)
+    {
+        if (Model is { Selected: { } tile } model &&
+            model.SaveConnection(tile.Profile with { IsFavorite = !tile.IsFavorite }) is { } error)
+            model.ShowNotice(error);
+    }
+
+    private async void DeleteSelected(object sender, RoutedEventArgs e)
+    {
+        if (Model is { Selected: { } tile } model && Confirm($"Delete ‘{tile.Name}’ and its local credential and preview?"))
+            await model.RemoveAsync(tile.Profile);
+    }
+
+    private bool Confirm(string question) => MessageBox.Show(this, question, "VncHarbor",
+        MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
+
+    private async void OpenRow(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton == MouseButton.Left && Model is { } model && e.OriginalSource is DependencyObject hit &&
+            ItemsControl.ContainerFromElement(ConnectionList, hit) is ListBoxItem { DataContext: ConnectionTile tile })
+            await model.OpenAsync(tile.Profile);
+    }
+
+    private async void OpenSelected(object sender, RoutedEventArgs e)
+    {
+        if (Model is { Selected: { } tile } model) await model.OpenAsync(tile.Profile);
+    }
+
+    private void RowKey(object sender, KeyEventArgs e)
+    {
+        if (Keyboard.Modifiers != ModifierKeys.None || Model?.Selected is null) return;
+        switch (e.Key)
+        {
+            case Key.Enter: OpenSelected(sender, e); break;
+            case Key.F2: Edit(false); break;
+            case Key.Delete: DeleteSelected(sender, e); break;
+            default: return;
+        }
+        e.Handled = true;
+    }
+
+    private ConnectionGroup? menuGroup;
+
+    private void BeforeGroupMenu(object sender, ContextMenuEventArgs e)
+    {
+        menuGroup = GroupUnder(e.OriginalSource);
+        e.Handled = menuGroup is null;
+    }
+
+    private ConnectionGroup? GroupUnder(object source)
+    {
+        var container = source is DependencyObject hit
+            ? ItemsControl.ContainerFromElement(GroupItems, hit) as FrameworkElement : null;
+        return container?.DataContext is NavEntry nav ? Model?.Groups.SingleOrDefault(g => g.Id == nav.GroupId) : null;
+    }
+
+    private void GroupKey(object sender, KeyEventArgs e)
+    {
+        if (Keyboard.Modifiers != ModifierKeys.None || e.Key is not (Key.F2 or Key.Delete) ||
+            GroupUnder(e.OriginalSource) is not { } group) return;
+        menuGroup = group;
+        if (e.Key == Key.F2) RenameGroup(sender,e);
+        else DeleteGroup(sender,e);
+        e.Handled = true;
+    }
+
+    private void NewGroup(object sender, RoutedEventArgs e)
+    {
+        if (Model is { } model) new GroupDialog(model) { Owner = this }.ShowDialog();
+    }
+
+    private void RenameGroup(object sender, RoutedEventArgs e)
+    {
+        if (Model is { } model && menuGroup is not null)
+            new GroupDialog(model, menuGroup) { Owner = this }.ShowDialog();
+    }
+
+    private void DeleteGroup(object sender, RoutedEventArgs e)
+    {
+        if (menuGroup is { } group && Confirm($"Delete group ‘{group.Name}’? Its connections will become ungrouped."))
+            Model?.RemoveGroup(group.Id);
+    }
+
     private void ShowDetails(object sender, RoutedEventArgs e)
     {
-        if (Model?.Selected is { } item) Model.ShowNotice($"{item.Name} · {item.Address} · {item.Group} · {item.State}");
+        if (Model?.Selected is { } item) Model.ShowNotice(item.Details);
     }
     private void CopyAddress(object sender, RoutedEventArgs e)
     {

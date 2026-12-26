@@ -20,12 +20,18 @@
         </StackPanel>
         <ItemsControl Grid.Row="1" ItemsSource="{Binding PrimaryNav}" ItemTemplate="{StaticResource NavEntryTemplate}"/>
         <DockPanel Grid.Row="2" Margin="10,20,2,3" LastChildFill="True">
-          <Button DockPanel.Dock="Right" Command="{Binding AddGroup}" Style="{StaticResource IconButton}" Width="30" Height="30"
+          <Button DockPanel.Dock="Right" x:Name="NewGroupButton" Click="NewGroup" Style="{StaticResource IconButton}" Width="30" Height="30"
                   AutomationProperties.Name="New group" ToolTip="New group"><Path Style="{StaticResource LineIcon}" Data="{StaticResource AddIcon}" Width="12" Height="12"/></Button>
           <TextBlock Text="Groups" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{DynamicResource MutedText}"/>
         </DockPanel>
         <ScrollViewer Grid.Row="3" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-          <ItemsControl ItemsSource="{Binding GroupNav}" ItemTemplate="{StaticResource NavEntryTemplate}"/>
+          <ItemsControl x:Name="GroupItems" ItemsSource="{Binding GroupNav}" ItemTemplate="{StaticResource NavEntryTemplate}"
+                        ContextMenuOpening="BeforeGroupMenu" PreviewKeyDown="GroupKey">
+            <ItemsControl.ContextMenu><ContextMenu Style="{StaticResource MenuSurface}">
+              <MenuItem Header="Rename group…" Click="RenameGroup"/>
+              <MenuItem Header="Delete group…" Click="DeleteGroup"/>
+            </ContextMenu></ItemsControl.ContextMenu>
+          </ItemsControl>
         </ScrollViewer>
       </Grid>
     </Border>
@@ -82,7 +88,7 @@
               </Style></Button.Style><Path Style="{StaticResource LineIcon}" Data="{StaticResource ListIcon}" />
             </Button></StackPanel>
           </Border>
-          <Button x:Name="NewButton" Grid.Column="3" Margin="9,0,0,0" Style="{StaticResource PrimaryButton}" Command="{Binding AddConnection}"
+          <Button x:Name="NewButton" Grid.Column="3" Margin="9,0,0,0" Style="{StaticResource PrimaryButton}" Click="NewConnection"
                   AutomationProperties.Name="New connection" ToolTip="New connection">
             <StackPanel Orientation="Horizontal"><Path x:Name="NewButtonIcon" Style="{StaticResource LineIcon}" Data="{StaticResource AddIcon}" Width="13" Height="13" Stroke="{DynamicResource OnAccent}"/>
               <TextBlock x:Name="NewButtonLabel" Text="New" VerticalAlignment="Center" Margin="6,0,0,0"/>
@@ -109,10 +115,15 @@
           </DockPanel>
           <ListBox Grid.Row="1" x:Name="ConnectionList" Style="{StaticResource Catalogue}" ItemsSource="{Binding Items}"
                    SelectedItem="{Binding Selected, Mode=TwoWay}" AutomationProperties.Name="Connections" ContextMenuOpening="BeforeDetailsMenu" ScrollViewer.ScrollChanged="OnListScrollChanged"
-                   PreviewMouseRightButtonDown="SelectUnderPointer">
+                   PreviewMouseRightButtonDown="SelectUnderPointer" MouseDoubleClick="OpenRow" PreviewKeyDown="RowKey">
             <ListBox.ContextMenu><ContextMenu Style="{StaticResource MenuSurface}">
+              <MenuItem Header="Open" Click="OpenSelected"/>
+              <MenuItem Header="Edit or move…" Click="EditSelected"/>
+              <MenuItem Header="Copy connection…" Click="DuplicateSelected"/>
+              <MenuItem Header="Favorite" x:Name="FavoriteItem" IsCheckable="True" Click="ToggleFavorite"/>
               <MenuItem Header="Connection details" Click="ShowDetails"/>
               <MenuItem Header="Copy address" Click="CopyAddress"/>
+              <MenuItem Header="Delete connection…" Click="DeleteSelected"/>
             </ContextMenu></ListBox.ContextMenu>
           </ListBox>
         </Grid>
