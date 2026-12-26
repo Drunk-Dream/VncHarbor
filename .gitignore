@@ -18,7 +18,7 @@ publish/
 
 # Local runtime data, secrets and screenshots (never store actual data in repo)
 /local/
-/data/
+data/
 /snapshots/
 /screenshots/
 /credentials/

@@ -58,13 +58,23 @@ public partial class App : Application
             return;
         }
         ApplicationSettings? applicationSettings = null;
+        string? directoryPath = null;
         ShellViewModel model;
         try
         {
             if (smokeTest || preview) model = new ShellViewModel();
             else
             {
-                var directoryPath = lifecycleTestDirectory ?? AppPaths.DataDirectory;
+                try
+                {
+                    directoryPath = lifecycleTestDirectory ?? AppPaths.DataDirectory;
+                    AppPaths.EnsureWritable(directoryPath);
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or IOException or UnauthorizedAccessException)
+                {
+                    ReportStartupError($"Cannot write to the portable data directory:\n{directoryPath ?? AppContext.BaseDirectory}\n\nExtract VncHarbor to a folder where your Windows user can create and modify files. Check the data directory and its permissions, then try again.");
+                    return;
+                }
                 applicationSettings = new ApplicationSettings(directoryPath);
                 instance = SingleInstance.TryAcquire(directoryPath);
                 if (instance == null)
@@ -85,8 +95,7 @@ public partial class App : Application
         }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or IOException or UnauthorizedAccessException)
         {
-            MessageBox.Show("The local application data directory is unavailable.", "VncHarbor");
-            Shutdown(1);
+            ReportStartupError($"VncHarbor could not initialize its local services.\n{directoryPath ?? AppContext.BaseDirectory}\n\nCheck the configuration files and permissions, then try again. ({ex.GetType().Name})");
             return;
         }
         if (preview) model.SetPreview(PreviewFixtures.Create());
@@ -134,6 +143,13 @@ public partial class App : Application
         }
 
         window.Show();
+    }
+
+    private void ReportStartupError(string message)
+    {
+        Console.Error.WriteLine(message);
+        MessageBox.Show(message, "VncHarbor", MessageBoxButton.OK, MessageBoxImage.Error);
+        Shutdown(1);
     }
 
     protected override void OnExit(ExitEventArgs e)

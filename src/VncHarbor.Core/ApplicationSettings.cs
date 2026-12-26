@@ -8,7 +8,7 @@ public sealed record ApplicationPreferences(string Theme = ApplicationPreference
     public static bool ValidTheme(string? value) => value is System or Light or Dark;
 }
 
-/// <summary>Per-user manager preferences, independent of connection data.</summary>
+/// <summary>Portable manager preferences, independent of connection data.</summary>
 public sealed class ApplicationSettings(string directory)
 {
     private string FileName => Path.Combine(directory, "application.json");
@@ -25,13 +25,11 @@ public sealed class ApplicationSettings(string directory)
                 setting.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
                 throw new InvalidDataException("Invalid application settings.");
 
-            // v0.1 close-only preferences migrate on the next explicit save.
-            string? theme = ApplicationPreferences.System;
-            if (root.TryGetProperty("theme", out var value))
-                theme = value.ValueKind == JsonValueKind.String ? value.GetString() : null;
-            if (!ApplicationPreferences.ValidTheme(theme))
+            if (!root.TryGetProperty("theme", out var value) ||
+                value.ValueKind != JsonValueKind.String ||
+                !ApplicationPreferences.ValidTheme(value.GetString()))
                 throw new InvalidDataException("Invalid application theme.");
-            return new(theme!, setting.GetBoolean());
+            return new(value.GetString()!, setting.GetBoolean());
         }
         catch (FileNotFoundException) { return new(); }
         catch (DirectoryNotFoundException) { return new(); }

@@ -14,9 +14,10 @@ internal sealed record ManagedViewerRelease(Version Version, Uri DownloadUrl, st
 }
 
 // Only an explicit operation reaches the network. Managed binaries occupy a
-// separate per-user directory; manual/PATH/Scoop files are never modified.
+// separate portable directory; manual/PATH/Scoop files are never modified.
 internal sealed class ManagedViewer(string directory, HttpClient? transport = null)
 {
+    private static readonly string UserAgent = "VncHarbor/" + typeof(ManagedViewer).Assembly.GetName().Version!.ToString(3);
     private static readonly HttpClient official = new(new HttpClientHandler { AllowAutoRedirect = false })
     {
         Timeout = TimeSpan.FromMinutes(5)
@@ -165,7 +166,7 @@ internal sealed class ManagedViewer(string directory, HttpClient? transport = nu
     private async Task<byte[]> Metadata(Uri uri,CancellationToken token)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get,uri);
-        request.Headers.UserAgent.ParseAdd("VncHarbor/0.1");
+        request.Headers.UserAgent.ParseAdd(UserAgent);
         if (uri == Latest) request.Headers.Accept.ParseAdd("application/vnd.github+json");
         using var response = await Client.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,token);
         response.EnsureSuccessStatusCode();
@@ -359,7 +360,7 @@ internal sealed class ManagedViewer(string directory, HttpClient? transport = nu
                     uri.Host.EndsWith(".dl.sourceforge.net", StringComparison.OrdinalIgnoreCase)))
                 throw new InvalidDataException("Viewer download redirected outside the official distribution.");
             using var request = new HttpRequestMessage(HttpMethod.Get,uri);
-            request.Headers.UserAgent.ParseAdd("VncHarbor/0.1");
+            request.Headers.UserAgent.ParseAdd(UserAgent);
             var response = await Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead,token);
             if ((int)response.StatusCode is >=300 and <400)
             {

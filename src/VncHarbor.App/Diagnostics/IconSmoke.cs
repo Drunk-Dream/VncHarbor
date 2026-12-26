@@ -22,7 +22,7 @@ internal static class IconSmoke
             throw new InvalidOperationException("The executable is missing the approved native icon.");
         var file = FileVersionInfo.GetVersionInfo(Environment.ProcessPath!);
         var version = typeof(App).Assembly.GetCustomAttribute<AssemblyFileVersionAttribute>()?.Version;
-        if (file.ProductName != "VncHarbor" || version == null || file.FileVersion != version)
+        if (System.IO.Path.GetFileName(Environment.ProcessPath) != "VncHarbor.exe" || file.ProductName != "VncHarbor" || version == null || file.FileVersion != version)
             throw new InvalidOperationException("Wrong portable executable product or version.");
         Console.WriteLine("Icon smoke: seven ICO sizes, WPF window/sidebar and executable icon verified.");
     }

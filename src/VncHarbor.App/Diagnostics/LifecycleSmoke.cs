@@ -17,10 +17,12 @@ internal static class LifecycleSmoke
         var settings = new ApplicationSettings(folder.Path);
         Require(settings.Read() == new ApplicationPreferences(), "Default settings must follow system and exit.");
         var preference = System.IO.Path.Combine(folder.Path, "application.json");
-        // Existing close-only settings remain usable and default to System.
-        File.WriteAllText(preference, "{\"minimizeToTray\":false}");
+        // Invalid settings must not take effect or be rewritten until saved.
+        const string malformed = "{\"minimizeToTray\":true}";
+        File.WriteAllText(preference, malformed);
         var state = new ApplicationPreferenceState(settings);
-        Require(state.Current == new ApplicationPreferences(), "Close-only settings did not migrate to System theme.");
+        Require(state.Current == new ApplicationPreferences() && state.LoadWarning != null &&
+            File.ReadAllText(preference) == malformed, "Invalid settings should retain file and use safe defaults.");
         var previousModel = window.DataContext;
         window.DataContext = new ShellViewModel(installation: new ViewerInstallation(folder.Path), preferences: state);
         using var manager = new ManagerLifecycle(window, state, model.ShowNotice);
