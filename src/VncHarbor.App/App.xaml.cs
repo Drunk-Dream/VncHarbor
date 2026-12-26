@@ -13,6 +13,7 @@ public partial class App : Application
     private ViewerSessions? sessions;
     private SingleInstance? instance;
     private ManagerLifecycle? lifecycle;
+    private LifecycleSmoke.ChildControl? smokeControl;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -101,6 +102,8 @@ public partial class App : Application
             lifecycle = manager;
             window.Lifecycle = manager;
             instance!.Listen(() => Dispatcher.Invoke(manager.Restore));
+            if (lifecycleTestDirectory != null)
+                smokeControl = new LifecycleSmoke.ChildControl(lifecycleTestDirectory, Dispatcher, manager);
         }
         if (smokeTest)
         {
@@ -113,18 +116,18 @@ public partial class App : Application
                 smokeStarted = true;
                 Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(() =>
                 {
-                try
-                {
-                    ShellSmoke.Run(window, model, screenshot, screenshots!);
-                    ViewerSmoke.Run(window, model, screenshots!);
-                    PreviewSmoke.Run();
-                    InstanceSmoke.Run();
-                    LifecycleSmoke.Run(window, model, screenshots!);
-                    PreviewUiSmoke.Run(window, model, screenshots!);
-                    screenshots!.Complete();
-                    Shutdown(0);
-                }
-                catch (Exception ex) { Console.Error.WriteLine(ex); Trace.TraceError(ex.ToString()); Shutdown(1); }
+                    try
+                    {
+                        ShellSmoke.Run(window, model, screenshot, screenshots!);
+                        ViewerSmoke.Run(window, model, screenshots!);
+                        PreviewSmoke.Run();
+                        InstanceSmoke.Run();
+                        LifecycleSmoke.Run(window, model, screenshots!);
+                        PreviewUiSmoke.Run(window, model, screenshots!);
+                        screenshots!.Complete();
+                        Shutdown(0);
+                    }
+                    catch (Exception ex) { Console.Error.WriteLine(ex); Trace.TraceError(ex.ToString()); Shutdown(1); }
                 }));
             };
         }
@@ -137,6 +140,7 @@ public partial class App : Application
         SystemEvents.UserPreferenceChanged -= SystemPreferenceChanged;
         if (viewModel is not null)
             viewModel.PropertyChanged -= ModelChanged;
+        smokeControl?.Dispose();
         lifecycle?.Dispose();
         sessions?.Dispose();
         instance?.Dispose();
