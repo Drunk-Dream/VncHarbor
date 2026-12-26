@@ -41,37 +41,6 @@ internal static class ManagedViewerSmoke
         // requests are issued by this controlled test transport.
         Task.Run(RunAsync).GetAwaiter().GetResult();
         Console.WriteLine("Managed Viewer smoke: explicit discovery, integrity and rollback checks passed.");
-        Task.Run(RunRealOnceAsync).GetAwaiter().GetResult();
-    }
-
-    // One-time PR validation of actual production HTTP, removed after evidence
-    // is collected so ordinary CI does not depend on extra external requests.
-    private static async Task RunRealOnceAsync()
-    {
-        var root = Path.Combine(Path.GetTempPath(),"VncHarbor-real-download-" + Guid.NewGuid().ToString("N"));
-        try
-        {
-            var manager = new ManagedViewer(root);
-            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(45));
-            var release = await manager.CheckAsync(limit.Token);
-            if (!release.CanInstall)
-            {
-                Console.WriteLine($"Managed Viewer real HTTP smoke: unverified upstream version {release.Version}.");
-                return;
-            }
-            var path = await manager.InstallAsync(release,token:limit.Token);
-            Check(File.Exists(path) && manager.InstalledPath == null,"real download stages only");
-            manager.Activate(release);
-            Check(manager.InstalledPath == path,"real verified activation");
-            manager.Remove();
-            Check(!manager.HasFiles,"real managed removal");
-            Console.WriteLine($"Managed Viewer real HTTP smoke: official {release.Version} downloaded, SHA-256 verified, staged, activated and removed.");
-        }
-        catch (Exception e) when (e is HttpRequestException or OperationCanceledException or InvalidDataException)
-        {
-            Console.WriteLine($"Managed Viewer real HTTP smoke: unverified ({e.GetType().Name}): {e.Message}");
-        }
-        finally { if (Directory.Exists(root)) Directory.Delete(root,true); }
     }
 
     private static async Task RunAsync()
@@ -138,7 +107,17 @@ internal static class ManagedViewerSmoke
             handler.Bytes = [1,2,3];
             await Reject(() => manager.InstallAsync(release),"bad replacement");
             Check(manager.InstalledPath == path && File.Exists(path),"old version retained");
-            File.WriteAllText(unrelated,"unrelated");
+            // An appended byte leaves normal PE metadata recognizable but changes
+            // the exact managed download. The local manual choice stays flexible.
+            using (var altered = new FileStream(path,FileMode.Append,FileAccess.Write,FileShare.None))
+                altered.WriteByte(0x5a);
+            using (var managedAsManual = installation.Resolve(path))
+                Check(managedAsManual == null,"managed path cannot bypass digest via Browse");
+            File.Copy(path,unrelated);
+            using (var manual = installation.Resolve(unrelated))
+                Check(manual != null,"external manual Viewer recognition remains version-flexible");
+            using (var selected = installation.Resolve(ViewerInstallation.ManagedSelection))
+                Check(selected == null,"tampered managed image must not be launched");
             using (var locked = File.OpenRead(path))
             {
                 bool blocked = false;

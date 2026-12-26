@@ -162,6 +162,27 @@ internal static class ManagedViewerUiSmoke
                         <= dialog.SettingsScroll.ActualHeight+1,
                         "Compact Viewer settings must allow scrolling to managed controls");
                 });
+
+                var managedPath = installation.Managed.InstalledPath!;
+                using (var alter = new FileStream(managedPath,FileMode.Append,FileAccess.Write,FileShare.None))
+                    alter.WriteByte(42);
+                Modal(dialog =>
+                {
+                    Require(dialog.ManagedStatus.Text.Contains("Damaged") && !dialog.UseManagedButton.IsEnabled,
+                        "tampered managed copy must be shown as damaged");
+                    Press(dialog.CheckReleaseButton);
+                    Wait(() => dialog.CheckReleaseButton.IsEnabled,"Damaged-release check did not finish");
+                    Require(!dialog.DownloadButton.IsEnabled && dialog.ManagedFeedback.Text.Contains("Remove"),
+                        "corrupt copy needs explicit remove/re-download guidance");
+                });
+                File.Delete(managedPath);
+                Modal(dialog =>
+                {
+                    Require(dialog.ManagedStatus.Text.Contains("Missing") && !dialog.UseManagedButton.IsEnabled,
+                        "missing managed copy must be shown as missing");
+                    CheckRelease(dialog);
+                    Require(dialog.DownloadButton.IsEnabled,"missing copy must allow same-version repair");
+                });
             }
 
             Console.WriteLine("Managed Viewer UI checks passed: idle, explicit release check" +

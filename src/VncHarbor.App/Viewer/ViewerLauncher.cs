@@ -19,9 +19,12 @@ internal sealed class ViewerLauncher(ViewerInstallation installation, ICredentia
         try { arguments = TigerVncArguments.Build(profile); }
         catch (ArgumentException) { return new(null, "Edit the address or advanced settings before opening TigerVNC."); }
 
-        using var image = await Task.Run(() => installation.Resolve(installation.ManualPath()), cancellation);
+        var choice = installation.ManualPath();
+        using var image = await Task.Run(() => installation.Resolve(choice), cancellation);
         cancellation.ThrowIfCancellationRequested();
-        if (image is null) return new(null, Missing);
+        if (image is null) return new(null, choice == ViewerInstallation.ManagedSelection
+            ? "Managed TigerVNC Viewer missing or failed integrity verification. Open Settings to remove and download again or select another Viewer."
+            : Missing);
 
         var info = new ProcessStartInfo(image.FileName)
         {

@@ -8,7 +8,7 @@ public partial class ViewerDialog : Window
 {
     private readonly ViewerInstallation installation;
     private string manual = "";
-    private bool selectionValid, busy, hasManagedFiles, closeAfterOperation;
+    private bool selectionValid, busy, hasManagedFiles, closeAfterOperation, managedUsable, managedMissing;
     private Version? installedVersion;
     private ManagedViewerRelease? release;
     private (ManagedViewerRelease Release, string Path)? staged;
@@ -49,6 +49,11 @@ public partial class ViewerDialog : Window
         Feedback.Text = "Checking Viewer…";
         try
         {
+            if (path != ViewerInstallation.ManagedSelection && path.Length != 0 && installation.Managed.OwnsPath(path))
+            {
+                Feedback.Text = "This is an app-managed Viewer. Choose Use managed instead of Browse.";
+                return;
+            }
             using var image = await Task.Run(() => installation.Resolve(path));
             if (image == null)
             {
@@ -61,7 +66,7 @@ public partial class ViewerDialog : Window
                 else Feedback.Text = path.Length == 0
                     ? "No TigerVNC Viewer found. Browse to the Viewer executable or check the official release below."
                     : path == ViewerInstallation.ManagedSelection
-                        ? "The selected managed Viewer is unavailable. Check the official release or choose another Viewer."
+                        ? "The managed Viewer is missing or failed integrity verification. Remove and download again, or choose another Viewer."
                         : "This file is not recognized as TigerVNC Viewer. Browse to the correct executable or use auto-detect.";
                 return;
             }
@@ -102,8 +107,13 @@ public partial class ViewerDialog : Window
             installedVersion = installation.Managed.InstalledVersion;
             var path = installation.Managed.InstalledPath;
             hasManagedFiles = installation.Managed.HasFiles;
+            using var verified = installation.Managed.Resolve();
+            managedUsable = verified != null;
+            managedMissing = installedVersion is not null && path is null;
             ManagedStatus.Text = installedVersion is not null
-                ? $"Installed · Version {installedVersion} · Managed by VncHarbor"
+                ? managedUsable ? $"Installed · Version {installedVersion} · Managed by VncHarbor"
+                    : managedMissing ? $"Missing · Version {installedVersion} · Download again"
+                        : $"Damaged · Version {installedVersion} · Remove and download again"
                 : hasManagedFiles ? "Local managed files are present. No active version." : "No managed Viewer installed.";
             ManagedPath.Text = path ?? "";
             ManagedPath.Visibility = string.IsNullOrEmpty(path) ? Visibility.Collapsed : Visibility.Visible;
@@ -114,19 +124,20 @@ public partial class ViewerDialog : Window
             ManagedPath.Visibility = Visibility.Collapsed;
             installedVersion = null;
             hasManagedFiles = false;
+            managedUsable = managedMissing = false;
         }
         UpdateActions();
     }
 
     private bool CanDownload => release is { CanInstall:true } available &&
-        (installedVersion is null || available.Version > installedVersion) &&
+        (installedVersion is null || available.Version > installedVersion || managedMissing && available.Version == installedVersion) &&
         (staged is null || staged.Value.Release.Version != available.Version);
 
     private void UpdateActions()
     {
         SaveButton.IsEnabled = !busy && selectionValid;
         BrowseButton.IsEnabled = DetectButton.IsEnabled = CheckReleaseButton.IsEnabled = !busy;
-        UseManagedButton.IsEnabled = !busy && (installedVersion is not null || staged is not null);
+        UseManagedButton.IsEnabled = !busy && (managedUsable || staged is not null);
         RemoveManagedButton.IsEnabled = !busy && (hasManagedFiles || staged is not null);
         DownloadButton.IsEnabled = !busy && CanDownload;
         DownloadButton.Content = installedVersion is null ? "Download" : "Update";
@@ -150,7 +161,11 @@ public partial class ViewerDialog : Window
             ReleaseStatus.ToolTip = latest.DownloadUrl.AbsoluteUri;
             if (!latest.CanInstall)
                 ManagedFeedback.Text = "No trusted integrity check is available for this release. Download disabled.";
-            else if (installedVersion is not null && latest.Version <= installedVersion)
+            else if (installedVersion is not null && latest.Version < installedVersion)
+                ManagedFeedback.Text = "No newer supported release is available.";
+            else if (installedVersion is not null && latest.Version == installedVersion && !managedUsable && !managedMissing)
+                ManagedFeedback.Text = "The managed copy failed integrity verification. Remove it, then download this version again.";
+            else if (installedVersion is not null && latest.Version == installedVersion && managedUsable)
                 ManagedFeedback.Text = "No newer supported release is available.";
             else
                 ManagedFeedback.Text = "Download and integrity-check the portable Viewer. Choose Use managed and Save afterward.";

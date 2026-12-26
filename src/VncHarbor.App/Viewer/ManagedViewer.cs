@@ -30,6 +30,12 @@ internal sealed class ManagedViewer(string directory, HttpClient? transport = nu
     private HttpClient Client => transport ?? official;
     private string Root => Path.Combine(directory, "viewer-managed");
     private string Current => Path.Combine(Root, "current.txt");
+    public bool OwnsPath(string path)
+    {
+        try { return Path.GetFullPath(path).StartsWith(Path.TrimEndingDirectorySeparator(Path.GetFullPath(Root)) + Path.DirectorySeparatorChar,
+            StringComparison.OrdinalIgnoreCase); }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException or IOException) { return false; }
+    }
     private static string AssetName(Version version) => $"vncviewer64-{version}.exe";
     private static Uri SourceForge(Version version) => new($"https://downloads.sourceforge.net/project/tigervnc/stable/{version}/{AssetName(version)}");
     private static Uri GitHubAsset(Version version) => new($"https://github.com/TigerVNC/tigervnc/releases/download/v{version}/{AssetName(version)}");
@@ -50,31 +56,44 @@ internal sealed class ManagedViewer(string directory, HttpClient? transport = nu
         Directory.EnumerateDirectories(Root).Any(d => StableVersion(Path.GetFileName(d), out _) &&
             File.Exists(Path.Combine(d,"vncviewer.exe"))) || PendingDownloads().Any());
 
-    public Version? InstalledVersion
+    private (Version Version, string Sha256)? Installed()
     {
-        get
-        {
-            if (!Directory.Exists(Root)) return null;
-            RequireOrdinary(Root);
-            if (!File.Exists(Current)) return null;
-            RequireOrdinary(Current);
-            if (new FileInfo(Current).Length > 100) return null;
-            return StableVersion(File.ReadAllText(Current).Trim(), out var version) ? version : null;
-        }
+        if (!Directory.Exists(Root)) return null;
+        RequireOrdinary(Root);
+        if (!File.Exists(Current)) return null;
+        RequireOrdinary(Current);
+        if (new FileInfo(Current).Length > 200) return null;
+        var lines = File.ReadAllLines(Current);
+        return lines.Length == 2 && StableVersion(lines[0], out var version) && IsSha256(lines[1])
+            ? (version, lines[1]) : null;
     }
 
+    public Version? InstalledVersion => Installed()?.Version;
     private string PathFor(Version version) => Path.Combine(Root,version.ToString(),"vncviewer.exe");
-    public string? InstalledPath
+    private string? ExistingPath(Version version)
     {
-        get
+        var path = PathFor(version);
+        if (!File.Exists(path)) return null;
+        RequireOrdinary(Path.GetDirectoryName(path)!);
+        RequireOrdinary(path);
+        return path;
+    }
+    public string? InstalledPath => Installed() is { } current ? ExistingPath(current.Version) : null;
+
+    // Only app-downloaded installations retain their release digest. Verify on
+    // the same locked file handle that remains held through process creation.
+    public ViewerImage? Resolve()
+    {
+        if (Installed() is not { } current || ExistingPath(current.Version) is not { } path) return null;
+        var image = ViewerImage.Verify(path,"Managed");
+        if (image == null) return null;
+        try
         {
-            if (InstalledVersion is not { } version) return null;
-            var path = PathFor(version);
-            if (!File.Exists(path)) return null;
-            RequireOrdinary(Path.GetDirectoryName(path)!);
-            RequireOrdinary(path);
-            return path;
+            if (image.ParsedVersion == current.Version && image.MatchesSha256(current.Sha256)) return image;
         }
+        catch (Exception) { }
+        image.Dispose();
+        return null;
     }
 
     private static void RequireOrdinary(string path)
@@ -222,14 +241,12 @@ internal sealed class ManagedViewer(string directory, HttpClient? transport = nu
             RequireOrdinary(path);
             if (File.Exists(Current)) RequireOrdinary(Current);
             using var image = ViewerImage.Verify(path, "Managed");
-            using var stream = File.OpenRead(path);
-            if (image?.ParsedVersion != version ||
-                !StringComparer.OrdinalIgnoreCase.Equals(Convert.ToHexString(SHA256.HashData(stream)), release.Sha256))
+            if (image is null || image.ParsedVersion != version || !image.MatchesSha256(release.Sha256!))
                 throw new InvalidDataException("The managed Viewer no longer matches the verified download.");
             var marker = Current + "." + Guid.NewGuid().ToString("N");
             try
             {
-                File.WriteAllText(marker,version.ToString());
+                File.WriteAllLines(marker,new[] { version.ToString(),release.Sha256! });
                 File.Move(marker, Current,true);
             }
             finally { File.Delete(marker); }
