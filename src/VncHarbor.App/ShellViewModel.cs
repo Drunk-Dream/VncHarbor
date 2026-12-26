@@ -4,119 +4,145 @@ using System.Windows.Input;
 
 namespace VncHarbor.App;
 
+// Presentation state only. The release entry point starts with an empty catalogue.
 internal sealed class ShellViewModel : INotifyPropertyChanged
 {
-    public const string All = "All connections";
-    public const string Favorites = "Favorites";
-    public const string Groups = "Groups";
-    public const string CardMode = "Cards";
-    public const string ListMode = "List";
-    public const string SystemTheme = "System";
-    public const string LightTheme = "Light";
-    public const string DarkTheme = "Dark";
+    public const string All = "All connections", Favorites = "Favorites";
+    public const string CardMode = "Cards", ListMode = "List";
+    public const string SystemTheme = "System", LightTheme = "Light", DarkTheme = "Dark";
+    public const string RecentSort = "Recently used", NameSort = "Name";
 
-    private string activeSection = All;
-    private string view = CardMode;
-    private string theme = SystemTheme;
-    private string searchTerm = "";
-    private bool settingsVisible;
-    private bool noticeVisible;
+    private IReadOnlyList<ConnectionTile> connections = [];
+    private string section = All, view = CardMode, theme = SystemTheme, sort = RecentSort, query = "";
+    private string notice = "";
+    private ConnectionTile? selected;
+    private bool compact;
 
     public ShellViewModel()
     {
-        Navigate = new ActionCommand(value =>
+        Navigate = new ActionCommand(p =>
         {
-            if (value is string section && (section is All or Favorites or Groups) && Set(ref activeSection, section, nameof(ActiveSection)))
-                RefreshPage();
+            if (p is not string s || !PrimaryNav.Concat(GroupNav).Any(n => n.Name == s)) return;
+            section = s;
+            query = "";
+            Notify(nameof(SearchTerm));
+            Refresh();
         });
-        ChangeView = new ActionCommand(value =>
+        ChangeView = new ActionCommand(p =>
         {
-            if (value is string mode && (mode is CardMode or ListMode) && Set(ref view, mode, nameof(View)))
-            {
-                Notify(nameof(IsListView));
-                Notify(nameof(ViewDescription));
-            }
+            if (p is not string mode || mode is not (CardMode or ListMode)) return;
+            if (Set(ref view, mode, nameof(View))) Notify(nameof(IsListView));
         });
-        SelectTheme = new ActionCommand(value =>
+        SelectTheme = new ActionCommand(p =>
         {
-            if (value is string selection && (selection is SystemTheme or LightTheme or DarkTheme))
-                Set(ref theme, selection, nameof(Theme));
+            if (p is string value && value is SystemTheme or LightTheme or DarkTheme)
+                Set(ref theme, value, nameof(Theme));
         });
-        ToggleSettings = new ActionCommand(_ => Set(ref settingsVisible, !settingsVisible, nameof(IsSettingsVisible)));
-        AddConnection = new ActionCommand(_ => Set(ref noticeVisible, true, nameof(IsNoticeVisible)));
-        DismissNotice = new ActionCommand(_ => Set(ref noticeVisible, false, nameof(IsNoticeVisible)));
-    }
-
-    public string ActiveSection => activeSection;
-    public string Theme => theme;
-    public string View => view;
-    public bool IsListView => view == ListMode;
-    public bool IsSettingsVisible => settingsVisible;
-    public bool IsNoticeVisible => noticeVisible;
-    public string ViewDescription => IsListView ? "LIST VIEW" : "CARD VIEW";
-    public string SectionDescription => activeSection switch
-    {
-        Favorites => "Keep the desktops you use most close at hand.",
-        Groups => "Organize your connections with simple, single-level groups.",
-        _ => "A single place for all your remote desktops.",
-    };
-    public string EmptyTitle => !string.IsNullOrWhiteSpace(searchTerm)
-        ? "No matching connections"
-        : activeSection switch
+        SetSort = new ActionCommand(p =>
         {
-            Favorites => "No favorites yet",
-            Groups => "No groups yet",
-            _ => "Your workspace is empty",
-        };
-    public string EmptyDescription => !string.IsNullOrWhiteSpace(searchTerm)
-        ? "Try a different name or address."
-        : activeSection switch
-        {
-            Favorites => "Star connections you visit often. They will appear here.",
-            Groups => "Groups will help you keep related connections together.",
-            _ => "Add a connection to give your first remote desktop a home.",
-        };
-
-    public string SearchTerm
-    {
-        get => searchTerm;
-        set
-        {
-            if (Set(ref searchTerm, value)) RefreshPage();
-        }
+            if (p is string value && value is NameSort or RecentSort && Set(ref sort, value, nameof(Sort))) Refresh();
+        });
+        AddConnection = new ActionCommand(_ => ShowNotice("Connection editing will be available in a future version."));
+        AddGroup = new ActionCommand(_ => ShowNotice("Group editing will be available in a future version."));
+        DismissNotice = new ActionCommand(_ => ShowNotice(""));
+        Refresh();
     }
 
     public ICommand Navigate { get; }
     public ICommand ChangeView { get; }
     public ICommand SelectTheme { get; }
-    public ICommand ToggleSettings { get; }
+    public ICommand SetSort { get; }
     public ICommand AddConnection { get; }
+    public ICommand AddGroup { get; }
     public ICommand DismissNotice { get; }
+    public IReadOnlyList<ConnectionTile> Items { get; private set; } = [];
+    public IReadOnlyList<NavEntry> PrimaryNav { get; private set; } = [];
+    public IReadOnlyList<NavEntry> GroupNav { get; private set; } = [];
+    public string ActiveSection => section;
+    public string Heading => query.Trim().Length > 0 ? "Search results" : section;
+    public string CountLabel => Items.Count.ToString();
+    public string Sort => sort;
+    public string Theme => theme;
+    public string View => view;
+    public bool IsListView => view == ListMode;
+    public bool IsEmpty => Items.Count == 0;
+    public bool HasItems => !IsEmpty;
+    public string EmptyTitle => query.Trim().Length != 0 ? "No matching connections"
+        : section == Favorites ? "No favorites yet" : "No connections yet";
+    public string EmptyHint => query.Trim().Length != 0 ? "Try another name, address or group."
+        : section == Favorites ? "Favorite connections will appear here." : "Use New connection to add your first desktop.";
+    public bool IsCompact { get => compact; set => Set(ref compact, value); }
+    public ConnectionTile? Selected { get => selected; set => Set(ref selected, value); }
+    public string SearchTerm { get => query; set { if (Set(ref query, value ?? "")) Refresh(); } }
+    public string Notice => notice;
+    public bool HasNotice => notice.Length > 0;
+    public void ShowNotice(string message) { if (Set(ref notice, message, nameof(Notice))) Notify(nameof(HasNotice)); }
 
-    public event PropertyChangedEventHandler? PropertyChanged;
-
-    private void RefreshPage()
+    // No storage, network or credential access; the same view can later consume real rows.
+    public void SetConnections(IEnumerable<ConnectionTile> rows)
     {
-        Notify(nameof(SectionDescription));
-        Notify(nameof(EmptyTitle));
-        Notify(nameof(EmptyDescription));
+        connections = rows.ToArray();
+        if (section != Favorites && section != All && !connections.Any(c => c.Group == section)) section = All;
+        Refresh();
     }
 
-    private void Notify(string name) =>
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+    private void Refresh()
+    {
+        var term = query.Trim();
+        var selectedId = Selected?.Address;
+        IEnumerable<ConnectionTile> filtered = connections;
+        if (term.Length > 0)
+            filtered = filtered.Where(r => Contains(r.Name, term) || Contains(r.Address, term) || Contains(r.Group, term));
+        else if (section != All)
+            filtered = filtered.Where(r => section == Favorites ? r.IsFavorite : r.Group == section);
 
-    private bool Set<T>(ref T field, T value, [CallerMemberName] string property = "")
+        Items = (sort == NameSort ? filtered.OrderBy(r => r.Name, StringComparer.OrdinalIgnoreCase)
+                : filtered.OrderBy(r => r.MinutesAgo).ThenBy(r => r.Name, StringComparer.OrdinalIgnoreCase)).ToArray();
+        PrimaryNav = [
+            new(All, Icons.Collection, connections.Count, term.Length == 0 && section == All),
+            new(Favorites, Icons.Star, connections.Count(r => r.IsFavorite), term.Length == 0 && section == Favorites)
+        ];
+        GroupNav = connections.GroupBy(r => r.Group).OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
+            .Select(g => new NavEntry(g.Key, Icons.Folder, g.Count(), term.Length == 0 && section == g.Key)).ToArray();
+        foreach (var p in new[] { nameof(ActiveSection), nameof(Heading), nameof(CountLabel), nameof(PrimaryNav),
+                                  nameof(GroupNav), nameof(Items), nameof(IsEmpty), nameof(HasItems), nameof(EmptyTitle), nameof(EmptyHint) }) Notify(p);
+        Selected = Items.FirstOrDefault(r => r.Address == selectedId);
+    }
+
+    private static bool Contains(string text, string term) => text.Contains(term, StringComparison.OrdinalIgnoreCase);
+    public event PropertyChangedEventHandler? PropertyChanged;
+    private void Notify(string name) => PropertyChanged?.Invoke(this, new(name));
+    private bool Set<T>(ref T field, T value, [CallerMemberName] string name = "")
     {
         if (EqualityComparer<T>.Default.Equals(field, value)) return false;
-        field = value;
-        Notify(property);
-        return true;
+        field = value; Notify(name); return true;
     }
 
-    private sealed class ActionCommand(Action<object?> execute) : ICommand
+    private sealed class ActionCommand(Action<object?> act) : ICommand
     {
-        public bool CanExecute(object? parameter) => true;
-        public void Execute(object? parameter) => execute(parameter);
+        public bool CanExecute(object? p) => true;
+        public void Execute(object? p) => act(p);
         public event EventHandler? CanExecuteChanged { add { } remove { } }
     }
+}
+
+internal sealed record NavEntry(string Name, string Icon, int Count, bool IsCurrent);
+internal sealed record ConnectionTile(string Name, string Address, string Group, int Art, bool IsOpen, bool IsFavorite, int MinutesAgo)
+{
+    public string State => IsOpen ? "Open" : "Closed";
+    public string LastUsed => MinutesAgo switch
+    {
+        < 60 => $"{MinutesAgo} min ago",
+        < 1440 => $"{MinutesAgo / 60} hr ago",
+        < 2880 => "Yesterday",
+        _ => $"{MinutesAgo / 1440} days ago"
+    };
+    public string AccessibleName => $"{Name}, {Address}, {Group}, {State}";
+}
+
+internal static class Icons
+{
+    public const string Collection = "M2,2 H7 V7 H2 Z M10,2 H15 V7 H10 Z M2,10 H7 V15 H2 Z M10,10 H15 V15 H10 Z";
+    public const string Star = "M8.5,1.5 L10.6,6 L15.5,6.7 L11.9,10.2 L12.8,15.2 L8.5,12.8 L4.2,15.2 L5.1,10.2 L1.5,6.7 L6.4,6 Z";
+    public const string Folder = "M1.5,4 Q1.5,2.8 3,2.8 H6.7 L8.1,4.6 H14 Q15.5,4.6 15.5,6 V13.5 Q15.5,14.5 14,14.5 H3 Q1.5,14.5 1.5,13.5 Z";
 }
