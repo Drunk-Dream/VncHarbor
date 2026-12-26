@@ -9,14 +9,14 @@
 - 连接期间低频更新每条连接最近有效桌面缩略图，断开后保留；无有效图使用占位图，保存失败保留旧图；不设单连接关闭预览开关。
 - Viewer 默认不安装；可自动检测（含 Scoop）、手动指定路径，或用户主动下载/安装官方便携版。每个连接可设画质、压缩、只读等高级参数。
 - 主窗口关闭可选直接退出（默认）或最小化到托盘；保留已打开的 Viewer，会话重启后尽力识别。
-- Windows x64 便携 ZIP，解压即可运行，首版不做安装包。用户数据存本机 AppData，不需要账号、云服务或自建 VNC Server。
+- Windows 10 2004（19041）及后续版本 x64 便携 ZIP，解压即可运行，首版不做安装包。用户数据存本机 AppData，不需要账号、云服务或自建 VNC Server。
 
 ## 技术方案
 
 - C#、WPF、MVVM，应用目标 .NET 10 LTS（Windows x64）；构建使用 `global.json` 固定的 .NET 11 SDK，以兼容 SHA-256 Git 仓库的 SourceLink。界面遵循 [UI 设计规范](docs/UI_GUIDELINES.md)。
 - TigerVNC Viewer (`vncviewer.exe`) 由独立进程启动；支持检测和手动选择。应用 ZIP 不捆绑第三方程序，托管下载与更新见 #8。初版不 fork、不嵌入 Viewer 窗口、不实现 RFB 协议。
 - JSON 保存非敏感配置；Windows 凭据管理器按本机当前 Windows 用户、连接 ID 和密码版本保存通用凭据。同一用户下的其他进程也可能读取这些凭据。
-- Windows Graphics Capture 优先捕获对应 Viewer 的最后有效桌面画面，按连接 ID 保存缩略图，失败时保留旧图或占位图，并支持清理。
+- Windows Graphics Capture 仅捕获明确符合 TigerVNC 桌面特征且与受管连接进程匹配的窗口，按连接 ID 保存最近有效缩略图。捕获失败、最小化或出现独立认证/证书/错误窗口时保留旧图或占位图。
 
 ## 初版工作范围
 
@@ -31,9 +31,11 @@
 - 默认不保存密码，连接时由 TigerVNC 提示输入。勾选 Save password 后输入密码并保存。编辑时按配置显示保存状态，不读取或回填密码。留空保留原密码，输入新值替换，取消勾选并保存则清除。修改主机、端口或用户名后需重新输入或取消勾选。取消编辑不会改变已保存的密码。删除连接会删除对应凭据。
 - 保存时先写新版本，再发布配置并清理旧版本。两处存储无法同时提交。`connections.json.credential-pending` 只记录待核对的 ID，重启或再次保存时重试清理，请勿手动删除。清理失败时检查 Windows 凭据管理器和目录写权限。配置备份不备份密码。恢复旧文件、换用户或凭据失效后可重新编辑输入或改为手动认证。若目录丢失，可在凭据管理器中核对并移除不再需要的 `VncHarbor/<连接 ID>/<版本 ID>` 项。
 - 在 **Settings → TigerVNC Viewer** 查看实际可执行文件路径、来源及版本。自动查找 Scoop 目录及 shim 指向的文件、Program Files、安装记录与本地 PATH；也可用 Browse 选择用户信任的 Windows x64 TigerVNC Viewer。程序检查 PE 和 TigerVNC 版本资源以帮助识别 Viewer，不绑定特定发行版本。手动路径保存在同目录 `viewer.txt`，失效时可重新选择，或用 Auto-detect 清除手动路径，即使现在未找到 Viewer 也能保存自动模式。使用官方或用户信任的安装目录；VncHarbor 不对所选程序及其依赖库提供独立安全隔离。应用不自动下载或安装，官方下载管理见 #8。
-- 双击卡片或列表行、按 Enter 或选 Open。Starting 表示正在启动，Open 表示本地 Viewer 窗口已打开（包括认证或错误对话框），再次打开将尝试恢复并激活它。Closed 后可以重试。最近使用时间记录首次打开本地窗口的时间，不代表登录成功。Windows 可能限制前台切换，可从任务栏切换。退出管理器保留 Viewer，正常退出时在同目录的 `sessions.json` 记录连接 ID、PID 和进程启动时间、路径及窗口句柄等信息的摘要。重启时重新核验身份和程序，仅尝试恢复匹配的本地窗口。窗口已更换或无法验证时可能无法恢复。桌面捕获和托盘分别见 #6、#9。
+- 双击卡片或列表行、按 Enter 或选 Open。Starting 表示正在启动，Open 表示本地 Viewer 窗口已打开（包括认证或错误对话框），再次打开将尝试恢复并激活它。Closed 后可以重试。最近使用时间记录首次打开本地窗口的时间，不代表登录成功。Windows 可能限制前台切换，可从任务栏切换。退出管理器保留 Viewer，正常退出时在同目录的 `sessions.json` 记录连接 ID、PID 和进程启动时间、路径及窗口句柄等信息的摘要。重启时重新核验身份和程序，仅尝试恢复匹配的本地窗口。窗口已更换或无法验证时可能无法恢复。托盘及完整退出体验见 #9。
 - 画质和压缩为 0–9，画质会关闭 Viewer 自动选择，压缩会启用自定义压缩级别。只读可显式开关。三项未设置时均保留 Viewer 默认值。选项在下一次启动时生效。
 - 保存密码后，在用户发起新会话时读取 Windows 凭据管理器。TigerVNC 1.13.1 及后续兼容版本支持子进程环境变量自动认证（参见 [认证逻辑](https://github.com/TigerVNC/tigervnc/blob/v1.16.2/vncviewer/UserDialog.cxx#L99-L113)）：仅为该进程设置 `VNC_PASSWORD`，配置了用户名时同时设置 `VNC_USERNAME`。在自动认证模式中，保留当前 Viewer 配置的 SecurityTypes 顺序，排除 Plain 和 TLSPlain；未配置时使用兼容的官方默认类型，普通 VncAuth、TLSVnc 和 X509Vnc 等仍可自动认证。凭据不可用、认证接口不兼容、没有可用认证类型或非 ASCII 凭据可能存在 Windows 窄字符转换风险时，提示手动输入。右键 **Connect manually** 可仅本次使用 Viewer 手动认证，不删除已保存密码，并清除继承的认证环境变量。证书确认交给 Viewer。同一 Windows 用户或高权限进程可能读取进程环境；请只运行可信 Viewer 及其依赖库。
+
+- 每条连接卡片在成功识别桌面后自动低频采集（约 20 秒一次有效桌面捕获），缩略图等比显示，实际最近捕获时间见连接详情。预览仅存储于 `%LOCALAPPDATA%\VncHarbor\previews`，每个连接一份图像与时间记录；退出、断线、最小化或采集失败保留最近有效画面。右键 Clear preview 清除现有预览，仍在连接时后续有效帧可再次更新。删除连接或更改主机、端口、用户名时清理旧预览。无法保证捕获关闭瞬间的精确画面。预览可能包含远程桌面敏感内容，请注意本机账户和目录访问权限。
 
 ## 构建与验证
  
@@ -48,7 +50,7 @@ dotnet test VncHarbor.slnx -c Release --no-build --no-restore
 dotnet publish src/VncHarbor.App/VncHarbor.App.csproj -c Release -r win-x64 --self-contained true -o artifacts/publish
 ```
  
-PR 对应 Actions 页面在编译与测试通过后提供便携 ZIP 及 SHA-256，开发产物自动保留 7 天。`--preview-data` 使用内存中的合成目录。`--smoke-test --screenshot-dir <目录>` 检查卡片、列表、主题、布局与对话框，通过临时目录验证保存和重载，通过便携程序自身创建无网络的合成子进程和窗口，检查打开、复用、恢复、关闭重连与凭据隔离。在当前用户的 Windows 凭据管理器中用随机测试 ID 写入、读取并清除合成凭据。CI 另在打包后下载固定版本官方 Viewer 测试样本，通过发布文件摘要校验后运行高级选项和 `--version`（不提供服务器地址）；该测试校验独立于应用运行时。可设置 `VNCHARBOR_TEST_VIEWER` 指向上述官方 exe 复现此项。不读写真实连接目录、不访问 VNC 服务器。CI 截图见 `shell-preview`。
+PR 对应 Actions 页面在编译与测试通过后提供便携 ZIP 及 SHA-256，开发产物自动保留 7 天。`--preview-data` 使用内存中的合成目录。`--smoke-test --screenshot-dir <目录>` 检查卡片、列表、主题、布局与对话框，通过临时目录验证保存和重载，通过便携程序自身创建无网络的合成子进程和窗口，检查打开、复用、恢复、关闭重连与凭据隔离。在当前用户的 Windows 凭据管理器中用随机测试 ID 写入、读取并清除合成凭据。CI 另在打包后下载固定版本官方 Viewer 测试样本，通过发布文件摘要校验后运行高级选项和 `--version`（不提供服务器地址）；该测试校验独立于应用运行时。可设置 `VNCHARBOR_TEST_VIEWER` 指向上述官方 exe 复现此项。不读写真实连接目录、不访问 VNC 服务器。测试还在临时目录验证预览保存、隔离、清除、重载和无效帧保留；支持 WGC 的交互环境使用独立合成窗口验证真实捕获，而非实际 VNC 服务器。WGC 不可用时明确标注验证限制。CI 截图见 `shell-preview`。
  
 ## 开发协作
 
