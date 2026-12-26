@@ -14,6 +14,11 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        if (e.Args.FirstOrDefault() == "--smoke-viewer")
+        {
+            ViewerSmoke.Child(this, e.Args[1..]);
+            return;
+        }
         var smokeTest = Array.IndexOf(e.Args, "--smoke-test") >= 0;
         var single = Array.IndexOf(e.Args, "--screenshot");
         var gallery = Array.IndexOf(e.Args, "--screenshot-dir");
@@ -59,7 +64,12 @@ public partial class App : Application
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
             window.ContentRendered += (_, _) => Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(() =>
             {
-                try { ShellSmoke.Run(window, model, screenshot, directory); Shutdown(0); }
+                try
+                {
+                    ShellSmoke.Run(window, model, screenshot, directory);
+                    ViewerSmoke.Run(window, model, directory);
+                    Shutdown(0);
+                }
                 catch (Exception ex) { Console.Error.WriteLine(ex); Trace.TraceError(ex.ToString()); Shutdown(1); }
             }));
         }

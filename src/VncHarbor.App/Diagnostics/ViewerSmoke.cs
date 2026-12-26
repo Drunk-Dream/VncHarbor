@@ -1,0 +1,289 @@
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Security;
+using System.Security.Cryptography;
+using System.Text;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Threading;
+using VncHarbor.Core;
+
+namespace VncHarbor.App;
+
+// Run from the extracted apphost. The synthetic child never opens a socket or reads a vault.
+internal static class ViewerSmoke
+{
+    private static string Digest(string? value) => value == null ? "absent" :
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
+
+    public static void Child(App app, string[] args)
+    {
+        string? Env(string key) => Environment.GetEnvironmentVariable(key);
+        if (Digest(Env("VNC_PASSWORD")) != Env("TEST_PASSWORD_DIGEST") ||
+            Digest(Env("VNC_USERNAME")) != Env("TEST_USER_DIGEST") ||
+            string.Join(" ", args) != Env("TEST_ARGUMENTS"))
+        {
+            app.Shutdown(3);
+            return;
+        }
+        var window = new Window { Title = "Synthetic Viewer", Width = 320, Height = 160 };
+        app.MainWindow = window;
+        window.Show();
+    }
+
+    public static void Run(MainWindow window, ShellViewModel shell, string? shots)
+    {
+        var folder = Directory.CreateTempSubdirectory("VncHarbor-viewer-");
+        var installation = new ViewerInstallation(folder.FullName);
+        var vault = new WindowsCredentialStore();
+        var repository = new JsonConnectionRepository(folder.FullName, vault);
+        var a = new ConnectionProfile(Guid.NewGuid(), "Atlas", "atlas.example", Quality: 9, Compression: 0,
+            ViewOnly: true, RememberPassword: true, CredentialId: Guid.NewGuid());
+        var b = new ConnectionProfile(Guid.NewGuid(), "Iris", "iris.example", Username: "operator",
+            RememberPassword: true, CredentialId: Guid.NewGuid());
+        var manual = new ConnectionProfile(Guid.NewGuid(), "Lab", "lab.example", Username: "ignored");
+        var seeds = new[] { Guid.NewGuid().ToString("N"), Guid.NewGuid().ToString("N") };
+        var exe = Environment.ProcessPath!;
+        var children = new List<Process>();
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int launches = 0;
+        bool missing = false;
+        var services = new ViewerSessions(Launch);
+        var profiles = new[] { a, b, manual };
+
+        async Task<ViewerLaunch> Launch(ConnectionProfile profile, CancellationToken token)
+        {
+            launches++;
+            await gate.Task.WaitAsync(token);
+            var index = Array.FindIndex(profiles, p => p.Id == profile.Id);
+            var info = new ProcessStartInfo(exe) { UseShellExecute = false };
+            info.ArgumentList.Add("--smoke-viewer");
+            foreach (var arg in TigerVncArguments.Build(profile)) info.ArgumentList.Add(arg);
+            info.Environment["VNC_USERNAME"] = info.Environment["VNC_PASSWORD"] = "inherited";
+            info.Environment["TEST_PASSWORD_DIGEST"] = Digest(index == 2 || missing ? null : seeds[index]);
+            info.Environment["TEST_USER_DIGEST"] = Digest(index == 1 && !missing ? "operator" : null);
+            info.Environment["TEST_ARGUMENTS"] = index == 0
+                ? "-AutoSelect=0 -QualityLevel=9 -CustomCompressLevel=1 -CompressLevel=0 -ViewOnly=1 atlas.example::5900"
+                : index == 1 ? "iris.example::5900" : "lab.example::5900";
+            var result = ViewerLauncher.StartChild(info, profile, vault);
+            children.Add(Process.GetProcessById(result.Process!.Id));
+            Require(!info.Environment.ContainsKey("VNC_PASSWORD") && !info.Environment.ContainsKey("VNC_USERNAME"),
+                "Child credentials retained by StartInfo");
+            return result;
+        }
+
+        void Sync()
+        {
+            window.Dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+            window.UpdateLayout();
+        }
+        void Wait(Func<bool> ready, string message)
+        {
+            var clock = Stopwatch.StartNew();
+            do
+            {
+                Sync();
+                if (ready()) return;
+                Thread.Sleep(25);
+            } while (clock.Elapsed.TotalSeconds < 8);
+            throw new InvalidOperationException(message);
+        }
+        void Shot(FrameworkElement root, string name)
+        {
+            Sync();
+            if (shots != null) ShellSmoke.Save(root, Path.Combine(shots, name + ".png"));
+        }
+        void Open(Guid id, bool keyboard = false)
+        {
+            var list = window.ConnectionList;
+            list.SelectedItem = list.Items.Cast<ConnectionTile>().Single(t => t.Profile.Id == id);
+            Sync();
+            var row = (ListBoxItem)list.ItemContainerGenerator.ContainerFromItem(list.SelectedItem);
+            row.Focus();
+            if (keyboard)
+                row.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(row)!,
+                    Environment.TickCount, Key.Enter) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+            else
+                list.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
+                    { RoutedEvent = Control.MouseDoubleClickEvent, Source = row });
+        }
+
+        try
+        {
+            var data = repository.Load();
+            for (int i = 0; i < 2; ++i)
+            {
+                using var secret = new SecureString();
+                foreach (var c in seeds[i]) secret.AppendChar(c);
+                data = data.WithConnection(profiles[i]);
+                repository.Save(data, secret);
+            }
+            repository.Save(data.WithConnection(manual));
+            var fake = Path.Combine(folder.FullName, "vncviewer.exe");
+            File.Copy(exe, fake);
+            installation.Save(fake);
+            var real = new ViewerLauncher(installation, vault);
+            using var rejected = new ViewerSessions(real.StartAsync);
+            var model = new ShellViewModel(repository, rejected, installation: installation);
+            window.DataContext = model;
+            shell.SelectTheme.Execute(ShellViewModel.LightTheme);
+            window.Width = 800;
+            window.Height = 570;
+            Sync();
+            Open(a.Id);
+            Wait(() => model.Notice.Contains("unverified"), "Unverified executable was not rejected");
+            Shot(window.Shell, "18-missing-light");
+            CheckSettings(window, shell, installation, Sync, Wait, Shot);
+
+            model = new ShellViewModel(repository, services);
+            window.DataContext = model;
+            Sync();
+            Open(a.Id);
+            Open(a.Id);
+            Require(launches == 1 && model.Selected?.State == "Starting", "Starting double click was not suppressed");
+            Shot(window.Shell, "21-starting-dark");
+            gate.SetResult();
+            Wait(() => services.State(a.Id) == ViewerState.Open, "Password-only Viewer did not open");
+            var first = children.Single();
+            first.Refresh();
+            var hwnd = first.MainWindowHandle;
+            Require(hwnd != 0 && first.MainWindowTitle == "Synthetic Viewer", "Wrong Viewer window");
+            ShowWindowAsync(hwnd, 6);
+            Wait(() => IsIconic(hwnd), "Minimize failed");
+            window.Activate();
+            Open(a.Id);
+            Wait(() => !IsIconic(hwnd), "Existing Viewer was not restored");
+            Require(launches == 1, "Restore created a second Viewer");
+            Console.WriteLine($"Viewer restored. Foreground granted by Windows: {GetForegroundWindow() == hwnd}.");
+
+            model.ChangeView.Execute(ShellViewModel.ListMode);
+            Open(b.Id, keyboard: true);
+            Wait(() => services.State(b.Id) == ViewerState.Open, "Username/password Viewer did not open");
+            Open(manual.Id);
+            Wait(() => services.State(manual.Id) == ViewerState.Open, "Manual mode inherited credentials");
+            Require(model.Items.All(t => t.IsOpen && t.Profile.LastConnected != null), "Live state lost across sort");
+            var second = children[1];
+            second.CloseMainWindow();
+            Wait(() => services.State(b.Id) == ViewerState.Closed, "Close did not release session");
+            vault.DeletePassword(b.Id, b.CredentialId!.Value);
+            missing = true;
+            Open(b.Id);
+            Wait(() => services.State(b.Id) == ViewerState.Open, "Reconnect failed after credential removal");
+            Require(model.Notice.Contains(ICredentialStore.ManualFallback), "Manual fallback not reported");
+            Shot(window.Shell, "22-fallback-dark");
+            shell.SelectTheme.Execute(ShellViewModel.LightTheme);
+            model.ChangeView.Execute(ShellViewModel.CardMode);
+            Shot(window.Shell, "23-fallback-light");
+
+            services.Dispose();
+            services = new ViewerSessions(Launch);
+            Require(!first.HasExited, "Manager closed Viewer");
+            services.Recover([a.Id, b.Id, manual.Id], _ => false);
+            Require(services.State(a.Id) == ViewerState.Closed, "Recovered untrusted image");
+            services.Recover([Guid.NewGuid()], p => p == exe);
+            services.Recover([a.Id, b.Id, manual.Id], p => p == exe);
+            Require(profiles.All(p => services.State(p.Id) == ViewerState.Open), "Window association recovery failed");
+            ShowWindowAsync(hwnd, 6);
+            Wait(() => IsIconic(hwnd), "Recovered minimize failed");
+            services.OpenAsync(a).GetAwaiter().GetResult();
+            Wait(() => !IsIconic(hwnd), "Recovered Viewer not activated");
+            Require(launches == 4, "Unexpected child count");
+            CheckFailures(a, repository);
+            CheckOfficial(folder.FullName);
+            Console.WriteLine("Viewer checks passed: double click, Enter, A/B isolation, manual, fallback, restore, close, reconnect and recovery.");
+        }
+        finally
+        {
+            window.DataContext = shell;
+            services.Dispose();
+            foreach (var child in children)
+            {
+                if (!child.HasExited && (!child.CloseMainWindow() || !child.WaitForExit(2000))) child.Kill();
+                child.Dispose();
+            }
+            foreach (var profile in new[] { a, b }) vault.DeletePassword(profile.Id, profile.CredentialId!.Value);
+            folder.Delete(true);
+        }
+    }
+
+    private static void CheckSettings(MainWindow window, ShellViewModel shell, ViewerInstallation installation,
+        Action sync, Action<Func<bool>, string> wait, Action<FrameworkElement, string> shot)
+    {
+        var menu = window.AppearanceButton.ContextMenu!.Items.OfType<MenuItem>().Single(i => Equals(i.Header, "TigerVNC Viewer…"));
+        var original = installation.ManualPath();
+        Exception? failure = null;
+        var visited = false;
+        window.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(() =>
+        {
+            var dialog = window.OwnedWindows.OfType<ViewerDialog>().SingleOrDefault();
+            try
+            {
+                Require(dialog != null, "Settings menu did not open");
+                wait(() => dialog!.BrowseButton.IsEnabled, "Settings verification timeout");
+                Require(!dialog!.SaveButton.IsEnabled && dialog.Feedback.Text.Contains("Cannot verify") &&
+                    dialog.Location.ActualWidth > 200 && dialog.BrowseButton.Focusable, "Invalid path UI");
+                shot(dialog.Root, "19-settings-light");
+                shell.SelectTheme.Execute(ShellViewModel.DarkTheme);
+                sync();
+                shot(dialog.Root, "20-settings-dark");
+                visited = true;
+            }
+            catch (Exception ex) { failure = ex; }
+            finally { dialog?.Close(); }
+        }));
+        menu.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent, menu));
+        if (failure != null) throw failure;
+        Require(visited && installation.ManualPath() == original, "Cancel changed Viewer selection");
+    }
+
+    private static void CheckFailures(ConnectionProfile profile, JsonConnectionRepository repository)
+    {
+        int attempts = 0;
+        using var failures = new ViewerSessions((_, _) =>
+        {
+            if (++attempts == 1) throw new OperationCanceledException();
+            throw new InvalidOperationException("Internal diagnostic");
+        });
+        var shell = new ShellViewModel(repository, failures);
+        var entry = shell.Items.Single(t => t.Profile.Id == profile.Id);
+        shell.OpenAsync(entry.Profile).GetAwaiter().GetResult();
+        Require(entry.State == "Closed" && shell.Notice.Contains("canceled"), "Cancel did not release reservation");
+        shell.OpenAsync(entry.Profile).GetAwaiter().GetResult();
+        Require(attempts == 2 && entry.State == "Closed" && shell.Notice.Contains("Could not start") &&
+            !shell.Notice.Contains("Internal diagnostic"), "Launch failure or unsafe notice");
+    }
+
+    private static void CheckOfficial(string directory)
+    {
+        var path = Environment.GetEnvironmentVariable("VNCHARBOR_TEST_VIEWER");
+        if (string.IsNullOrEmpty(path))
+        {
+            Console.WriteLine("Official Viewer not supplied. Binary checks not run.");
+            return;
+        }
+        using var direct = ViewerInstallation.Find(path) ?? throw new InvalidOperationException("Unexpected official Viewer digest");
+        var shim = Path.Combine(directory, "vncviewer.shim");
+        File.WriteAllText(shim, $"path = \"{path}\"\nargs = --ignored");
+        using var detected = ViewerInstallation.Detect([(Path.ChangeExtension(shim, ".exe"), "PATH")]);
+        Require(detected?.Source == "Scoop" && detected.FileName == direct.FileName, "Shim target not resolved");
+        var profile = new ConnectionProfile(Guid.NewGuid(), "Test", "::1", Quality: 0, Compression: 9, ViewOnly: false);
+        var info = new ProcessStartInfo(direct.FileName) { UseShellExecute = false, WorkingDirectory = Environment.SystemDirectory };
+        foreach (var arg in TigerVncArguments.Build(profile).SkipLast(1)) info.ArgumentList.Add(arg);
+        // v1.16.2 returns immediately from argument parsing. No address, no network.
+        info.ArgumentList.Add("--version");
+        using var child = ViewerLauncher.StartChild(info, profile, new WindowsCredentialStore()).Process!;
+        Require(child.WaitForExit(10000) && child.ExitCode == 0, "Official Viewer rejected options");
+        Console.WriteLine("TigerVNC 1.16.2 x64 verified. Scoop resolution and official parameter parsing with --version passed.");
+    }
+
+    private static void Require(bool ok, string error)
+    {
+        if (!ok) throw new InvalidOperationException(error);
+    }
+
+    [DllImport("user32.dll")] private static extern bool IsIconic(nint hwnd);
+    [DllImport("user32.dll")] private static extern bool ShowWindowAsync(nint hwnd, int command);
+    [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
+}

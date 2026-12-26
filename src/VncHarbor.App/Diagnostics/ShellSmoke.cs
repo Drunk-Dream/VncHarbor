@@ -584,7 +584,7 @@ internal static class ShellSmoke
                 "Responsive new connection command");
     }
 
-    private static void Save(FrameworkElement root,string path)
+    internal static void Save(FrameworkElement root,string path)
     {
         var dpi = VisualTreeHelper.GetDpi(root);
         var bitmap = new RenderTargetBitmap((int)Math.Ceiling(root.ActualWidth*dpi.DpiScaleX),
