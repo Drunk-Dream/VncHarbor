@@ -73,13 +73,13 @@ internal static class PreviewUiSmoke
             var tileA = Tile(model,a.Id);
             window.ConnectionList.SelectedItem = tileA;
             Require(model.Items.All(t => t.PreviewImage is null && t.PreviewTime is null),"New connection unexpectedly has a preview");
-            Require(store.Save(a,first) && store.Save(b,second),"Synthetic preview persistence failed");
+            Require(store.Save(a,first) == PreviewStatus.Saved && store.Save(b,second) == PreviewStatus.Saved,"Synthetic preview persistence failed");
             Sync();
             Require(ReferenceEquals(model.Selected,tileA) && ReferenceEquals(Tile(model,a.Id),tileA) &&
                     tileA.PreviewTime == firstTime && Tile(model,b.Id).PreviewTime == laterTime &&
                     Tile(model,c.Id).PreviewImage is null,"Preview event changed selection or another connection");
             var original = tileA.PreviewImage;
-            Require(!store.Save(a,new PreviewSnapshot(Png:[0,1,2,3],CapturedAt:laterTime)),
+            Require(store.Save(a,new PreviewSnapshot(Png:[0,1,2,3],CapturedAt:laterTime)) == PreviewStatus.InvalidPng,
                 "Malformed preview was accepted");
             Sync();
             Require(ReferenceEquals(tileA.PreviewImage,original) && tileA.PreviewTime == firstTime,
@@ -114,7 +114,7 @@ internal static class PreviewUiSmoke
                 store.Load(b) is null && store.Load(replacement) is null &&
                 Tile(model,b.Id).PreviewImage is null,
                 "Editing the endpoint retained its old desktop");
-            Require(store.Save(replacement,second) && store.Load(replacement) is not null && store.Load(b) is null,
+            Require(store.Save(replacement,second) == PreviewStatus.Saved && store.Load(replacement) is not null && store.Load(b) is null,
                 "Preview was not bound to the edited endpoint/account");
             Sync();
             Require(Tile(model,b.Id).PreviewImage is not null,"Edited endpoint did not receive its own frame");

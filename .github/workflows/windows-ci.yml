@@ -95,30 +95,42 @@ jobs:
           REQUIRE_REAL_VIEWER: ${{ github.event_name == 'workflow_dispatch' && inputs.require_real_viewer }}
         shell: pwsh
         run: |
-          $viewer = Join-Path $env:RUNNER_TEMP 'vncviewer64-1.16.2.exe'
-          $name = 'project/tigervnc/stable/1.16.2/vncviewer64-1.16.2.exe'
-          foreach ($site in 'downloads.sourceforge.net', 'pilotfiber.dl.sourceforge.net', 'netix.dl.sourceforge.net') {
-            curl.exe -fsSL --max-time 40 --proto '=https' "https://$site/$name" -o $viewer
-            if ($LASTEXITCODE -ne 0) { continue }
-            $header = Get-Content -LiteralPath $viewer -AsByteStream -TotalCount 2
-            if (($header -join ',') -ne '77,90') {
-              Write-Warning "$site did not return a Windows executable."
-              continue
+          function Get-OfficialViewer([string] $version, [string] $expected) {
+            $viewer = Join-Path $env:RUNNER_TEMP "vncviewer64-$version.exe"
+            $name = "project/tigervnc/stable/$version/vncviewer64-$version.exe"
+            foreach ($site in 'downloads.sourceforge.net', 'pilotfiber.dl.sourceforge.net', 'netix.dl.sourceforge.net') {
+              curl.exe -fsSL --max-time 40 --proto '=https' "https://$site/$name" -o $viewer
+              if ($LASTEXITCODE -ne 0) { continue }
+              $header = Get-Content -LiteralPath $viewer -AsByteStream -TotalCount 2
+              if (($header -join ',') -ne '77,90') {
+                Write-Warning "$site did not return a Windows executable."
+                continue
+              }
+              # CI-only versions and digests; application discovery and upgrades
+              # do not use this release allowlist.
+              $hash = (Get-FileHash -LiteralPath $viewer -Algorithm SHA256).Hash
+              if ($hash -ne $expected) {
+                Write-Warning "$site returned an unexpected fixture digest; not executing."
+                continue
+              }
+              Write-Host "Viewer fixture $version SHA256: $hash"
+              return $viewer
             }
-            # This CI-only fixture has a fixed version and digest. Application
-            # discovery and upgrades do not use this hash or a release allowlist.
-            $hash = (Get-FileHash -LiteralPath $viewer -Algorithm SHA256).Hash
-            if ($hash -ne '58396D99556026DA6B906C9ED51AD6CB5C840CC3FB65E53653C52CA5A80BFAD9') {
-              Write-Warning "$site returned an unexpected fixed test fixture digest; not executing."
-              continue
-            }
-            Write-Host "Viewer fixture SHA256: $hash"
-            "VNCHARBOR_TEST_VIEWER=$viewer" >> $env:GITHUB_ENV
+            return $null
+          }
+          $primary = Get-OfficialViewer '1.16.2' '58396D99556026DA6B906C9ED51AD6CB5C840CC3FB65E53653C52CA5A80BFAD9'
+          if (!$primary) {
+            if ($env:REQUIRE_REAL_VIEWER -eq 'true') { throw "The official Viewer fixture is required for this run." }
+            Write-Warning "SourceForge unavailable. Official Viewer and real loopback checks not run."
             exit 0
           }
-          if ($env:REQUIRE_REAL_VIEWER -eq 'true') { throw "The official Viewer fixture is required for this run." }
-          Write-Warning "SourceForge unavailable. Official Viewer and real loopback checks not run."
-          exit 0
+          "VNCHARBOR_TEST_VIEWER=$primary" >> $env:GITHUB_ENV
+          # Exercise the oldest automatic-auth-supported version in the second
+          # isolated session without doubling the number of real connections.
+          # Official SourceForge 1.13.1 Viewer-only Windows x64 release digest.
+          $legacy = Get-OfficialViewer '1.13.1' 'BBF0D86FAF66CBCBCE36D6B71D97EBCB7F357E7F54068D3AD5CCB7952B742F89'
+          if ($legacy) { "VNCHARBOR_TEST_LEGACY_VIEWER=$legacy" >> $env:GITHUB_ENV }
+          else { Write-Warning "Legacy Viewer fixture unavailable; both loopback endpoints use the primary release." }
       - name: Build isolated RFB test fixture
         if: env.VNCHARBOR_TEST_VIEWER != ''
         run: dotnet build tests/VncHarbor.RfbFixture/VncHarbor.RfbFixture.csproj -c Release
@@ -179,6 +191,7 @@ jobs:
                   @($auth | Where-Object { $_ -eq 'AUTH_OK B' }).Count -ne 1 -or
                   @($auth | Where-Object { $_ -eq 'FRAME_OK A' }).Count -ne 2 -or
                   @($auth | Where-Object { $_ -eq 'FRAME_OK B' }).Count -ne 1 -or
+                  @($auth | Where-Object { $_ -eq 'STATIC_IDLE B' }).Count -lt 1 -or
                   @($auth | Where-Object { $_ -like 'AUTH_REJECTED*' }).Count -ne 0 -or $peerExitedEarly) {
                 throw "Independent loopback peer did not confirm exactly two A handshakes and one B handshake with framebuffer traffic."
               }

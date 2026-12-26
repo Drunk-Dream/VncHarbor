@@ -69,25 +69,74 @@ internal sealed class ViewerWindow(Process process, string image)
     // dialogs do not have that caption or a resizable desktop window.
     // A PID with multiple visible UI windows is ambiguous: retain the old preview.
     // FLTK also creates a shown, zero/one-pixel timer HWND, which has no UI.
-    public nint DesktopHandle()
+    internal readonly record struct DesktopInspection(nint Handle, PreviewObservation Observation);
+
+    public nint DesktopHandle() => InspectDesktop(includeMetrics: false).Handle;
+
+    internal DesktopInspection InspectDesktop(bool includeMetrics = true)
     {
+        int visible = 0, timers = 0;
+        nint first = 0, found = 0;
+        PreviewStatus other = PreviewStatus.None;
+        int rejectionHr = 0;
+        DesktopInspection Result(PreviewStatus status, nint handle = 0, int hr = 0)
+        {
+            int width = 0, height = 0, dpi = 0;
+            if (includeMetrics && first != 0)
+            {
+                try
+                {
+                    if (Owned(first))
+                    {
+                        if (GetWindowRect(first, out var bounds))
+                        {
+                            width = bounds.Right - bounds.Left;
+                            height = bounds.Bottom - bounds.Top;
+                        }
+                        dpi = (int)GetDpiForWindow(first);
+                    }
+                }
+                catch (Exception) { /* Optional diagnostic metadata must not block capture. */ }
+            }
+            return new(handle, new(status, PreviewStage.Window, hr, width, height, dpi,
+                visible, timers, other));
+        }
         try
         {
-            if (!Matches()) return 0;
-            nint found = 0;
-            int visible = 0;
-            EnumWindows((hwnd, _) =>
+            if (!Matches()) return Result(PreviewStatus.ProcessMismatch);
+            int enumerationHr = 0;
+            bool completed = EnumWindows((hwnd, _) =>
             {
-                if (!Owned(hwnd) || IsTimerInfrastructure(hwnd)) return true;
-                visible++;
-                if (visible > 1) return false;
-                if (DesktopWindow(hwnd)) found = hwnd;
-                return true;
+                try
+                {
+                    if (!Owned(hwnd)) return true;
+                    if (IsTimerInfrastructure(hwnd)) { timers++; return true; }
+                    if (++visible == 1) first = hwnd;
+                    var reason = DesktopWindowReason(hwnd, out int hr);
+                    if (reason == PreviewStatus.Ready) found = hwnd;
+                    else if (other == PreviewStatus.None) { other = reason; rejectionHr = hr; }
+                    // More than one interactive window is always rejected.
+                    // Inspect a bounded number of extras for diagnosis.
+                    return visible < 16;
+                }
+                catch (Exception ex) { enumerationHr = ex.HResult; return false; }
             }, 0);
-            return visible == 1 && found != 0 && Matches() && Owned(found) &&
-                DesktopWindow(found) ? found : 0;
+            if (enumerationHr != 0) return Result(PreviewStatus.EnumerationFailed, hr: enumerationHr);
+            if (visible > 1) return Result(PreviewStatus.AmbiguousWindows, hr: rejectionHr);
+            if (!completed) return Result(PreviewStatus.EnumerationFailed);
+            if (visible == 0) return Result(PreviewStatus.NoVisibleWindow);
+            if (found == 0) return Result(other, hr: rejectionHr);
+            if (!Matches() || !Owned(found)) return Result(PreviewStatus.IdentityChanged);
+            var final = DesktopWindowReason(found, out int finalHr);
+            return final == PreviewStatus.Ready ? Result(PreviewStatus.Ready, found) : Result(final, hr: finalHr);
         }
-        catch (Exception) { return 0; }
+        catch (Exception ex)
+        {
+            // Even diagnostic metadata retrieval cannot turn a rejection into
+            // permission to capture; exceptions remain a fail-closed decision.
+            return new(0, new(PreviewStatus.ProcessMetadataUnavailable, PreviewStage.Window,
+                ex.HResult, Visible: visible, Timers: timers, OtherWindow: other));
+        }
     }
 
     // Actual TigerVNC on Windows uses FLTK's message timer. In FLTK 1.3
@@ -116,19 +165,26 @@ internal sealed class ViewerWindow(Process process, string image)
     [StructLayout(LayoutKind.Sequential)]
     private struct Rect { public int Left, Top, Right, Bottom; }
 
-    private static bool DesktopWindow(nint hwnd)
+    private static PreviewStatus DesktopWindowReason(nint hwnd, out int hr)
     {
-        if (!IsWindowEnabled(hwnd) || IsIconic(hwnd) || GetWindow(hwnd, 4) != 0) return false; // GW_OWNER
-        if (DwmGetWindowAttribute(hwnd, 14, out int cloaked, sizeof(int)) != 0 || cloaked != 0) return false;
+        hr = 0;
+        if (!IsWindowEnabled(hwnd)) return PreviewStatus.Disabled;
+        if (IsIconic(hwnd)) return PreviewStatus.Minimized;
+        if (GetWindow(hwnd, 4) != 0) return PreviewStatus.OwnedWindow; // GW_OWNER
+        hr = DwmGetWindowAttribute(hwnd, 14, out int cloaked, sizeof(int));
+        if (hr != 0) return PreviewStatus.CloakQueryFailed;
+        if (cloaked != 0) return PreviewStatus.Cloaked;
         var cls = new StringBuilder(128);
         var caption = new StringBuilder(512);
-        if (GetClassName(hwnd, cls, cls.Capacity) == 0 ||
-            !StringComparer.OrdinalIgnoreCase.Equals(cls.ToString(), "vncviewer") ||
-            GetWindowText(hwnd, caption, caption.Capacity) == 0 ||
-            !DesktopCaption(caption.ToString())) return false;
+        if (GetClassName(hwnd, cls, cls.Capacity) == 0) return PreviewStatus.WindowClassUnavailable;
+        if (StringComparer.Ordinal.Equals(cls.ToString(), "FLTimer")) return PreviewStatus.UnverifiedTimer;
+        if (!StringComparer.OrdinalIgnoreCase.Equals(cls.ToString(), "vncviewer")) return PreviewStatus.UnexpectedClass;
+        if (GetWindowText(hwnd, caption, caption.Capacity) == 0) return PreviewStatus.CaptionUnavailable;
+        if (!DesktopCaption(caption.ToString())) return PreviewStatus.CaptionMismatch;
         long style = GetWindowLongPtr(hwnd, -16).ToInt64();
         return (style & 0x00040000L) != 0 || // WS_THICKFRAME
-            (style & 0x80000000L) != 0 && (style & 0x00c00000L) == 0; // full screen popup without caption
+            (style & 0x80000000L) != 0 && (style & 0x00c00000L) == 0 // fullscreen popup
+            ? PreviewStatus.Ready : PreviewStatus.UnexpectedStyle;
     }
 
     private static bool DesktopCaption(string caption)
@@ -179,6 +235,7 @@ internal sealed class ViewerWindow(Process process, string image)
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(nint hwnd);
     [DllImport("user32.dll")] private static extern nint GetWindow(nint hwnd, uint command);
     [DllImport("user32.dll")] private static extern bool GetWindowRect(nint hwnd, out Rect bounds);
+    [DllImport("user32.dll")] private static extern uint GetDpiForWindow(nint hwnd);
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] private static extern nint GetWindowLongPtr(nint hwnd, int index);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(nint hwnd, StringBuilder name, int capacity);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(nint hwnd, StringBuilder text, int capacity);

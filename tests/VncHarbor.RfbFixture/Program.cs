@@ -8,7 +8,7 @@ using System.Text;
 // accepts two synthetic VncAuth credentials. Never built into the manager ZIP.
 if (args.Length != 1) throw new ArgumentException("Expected a readiness file.");
 using var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(4));
-var endpoints = new[] { new Fixture("A", "SmokeA12", 216, 52, 48), new Fixture("B", "SmokeB34", 35, 91, 217) };
+var endpoints = new[] { new Fixture("A", "SmokeA12", 216, 52, 48, 320, 200, false), new Fixture("B", "SmokeB34", 35, 91, 217, 1280, 720, true) };
 try
 {
     foreach (var endpoint in endpoints) endpoint.Listener.Start();
@@ -20,10 +20,9 @@ try
 catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
 finally { foreach (var endpoint in endpoints) endpoint.Listener.Stop(); }
 
-sealed class Fixture(string name, string password, byte red, byte green, byte blue)
+sealed class Fixture(string name, string password, byte red, byte green, byte blue, int width, int height, bool quiet)
 {
     public TcpListener Listener { get; } = new(IPAddress.Loopback, 0);
-    private const int Width = 320, Height = 200;
 
     public async Task RunAsync(CancellationToken token)
     {
@@ -70,13 +69,13 @@ sealed class Fixture(string name, string password, byte red, byte green, byte bl
         // 32-bit little-endian true color. Honor later SetPixelFormat requests.
         byte[] format = [32, 24, 0, 1, 0, 255, 0, 255, 0, 255, 16, 8, 0, 0, 0, 0];
         var init = new byte[24];
-        U16(init, 0, Width); U16(init, 2, Height);
+        U16(init, 0, width); U16(init, 2, height);
         format.CopyTo(init, 4);
         var desktop = Encoding.ASCII.GetBytes("VncHarbor fixture " + name);
         U32(init, 20, desktop.Length);
         await WriteAsync(init);
         await WriteAsync(desktop);
-        bool firstFrame = true;
+        bool firstFrame = true, idleReported = false;
 
         while (!token.IsCancellationRequested)
         {
@@ -97,9 +96,16 @@ sealed class Fixture(string name, string password, byte red, byte green, byte bl
                     var request = await ReadAsync(9);
                     int x = BinaryPrimitives.ReadUInt16BigEndian(request.AsSpan(1));
                     int y = BinaryPrimitives.ReadUInt16BigEndian(request.AsSpan(3));
-                    int w = Math.Min(Width - x, BinaryPrimitives.ReadUInt16BigEndian(request.AsSpan(5)));
-                    int h = Math.Min(Height - y, BinaryPrimitives.ReadUInt16BigEndian(request.AsSpan(7)));
+                    int w = Math.Min(width - x, BinaryPrimitives.ReadUInt16BigEndian(request.AsSpan(5)));
+                    int h = Math.Min(height - y, BinaryPrimitives.ReadUInt16BigEndian(request.AsSpan(7)));
                     if (w <= 0 || h <= 0) throw new InvalidDataException("Invalid fixture rectangle.");
+                    // A static desktop holds an incremental request until damage.
+                    // Still answer explicit non-incremental refreshes and format changes.
+                    if (quiet && !firstFrame && request[0] != 0)
+                    {
+                        if (!idleReported) { Console.WriteLine("STATIC_IDLE " + name); idleReported = true; }
+                        break;
+                    }
                     // Raw is required by RFB and works independently of negotiated
                     // compression preferences. Distinct colors expose cross-account capture.
                     var pixel = Pixel(format, red, green, blue);
