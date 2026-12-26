@@ -139,6 +139,7 @@ internal static class ViewerSmoke
 
             model = new ShellViewModel(repository, services);
             window.DataContext = model;
+            window.Adapt(window.Shell.ActualWidth);
             Sync();
             Open(a.Id);
             Open(a.Id);
@@ -156,11 +157,14 @@ internal static class ViewerSmoke
             Open(a.Id);
             Wait(() => !IsIconic(hwnd), "Existing Viewer was not restored");
             Require(launches == 1, "Restore created a second Viewer");
-            Console.WriteLine($"Viewer restored. Foreground granted by Windows: {GetForegroundWindow() == hwnd}.");
+            var foreground = GetForegroundWindow() == hwnd;
+            Require(foreground || model.Notice.Contains("taskbar"), "Activation denied without feedback");
+            Console.WriteLine($"Viewer restored. Foreground granted by Windows: {foreground}.");
 
             model.ChangeView.Execute(ShellViewModel.ListMode);
             Open(b.Id, keyboard: true);
             Wait(() => services.State(b.Id) == ViewerState.Open, "Username/password Viewer did not open");
+            Require(model.Selected?.Profile.Id == b.Id && model.Items.First().Profile.Id == b.Id, "Recent sort lost selection");
             Open(manual.Id);
             Wait(() => services.State(manual.Id) == ViewerState.Open, "Manual mode inherited credentials");
             Require(model.Items.All(t => t.IsOpen && t.Profile.LastConnected != null), "Live state lost across sort");
@@ -182,7 +186,9 @@ internal static class ViewerSmoke
             Require(!first.HasExited, "Manager closed Viewer");
             services.Recover([a.Id, b.Id, manual.Id], _ => false);
             Require(services.State(a.Id) == ViewerState.Closed, "Recovered untrusted image");
-            services.Recover([Guid.NewGuid()], p => p == exe);
+            var unknown = Guid.NewGuid();
+            services.Recover([unknown], p => p == exe);
+            Require(services.State(unknown) == ViewerState.Closed, "Recovered unrelated window");
             services.Recover([a.Id, b.Id, manual.Id], p => p == exe);
             Require(profiles.All(p => services.State(p.Id) == ViewerState.Open), "Window association recovery failed");
             ShowWindowAsync(hwnd, 6);

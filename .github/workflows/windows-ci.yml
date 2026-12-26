@@ -68,14 +68,22 @@ jobs:
         shell: pwsh
         run: |
           $viewer = Join-Path $env:RUNNER_TEMP 'vncviewer64-1.16.2.exe'
-          try {
-            Invoke-WebRequest 'https://downloads.sourceforge.net/project/tigervnc/stable/1.16.2/vncviewer64-1.16.2.exe' -OutFile $viewer -TimeoutSec 60
-          } catch {
-            Write-Warning "SourceForge unavailable. Official Viewer binary check not run."
+          $name = 'project/tigervnc/stable/1.16.2/vncviewer64-1.16.2.exe'
+          foreach ($site in 'downloads.sourceforge.net', 'pilotfiber.dl.sourceforge.net', 'netix.dl.sourceforge.net') {
+            curl.exe -fsSL --max-time 40 --proto '=https' "https://$site/$name" -o $viewer
+            if ($LASTEXITCODE -ne 0) { continue }
+            $header = Get-Content -LiteralPath $viewer -AsByteStream -TotalCount 2
+            if (($header -join ',') -ne '77,90') {
+              Write-Warning "$site did not return a Windows executable."
+              continue
+            }
+            # The smoke harness independently verifies the release digest before execution.
+            Write-Host "Viewer SHA256: $((Get-FileHash -LiteralPath $viewer -Algorithm SHA256).Hash)"
+            "VNCHARBOR_TEST_VIEWER=$viewer" >> $env:GITHUB_ENV
             exit 0
           }
-          # The smoke harness will reject a mismatched image before execution.
-          "VNCHARBOR_TEST_VIEWER=$viewer" >> $env:GITHUB_ENV
+          Write-Warning "SourceForge unavailable. Official Viewer binary check not run."
+          exit 0
       - name: Smoke test published UI from clean extraction
         shell: pwsh
         run: |

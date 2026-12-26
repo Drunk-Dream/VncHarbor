@@ -13,6 +13,7 @@ internal sealed class ViewerSessions(Func<ConnectionProfile, CancellationToken, 
     private readonly Dictionary<Guid, ViewerWindow> windows = [];
     private readonly CancellationTokenSource lifetime = new();
 
+    internal const string Waiting = "Waiting for TigerVNC. Check its window or close it to retry.";
     public event Action<Guid, ViewerState, string?>? Changed;
     public ViewerState State(Guid id) => windows.ContainsKey(id) ? ViewerState.Open :
         active.ContainsKey(id) ? ViewerState.Starting : ViewerState.Closed;
@@ -90,7 +91,7 @@ internal sealed class ViewerSessions(Func<ConnectionProfile, CancellationToken, 
                 catch (Exception e) when (e is InvalidOperationException or Win32Exception) { }
                 if (!warned && elapsed.Elapsed.TotalSeconds >= 10)
                 {
-                    Changed?.Invoke(id, ViewerState.Starting, "Waiting for TigerVNC. Check its window or close it to retry.");
+                    Changed?.Invoke(id, ViewerState.Starting, Waiting);
                     warned = true;
                 }
                 await Task.Delay(warned ? 1000 : 120, token);
