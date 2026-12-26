@@ -10,7 +10,7 @@ internal enum ViewerState { Closed, Starting, Open }
 
 // All transitions run on the WPF dispatcher. Reserve the ID before the first await.
 internal sealed class ViewerSessions(Func<ConnectionProfile, CancellationToken, Task<ViewerLaunch>> start,
-    string? directory = null) : IDisposable
+    string? directory = null, PreviewStore? previews = null) : IDisposable
 {
     private readonly Dictionary<Guid, Process?> active = [];
     private readonly Dictionary<Guid, ViewerWindow> windows = [];
@@ -100,6 +100,7 @@ internal sealed class ViewerSessions(Func<ConnectionProfile, CancellationToken, 
                     {
                         windows[id] = window;
                         Changed?.Invoke(id, ViewerState.Open, null);
+                        if (previews != null) _ = CaptureLoopAsync(id, window, token);
                         await process.WaitForExitAsync(token);
                         notice = process.ExitCode == 0 ? null : "TigerVNC exited unexpectedly. Check the connection and retry.";
                         break;
@@ -126,6 +127,38 @@ internal sealed class ViewerSessions(Func<ConnectionProfile, CancellationToken, 
                 Changed?.Invoke(id, ViewerState.Closed, notice);
             }
         }
+    }
+
+    private async Task CaptureLoopAsync(Guid id, ViewerWindow identity, CancellationToken token)
+    {
+        if (previews == null) return;
+        try
+        {
+            // Window discovery may first see an authentication dialog. Do not
+            // start WGC until the actual desktop window is positively identified.
+            await Task.Delay(TimeSpan.FromSeconds(3), token);
+            while (!token.IsCancellationRequested &&
+                windows.TryGetValue(id, out var current) && ReferenceEquals(current, identity))
+            {
+                var hwnd = identity.DesktopHandle();
+                if (hwnd != 0)
+                {
+                    var revision = previews.Revision(id);
+                    try
+                    {
+                        var snapshot = await Task.Run(() => WindowsPreviewCapture.CaptureAsync(identity, hwnd, token), token);
+                        if (!token.IsCancellationRequested && snapshot != null &&
+                            windows.TryGetValue(id, out current) && ReferenceEquals(current, identity) &&
+                            identity.DesktopHandle() == hwnd)
+                            previews.Save(id, snapshot, revision);
+                    }
+                    catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+                    catch (Exception) { /* Capture unavailable: leave the previous local image untouched. */ }
+                }
+                await Task.Delay(TimeSpan.FromSeconds(hwnd == 0 ? 3 : 20), token);
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
     }
 
     public void Dispose()

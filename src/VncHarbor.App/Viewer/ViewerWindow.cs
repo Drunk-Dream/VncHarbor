@@ -50,6 +50,56 @@ internal sealed class ViewerWindow(Process process, string image)
         return true;
     }
 
+    // Upstream vncviewer sets the Windows class to "vncviewer". DesktopWindow
+    // is constructed only after ServerInit (CConn::initDone), and gives itself
+    // the server-name + " - TigerVNC" caption. Login, certificate and failure
+    // dialogs do not have that caption or a resizable desktop window.
+    // A PID with multiple visible windows is ambiguous: retain the old preview.
+    public nint DesktopHandle()
+    {
+        try
+        {
+            if (!Matches()) return 0;
+            nint found = 0;
+            int visible = 0;
+            EnumWindows((hwnd, _) =>
+            {
+                if (!Owned(hwnd)) return true;
+                visible++;
+                if (visible > 1) return false;
+                if (DesktopWindow(hwnd)) found = hwnd;
+                return true;
+            }, 0);
+            return visible == 1 && found != 0 && Matches() && Owned(found) &&
+                DesktopWindow(found) ? found : 0;
+        }
+        catch (Exception) { return 0; }
+    }
+
+    private static bool DesktopWindow(nint hwnd)
+    {
+        if (!IsWindowEnabled(hwnd) || IsIconic(hwnd) || GetWindow(hwnd, 4) != 0) return false; // GW_OWNER
+        if (DwmGetWindowAttribute(hwnd, 14, out int cloaked, sizeof(int)) != 0 || cloaked != 0) return false;
+        var cls = new StringBuilder(128);
+        var caption = new StringBuilder(512);
+        if (GetClassName(hwnd, cls, cls.Capacity) == 0 ||
+            !StringComparer.OrdinalIgnoreCase.Equals(cls.ToString(), "vncviewer") ||
+            GetWindowText(hwnd, caption, caption.Capacity) == 0 ||
+            !DesktopCaption(caption.ToString())) return false;
+        long style = GetWindowLongPtr(hwnd, -16).ToInt64();
+        return (style & 0x00040000L) != 0 || // WS_THICKFRAME
+            (style & 0x80000000L) != 0 && (style & 0x00c00000L) == 0; // full screen popup without caption
+    }
+
+    private static bool DesktopCaption(string caption)
+    {
+        int suffix = caption.LastIndexOf(" - TigerVNC", StringComparison.Ordinal);
+        if (suffix <= 0) return false;
+        string tail = caption[(suffix + " - TigerVNC".Length)..];
+        // Translated keyboard-grabbed parenthesis; base suffix remains TigerVNC.
+        return tail.Length == 0 || tail.StartsWith(" (", StringComparison.Ordinal) && tail.EndsWith(')');
+    }
+
     public bool Activate()
     {
         if (!Locate()) return false;
@@ -83,4 +133,9 @@ internal sealed class ViewerWindow(Process process, string image)
     [DllImport("user32.dll")] private static extern bool IsIconic(nint hwnd);
     [DllImport("user32.dll")] private static extern bool ShowWindowAsync(nint hwnd, int command);
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(nint hwnd);
+    [DllImport("user32.dll")] private static extern nint GetWindow(nint hwnd, uint command);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] private static extern nint GetWindowLongPtr(nint hwnd, int index);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(nint hwnd, StringBuilder name, int capacity);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(nint hwnd, StringBuilder text, int capacity);
+    [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(nint hwnd, int attribute, out int value, int size);
 }
