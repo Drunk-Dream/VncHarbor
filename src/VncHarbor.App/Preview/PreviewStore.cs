@@ -13,7 +13,7 @@ internal sealed class PreviewStore(string appDataDirectory) : IPreviewCleanup
 {
     private readonly string directory = Path.Combine(appDataDirectory, "previews");
     private readonly Dictionary<Guid,long> revisions = [];
-    private const int Magic = 0x31504856; // VHP1
+    private const int Magic = 0x32504856; // VHP2: endpoint/account bound
     private const int MaxBytes = 2 * 1024 * 1024;
     public event Action<Guid,PreviewSnapshot?>? Changed;
 
@@ -44,13 +44,14 @@ internal sealed class PreviewStore(string appDataDirectory) : IPreviewCleanup
         catch (Exception) { return false; }
     }
 
-    public PreviewSnapshot? Load(Guid id)
+    public PreviewSnapshot? Load(ConnectionProfile profile)
     {
         try
         {
-            using var stream = File.OpenRead(FilePath(id));
+            using var stream = File.OpenRead(FilePath(profile.Id));
             using var reader = new BinaryReader(stream);
-            if (reader.ReadInt32() != Magic) return null;
+            if (reader.ReadInt32() != Magic ||
+                !reader.ReadBytes(32).SequenceEqual(Convert.FromHexString(ConnectionAccount.Digest(profile)))) return null;
             var timestamp = new DateTimeOffset(reader.ReadInt64(), TimeSpan.Zero);
             var length = reader.ReadInt32();
             if (length is <= 0 or > MaxBytes || stream.Length - stream.Position != length) return null;
@@ -60,8 +61,9 @@ internal sealed class PreviewStore(string appDataDirectory) : IPreviewCleanup
         catch (Exception) { return null; }
     }
 
-    public bool Save(Guid id, PreviewSnapshot snapshot, long? expectedRevision = null)
+    public bool Save(ConnectionProfile profile, PreviewSnapshot snapshot, long? expectedRevision = null)
     {
+        var id = profile.Id;
         if (expectedRevision is long revision && Revision(id) != revision) return false;
         if (!Valid(snapshot.Png)) return false;
         Directory.CreateDirectory(directory);
@@ -73,6 +75,7 @@ internal sealed class PreviewStore(string appDataDirectory) : IPreviewCleanup
             {
                 using var writer = new BinaryWriter(stream);
                 writer.Write(Magic);
+                writer.Write(Convert.FromHexString(ConnectionAccount.Digest(profile)));
                 writer.Write(snapshot.CapturedAt.UtcTicks);
                 writer.Write(snapshot.Png.Length);
                 writer.Write(snapshot.Png);

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using VncHarbor.Core;
 
 namespace VncHarbor.App;
 
@@ -28,11 +29,11 @@ internal sealed class ViewerWindow(Process process, string image)
     // No command lines, target addresses, secrets or properties left on foreign HWNDs.
     internal sealed record Ticket(Guid Id, int Pid, string Fingerprint);
 
-    public Ticket? Snapshot(Guid id)
+    public Ticket? Snapshot(ConnectionProfile profile)
     {
         if (!Locate()) return null;
-        var key = FormattableString.Invariant($"{id:N}/{pid}/{started}/{image.ToUpperInvariant()}/{window}");
-        return new Ticket(id, pid, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key))));
+        var key = FormattableString.Invariant($"{profile.Id:N}/{ConnectionAccount.Digest(profile)}/{pid}/{started}/{image.ToUpperInvariant()}/{window}");
+        return new Ticket(profile.Id, pid, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key))));
     }
 
     public bool Locate()
@@ -93,9 +94,11 @@ internal sealed class ViewerWindow(Process process, string image)
 
     private static bool DesktopCaption(string caption)
     {
-        int suffix = caption.LastIndexOf(" - TigerVNC", StringComparison.Ordinal);
+        int suffix = caption.LastIndexOf("TigerVNC", StringComparison.Ordinal);
         if (suffix <= 0) return false;
-        string tail = caption[(suffix + " - TigerVNC".Length)..];
+        string prefix = caption[..suffix].TrimEnd();
+        if (prefix.Length == 0 || prefix[^1] is not ('-' or '–' or '—')) return false;
+        string tail = caption[(suffix + "TigerVNC".Length)..];
         // Translated keyboard-grabbed parenthesis; base suffix remains TigerVNC.
         return tail.Length == 0 || tail.StartsWith(" (", StringComparison.Ordinal) && tail.EndsWith(')');
     }
@@ -107,7 +110,7 @@ internal sealed class ViewerWindow(Process process, string image)
         return Owned(window) && SetForegroundWindow(window);
     }
 
-    public static ViewerLaunch? Recover(Ticket ticket, Func<string, bool> trusted)
+    public static ViewerLaunch? Recover(Ticket ticket, ConnectionProfile profile, Func<string, bool> trusted)
     {
         Process? candidate = null;
         try
@@ -117,7 +120,7 @@ internal sealed class ViewerWindow(Process process, string image)
             var path = candidate.MainModule?.FileName ?? "";
             var identity = new ViewerWindow(candidate, path);
             // Locate enumerates this desktop. Never open a path from a saved record.
-            if (identity.Snapshot(ticket.Id) == ticket && trusted(path) && identity.Matches())
+            if (identity.Snapshot(profile) == ticket && trusted(path) && identity.Matches())
                 return new ViewerLaunch(candidate, Image: path);
         }
         catch (Exception) { /* A stale, inaccessible or exited process cannot be recovered. */ }

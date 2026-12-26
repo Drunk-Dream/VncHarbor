@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using VncHarbor.Core;
 
 namespace VncHarbor.App;
 
@@ -22,8 +23,8 @@ internal static class PreviewSmoke
         try
         {
             var store = new PreviewStore(root);
-            var first = Guid.NewGuid();
-            var second = Guid.NewGuid();
+            var first = new ConnectionProfile(Guid.NewGuid(), "First", "first.example");
+            var second = new ConnectionProfile(Guid.NewGuid(), "Second", "second.example");
             var stamp = DateTimeOffset.UtcNow.AddMinutes(-2);
             var png = SyntheticPng();
             var snapshot = new PreviewSnapshot(png, stamp);
@@ -44,13 +45,17 @@ internal static class PreviewSmoke
             BinaryPrimitives.WriteUInt32BigEndian(oversized.AsSpan(20,4), 401);
             Check(!PreviewStore.HasBoundedPngHeader(oversized), "height bound");
             Check(!PreviewStore.HasBoundedPngHeader(png.AsSpan(0,24)), "truncated IHDR rejected");
-            var revision = store.Revision(first);
-            store.Delete(first);
+            var changed = first with { Host = "new.example", Username = "different" };
+            Check(store.Load(changed) == null, "account mismatch must not show old image");
+            Check(store.Save(changed, snapshot) && store.Load(first) == null && store.Load(changed) != null,
+                "restored prior account cannot read newer endpoint image");
+            var revision = store.Revision(first.Id);
+            store.Delete(first.Id);
             Check(!store.Save(first, snapshot, revision) && store.Load(first) == null, "clear invalidates in-flight capture");
             Check(store.Save(second, snapshot), "second connection");
-            store.Delete(first);
+            store.Delete(first.Id);
             Check(store.Load(second) != null, "clear isolation");
-            store.Delete(second);
+            store.Delete(second.Id);
             Check(store.Load(second) == null, "delete cleanup");
         }
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
@@ -76,6 +81,10 @@ internal static class PreviewSmoke
             using var process = Process.GetCurrentProcess();
             var window = new ViewerWindow(process, process.MainModule!.FileName);
             Check(window.DesktopHandle() == desktop, "eligible desktop HWND");
+            SetWindowText(desktop, "Synthetic desktop — TigerVNC");
+            Check(window.DesktopHandle() == desktop, "localized caption separator");
+            SetWindowText(desktop, " - TigerVNC");
+            Check(window.DesktopHandle() == desktop, "empty server-name caption");
             SetWindowText(desktop, "VNC authentication");
             Check(window.DesktopHandle() == 0, "authentication not eligible");
             SetWindowText(desktop, "Synthetic desktop - TigerVNC");
