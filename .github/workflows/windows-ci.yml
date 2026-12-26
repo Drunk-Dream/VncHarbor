@@ -179,6 +179,7 @@ jobs:
                   @($auth | Where-Object { $_ -eq 'AUTH_OK B' }).Count -ne 1 -or
                   @($auth | Where-Object { $_ -eq 'FRAME_OK A' }).Count -ne 2 -or
                   @($auth | Where-Object { $_ -eq 'FRAME_OK B' }).Count -ne 1 -or
+                  @($auth | Where-Object { $_ -eq 'STATIC_IDLE B' }).Count -lt 1 -or
                   @($auth | Where-Object { $_ -like 'AUTH_REJECTED*' }).Count -ne 0 -or $peerExitedEarly) {
                 throw "Independent loopback peer did not confirm exactly two A handshakes and one B handshake with framebuffer traffic."
               }

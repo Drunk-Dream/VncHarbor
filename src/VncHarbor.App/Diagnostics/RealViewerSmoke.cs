@@ -180,6 +180,29 @@ internal static class RealViewerSmoke
                 // desktops is eligible for a screenshot. Nothing in the user's catalogue is used.
                 screenshots.Capture(window.Shell, "32-real-loopback.png");
                 Console.WriteLine("Real Viewer smoke: WGC captured distinct authenticated desktops.");
+
+                // B is an actual larger, static desktop (the peer holds incremental
+                // requests). Verify a nonforeground window, minimize/restore, and a
+                // changed native window size without relying on a new remote frame.
+                var bWindow = DesktopHandle(b.Id);
+                Bounds beforeBounds = default;
+                Require(bWindow != 0 && GetWindowRect(bWindow, out beforeBounds),
+                    "Static Viewer did not expose real window geometry.");
+                Require(ShowWindowAsync(bWindow, 6), "Could not minimize static Viewer.");
+                Wait(() => IsIconic(bWindow), "Static Viewer did not minimize.");
+                var retainedTime = store.Load(b)?.CapturedAt ?? throw new InvalidOperationException("Static preview missing before restore.");
+                Require(IsColor(store.Load(b), false) && DesktopHandle(b.Id) == 0,
+                    "Minimized Viewer lost the last valid preview or was admitted for capture.");
+                Require(ShowWindowAsync(bWindow, 9), "Could not restore static Viewer.");
+                Wait(() => !IsIconic(bWindow) && DesktopHandle(b.Id) == bWindow, "Static Viewer did not restore.");
+                Require(SetWindowPos(bWindow, 0, 0, 0, 560, 390, 0x0016), "Could not resize static Viewer.");
+                Wait(() => GetWindowRect(bWindow, out var afterBounds) &&
+                    (afterBounds.Right - afterBounds.Left != beforeBounds.Right - beforeBounds.Left ||
+                     afterBounds.Bottom - afterBounds.Top != beforeBounds.Bottom - beforeBounds.Top),
+                    "Static Viewer window size did not change.");
+                Wait(() => store.Load(b) is { } refreshed && refreshed.CapturedAt > retainedTime && IsColor(refreshed, false),
+                    "Static Viewer did not update after restore and resize.", 36);
+                Console.WriteLine("Real Viewer smoke: static larger desktop, retained minimized image, restore and resize passed.");
             }
             else Console.WriteLine("Real Viewer smoke: WGC unavailable in this desktop environment.");
 
@@ -311,6 +334,8 @@ internal static class RealViewerSmoke
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(nint hwnd);
     [DllImport("user32.dll")] private static extern bool IsWindowEnabled(nint hwnd);
     [DllImport("user32.dll")] private static extern bool IsIconic(nint hwnd);
+    [DllImport("user32.dll")] private static extern bool ShowWindowAsync(nint hwnd, int command);
+    [DllImport("user32.dll")] private static extern bool SetWindowPos(nint hwnd, nint after, int x, int y, int width, int height, uint flags);
     [DllImport("user32.dll")] private static extern nint GetWindow(nint hwnd, uint command);
     [DllImport("user32.dll")] private static extern bool GetWindowRect(nint hwnd, out Bounds bounds);
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] private static extern nint GetWindowLongPtr(nint hwnd, int index);
