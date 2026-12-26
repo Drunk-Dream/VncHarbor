@@ -56,13 +56,37 @@ try {
         $notices = Join-Path $stage.FullName 'notices'
         New-Item -ItemType Directory -Path $notices | Out-Null
         $hostNoticeFiles = @(Get-ChildItem -LiteralPath $hostPack.FullName -File | Where-Object { $_.Name -match '^(LICENSE|THIRD[-_ ]?PARTY[-_ ]?NOTICES)(\.txt|\.md)?$' })
-        # Some SDK-local apphost packs omit license files. Microsoft's Windows
-        # licensing list puts the native apphost (not single-file bundle) under
-        # MIT. Preserve the publisher's upstream MIT text in that case.
-        if (!($hostNoticeFiles | Where-Object { $_.Name -match '^LICENSE' })) {
-            Copy-Item -LiteralPath docs/licenses/dotnet-MIT.txt -Destination (Join-Path $notices "$hostId-$hostVersion-LICENSE.txt")
+        # SDK-local installations can omit notices. Obtain the matching
+        # official NuGet pack only when necessary, verify the apphost bytes
+        # against the actual build input, and copy its publisher documents.
+        $license = @($hostNoticeFiles | Where-Object { $_.Name -match '^LICENSE' })
+        $thirdParty = @($hostNoticeFiles | Where-Object { $_.Name -match '^THIRD' })
+        if ($license.Count -eq 0 -or $thirdParty.Count -eq 0) {
+            $noticeTemp = [IO.Directory]::CreateTempSubdirectory('VncHarbor-apphost-notices-')
+            try {
+                $id = $hostId.ToLowerInvariant()
+                $officialUrl = "https://api.nuget.org/v3-flatcontainer/$id/$hostVersion/$id.$hostVersion.nupkg"
+                $noticePackage = Join-Path $noticeTemp.FullName 'publisher.zip'
+                Invoke-WebRequest -Uri $officialUrl -OutFile $noticePackage -TimeoutSec 60
+                $extract = Join-Path $noticeTemp.FullName 'publisher'
+                Expand-Archive -LiteralPath $noticePackage -DestinationPath $extract
+                $sameAppHost = Join-Path $extract 'runtimes/win-x64/native/apphost.exe'
+                if (!(Test-Path -LiteralPath $sameAppHost -PathType Leaf) -or
+                    (Get-FileHash -LiteralPath $sameAppHost).Hash -ne (Get-FileHash -LiteralPath $hostSource).Hash) {
+                    throw "Official apphost package does not match resolved SDK binary."
+                }
+                $hostNoticeFiles = @(Get-ChildItem -LiteralPath $extract -File | Where-Object { $_.Name -match '^(LICENSE|THIRD[-_ ]?PARTY[-_ ]?NOTICES)(\.txt|\.md)?$' })
+                if (!(($hostNoticeFiles | Where-Object { $_.Name -match '^LICENSE' }) -and
+                    ($hostNoticeFiles | Where-Object { $_.Name -match '^THIRD' }))) { throw "Missing official apphost notices." }
+                foreach ($notice in $hostNoticeFiles) {
+                    Copy-Item -LiteralPath $notice.FullName -Destination (Join-Path $notices "$hostId-$hostVersion-$($notice.Name)")
+                }
+            } finally { $noticeTemp.Delete($true) }
+        } else {
+            foreach ($notice in $hostNoticeFiles) {
+                Copy-Item -LiteralPath $notice.FullName -Destination (Join-Path $notices "$hostId-$hostVersion-$($notice.Name)")
+            }
         }
-        foreach ($notice in $hostNoticeFiles) { Copy-Item -LiteralPath $notice.FullName -Destination (Join-Path $notices "$hostId-$hostVersion-$($notice.Name)") }
         @("$hostId $hostVersion", "Official package: https://www.nuget.org/packages/$hostId/$hostVersion",
           "Source: https://github.com/dotnet/runtime/tree/v$hostVersion",
           "Third-party notices: https://github.com/dotnet/runtime/blob/v$hostVersion/THIRD-PARTY-NOTICES.TXT",
