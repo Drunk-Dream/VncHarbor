@@ -39,9 +39,10 @@ public partial class App : Application
                 var directoryPath = AppPaths.DataDirectory;
                 var vault = new WindowsCredentialStore();
                 var installation = new ViewerInstallation(directoryPath);
-                sessions = new ViewerSessions(new ViewerLauncher(installation, vault).StartAsync, directoryPath);
+                var previews = new PreviewStore(directoryPath);
+                sessions = new ViewerSessions(new ViewerLauncher(installation, vault).StartAsync, directoryPath, previews: previews);
                 model = new ShellViewModel(new JsonConnectionRepository(directoryPath, vault), sessions,
-                    installation: installation);
+                    previews: previews, installation: installation);
                 sessions.Recover(model.Items.Select(t => t.Profile.Id).ToArray());
             }
         }
@@ -68,6 +69,8 @@ public partial class App : Application
                 {
                     ShellSmoke.Run(window, model, screenshot, directory);
                     ViewerSmoke.Run(window, model, directory);
+                    PreviewSmoke.Run();
+                    PreviewUiSmoke.Run(window, model, directory);
                     Shutdown(0);
                 }
                 catch (Exception ex) { Console.Error.WriteLine(ex); Trace.TraceError(ex.ToString()); Shutdown(1); }

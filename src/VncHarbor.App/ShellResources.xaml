@@ -146,7 +146,7 @@
   </DataTemplate>
   <DataTemplate x:Key="TileTemplate">
     <StackPanel>
-      <local:PreviewSurface Variant="{Binding Art}" IsHitTestVisible="False"/>
+      <local:PreviewSurface Variant="{Binding Art}" Frame="{Binding PreviewImage}" IsHitTestVisible="False"/>
       <Grid Margin="{StaticResource TileInset}"><Grid.RowDefinitions><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
         <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
         <TextBlock Grid.ColumnSpan="2" Text="{Binding Name}" ToolTip="{Binding Details}" TextTrimming="CharacterEllipsis"

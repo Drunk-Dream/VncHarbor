@@ -130,6 +130,7 @@ public partial class MainWindow : Window
         }
         FavoriteItem.IsChecked = item.IsFavorite;
         ManualConnectItem.IsEnabled = item.Session == ViewerState.Closed;
+        ClearPreviewItem.IsEnabled = Model!.CanClearPreview;
     }
 
     private void NewConnection(object sender, RoutedEventArgs e)
@@ -232,6 +233,11 @@ public partial class MainWindow : Window
     {
         if (menuGroup is { } group && Confirm($"Delete group ‘{group.Name}’? Its connections will become ungrouped."))
             Model?.RemoveGroup(group.Id);
+    }
+
+    private void ClearSelectedPreview(object sender, RoutedEventArgs e)
+    {
+        if (Model is { Selected: { } tile } model) model.ClearPreview(tile.Profile);
     }
 
     private void ShowDetails(object sender, RoutedEventArgs e)

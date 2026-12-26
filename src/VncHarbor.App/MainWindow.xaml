@@ -128,6 +128,7 @@
               <MenuItem Header="Favorite" x:Name="FavoriteItem" IsCheckable="True" Click="ToggleFavorite"/>
               <MenuItem Header="Connection details" Click="ShowDetails"/>
               <MenuItem Header="Copy address" Click="CopyAddress"/>
+              <MenuItem x:Name="ClearPreviewItem" Header="Clear preview" Click="ClearSelectedPreview"/>
               <MenuItem Header="Delete connection…" Click="DeleteSelected"/>
             </ContextMenu></ListBox.ContextMenu>
           </ListBox>
