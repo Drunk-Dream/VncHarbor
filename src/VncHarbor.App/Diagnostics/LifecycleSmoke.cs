@@ -58,6 +58,7 @@ internal static class LifecycleSmoke
             {
                 Require(d.MinimizeBox.IsChecked == false && d.MinimizeBox.Focusable &&
                     d.SaveButton.IsDefault && d.CloseButton.IsCancel && !d.SaveButton.IsEnabled &&
+                    d.ThemeBox.FontWeight == FontWeights.Normal && d.MinimizeBox.FontWeight == FontWeights.Normal &&
                     Equals((d.ThemeBox.SelectedItem as ComboBoxItem)?.Tag, ApplicationPreferences.System),
                     "Missing default General settings or keyboard targets.");
                 SelectTheme(d, ApplicationPreferences.Light);

@@ -104,6 +104,7 @@ internal static class ManagedViewerUiSmoke
                 Require(transport.Requests == 0 && installation.Managed.InstalledVersion is null &&
                     !dialog.DownloadButton.IsEnabled && !dialog.UseManagedButton.IsEnabled && !dialog.RemoveManagedButton.IsEnabled &&
                     dialog.CheckReleaseButton.Focusable && dialog.CheckReleaseButton.IsTabStop &&
+                    dialog.Feedback.FontWeight == FontWeights.Normal && dialog.BrowseButton.FontWeight == FontWeights.Normal &&
                     Host(dialog).CloseButton.IsCancel && Host(dialog).SaveButton.IsDefault,
                     "Opening settings started a download or enabled unavailable operations");
                 CheckRelease(dialog);
