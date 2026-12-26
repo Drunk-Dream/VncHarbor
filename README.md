@@ -22,9 +22,17 @@
 
 详细范围及验收以 [v0.1 父任务 #1](https://github.com/Drunk-Dream/VncHarbor/issues/1) 及子 Issue 为准。标签页内嵌、SSH 隧道管理、跨平台、云同步、多层分组和安装包暂不纳入；[Scoop 分发接入 #10](https://github.com/Drunk-Dream/VncHarbor/issues/10) 留待首版验收、发布及确定目标 bucket 之后。
 
+## 当前使用方式
+
+- 通过 New 新建连接。名称去除首尾空白，全局不区分大小写且不可重名。地址填域名、IPv4 或不带方括号的 IPv6，TCP 端口单独填写 1–65535，默认 5900。界面显示的地址用于辨识。TigerVNC 的 `host:display` 指显示号，`host::port` 才指定 TCP 端口，均不要填入 Host。
+- 右键连接可编辑、移动（修改分组）、复制、收藏或删除。副本有独立 ID，不继承凭据、连接或截图时间。左栏可创建单层分组，右键改名或删除分组，组内连接保留并移至未分组。分组名不可重复或使用内置分类名。
+- Ctrl+F 按名称、地址或分组跨组搜索，清空后恢复原分类。Ctrl+1/2 切换卡片/列表，按名称或最近连接时间排序，未连接过的排在最近记录之后。选中后可用 Shift+F10 打开菜单、F2 编辑、Delete 删除。
+- 非秘密数据保存在 `%LOCALAPPDATA%\VncHarbor\connections.json`。保存时原子替换，上一版保留为 `.bak`。损坏时提示并读取可用备份，无可用备份时显示空目录。下次保存会将损坏的原件另存为 `.damaged-*`。版本不支持、读取失败或其他窗口已修改时，先检查文件再重启。
+- 画质、压缩、只读为可选设置，默认沿用 Viewer。当前仅管理配置，密码输入和保存暂不可用。双击或 Enter 预留 Viewer 接口，尚不会启动进程、更新连接时间或捕获桌面。凭据、会话、截图分别见 #4、#5、#6。
+
 ## 构建与验证
  
-GitHub Actions 的 Windows Runner 使用 .NET 11 SDK 构建目标 .NET 10 LTS、运行单元测试、生成 Windows x64 自包含便携 ZIP 并执行解压启动冒烟测试。当前已完成初始主界面与工程骨架；完整连接功能以 [v0.1 任务](https://github.com/Drunk-Dream/VncHarbor/issues/1) 为准。
+GitHub Actions 的 Windows Runner 使用 .NET 11 SDK 构建目标 .NET 10 LTS、运行单元测试、生成 Windows x64 自包含便携 ZIP 并执行解压启动冒烟测试。完整连接功能以 [v0.1 任务](https://github.com/Drunk-Dream/VncHarbor/issues/1) 为准。
  
 在 Windows、.NET 11 SDK 和 .NET 10 Runtime 环境中可选手动复现（.NET 10 SDK 的 SourceLink 暂不能处理 SHA-256 Git 对象 ID）：
  
@@ -35,7 +43,7 @@ dotnet test VncHarbor.slnx -c Release --no-build --no-restore
 dotnet publish src/VncHarbor.App/VncHarbor.App.csproj -c Release -r win-x64 --self-contained true -o artifacts/publish
 ```
  
-PR 对应 Actions 页面在编译与测试通过后提供便携 ZIP 及 SHA-256，开发产物自动保留 7 天。冒烟测试使用空白界面和本地用户数据路径，不访问真实 VNC 服务器；成功仅验证当前空壳启动与基础交互，后续连接、窗口捕获及真实设备测试仍按对应 Issue 验收。
+PR 对应 Actions 页面在编译与测试通过后提供便携 ZIP 及 SHA-256，开发产物自动保留 7 天。`--preview-data` 使用内存中的合成目录。`--smoke-test --screenshot-dir <目录>` 检查卡片、列表、主题、布局与对话框，通过临时目录验证保存和重载，使用模拟后端，不读写真实连接目录、不访问 VNC 服务器。CI 截图见 `shell-preview`。
  
 ## 开发协作
 

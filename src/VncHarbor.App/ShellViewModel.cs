@@ -1,13 +1,14 @@
 using System.ComponentModel;
+using System.IO;
+using VncHarbor.Core;
 using System.Runtime.CompilerServices;
 using System.Windows.Input;
 
 namespace VncHarbor.App;
 
-// Presentation state only. The release entry point starts with an empty catalogue.
 internal sealed class ShellViewModel : INotifyPropertyChanged
 {
-    public const string All = "All connections", Favorites = "Favorites";
+    public const string All = Catalogue.All, Favorites = Catalogue.Favorites;
     public const string CardMode = "Cards", ListMode = "List";
     public const string SystemTheme = "System", LightTheme = "Light", DarkTheme = "Dark";
     public const string RecentSort = "Recently used", NameSort = "Name";
@@ -18,8 +19,21 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
     private ConnectionTile? selected;
     private bool compact;
 
-    public ShellViewModel()
+    private readonly IConnectionRepository? repository;
+    private readonly IViewerBackend? viewer;
+    private readonly ICredentialCleanup? credentials;
+    private readonly IPreviewCleanup? previews;
+    private readonly Dictionary<Guid, ConnectionTile> artwork = [];
+    private Catalogue catalogue = Catalogue.Empty;
+    private bool readOnly;
+
+    public ShellViewModel(IConnectionRepository? repository = null, IViewerBackend? viewer = null,
+        ICredentialCleanup? credentials = null, IPreviewCleanup? previews = null)
     {
+        this.repository = repository;
+        this.viewer = viewer;
+        this.credentials = credentials;
+        this.previews = previews;
         Navigate = new ActionCommand(p =>
         {
             if (p is not string s || !PrimaryNav.Concat(GroupNav).Any(n => n.Name == s)) return;
@@ -42,18 +56,27 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
         {
             if (p is string value && value is NameSort or RecentSort && Set(ref sort, value, nameof(Sort))) Refresh();
         });
-        AddConnection = new ActionCommand(_ => ShowNotice("Connection editing will be available in a future version."));
-        AddGroup = new ActionCommand(_ => ShowNotice("Group editing will be available in a future version."));
         DismissNotice = new ActionCommand(_ => ShowNotice(""));
-        Refresh();
+        if (repository is not null)
+        {
+            try
+            {
+                catalogue = repository.Load();
+                if (repository is JsonConnectionRepository { RecoveryNotice: { } warning }) ShowNotice(warning);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+            {
+                readOnly = true;
+                ShowNotice("Cannot read the catalogue. Check permissions and file version, then restart. Saving is disabled.");
+            }
+        }
+        Rebuild();
     }
 
     public ICommand Navigate { get; }
     public ICommand ChangeView { get; }
     public ICommand SelectTheme { get; }
     public ICommand SetSort { get; }
-    public ICommand AddConnection { get; }
-    public ICommand AddGroup { get; }
     public ICommand DismissNotice { get; }
     public IReadOnlyList<ConnectionTile> Items { get; private set; } = [];
     public IReadOnlyList<NavEntry> PrimaryNav { get; private set; } = [];
@@ -78,18 +101,101 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
     public bool HasNotice => notice.Length > 0;
     public void ShowNotice(string message) { if (Set(ref notice, message, nameof(Notice))) Notify(nameof(HasNotice)); }
 
-    // No storage, network or credential access; the same view can later consume real rows.
-    public void SetConnections(IEnumerable<ConnectionTile> rows)
+    public IReadOnlyList<ConnectionGroup> Groups => catalogue.Groups;
+    public Guid? CurrentGroup => Groups.FirstOrDefault(g => g.Name == section)?.Id;
+
+    public void SetPreview(IEnumerable<ConnectionTile> rows)
     {
-        connections = rows.ToArray();
-        if (section != Favorites && section != All && !connections.Any(c => c.Group == section)) section = All;
+        if (repository is not null) throw new InvalidOperationException("Preview requires an isolated catalogue.");
+        artwork.Clear();
+        foreach (var tile in rows) artwork.Add(tile.Profile.Id, tile);
+        catalogue = Catalogue.Empty with
+        {
+            Groups = artwork.Values.Select(t => new ConnectionGroup(t.Profile.GroupId!.Value, t.Group)).Distinct().ToArray(),
+            Connections = artwork.Values.Select(t => t.Profile).ToArray()
+        };
+        Rebuild();
+    }
+
+    public string? SaveConnection(ConnectionProfile entry) => Commit(catalogue.WithConnection(entry));
+
+    public string? SaveGroup(ConnectionGroup group)
+    {
+        var current = CurrentGroup;
+        var next = catalogue with { Groups = Groups.Where(g => g.Id != group.Id).Append(group).ToArray() };
+        return Commit(next, current == group.Id ? group.Name : section);
+    }
+
+    public void RemoveGroup(Guid id)
+    {
+        if (Commit(catalogue.WithoutGroup(id)) is { } error) ShowNotice(error);
+    }
+
+    public async Task RemoveAsync(ConnectionProfile profile)
+    {
+        var next = catalogue with { Connections = catalogue.Connections.Where(c => c.Id != profile.Id).ToArray() };
+        if (Commit(next) is { } error) { ShowNotice(error); return; }
+
+        // No local assets are created until their providers ship. Never claim cleanup of
+        // referenced assets if their provider is unavailable. Attempt both independently.
+        var failures = new List<string>();
+        try
+        {
+            if (credentials is not null) await credentials.DeletePasswordAsync(profile.Id);
+            else if (profile.CredentialId.HasValue) failures.Add("credential");
+        }
+        catch (Exception) { failures.Add("credential"); }
+        try
+        {
+            if (previews is not null) await previews.DeletePreviewAsync(profile.Id);
+            else if (profile.ThumbnailTime.HasValue) failures.Add("preview");
+        }
+        catch (Exception) { failures.Add("preview"); }
+        if (failures.Count > 0)
+            ShowNotice($"Connection deleted. Could not remove local {string.Join(" and ", failures)}.");
+    }
+
+    public async Task OpenAsync(ConnectionProfile entry)
+    {
+        if (viewer is null) { ShowNotice("Viewer integration is not available yet."); return; }
+        try { await viewer.OpenOrActivateAsync(entry); }
+        catch (Exception) { ShowNotice("Unable to open or activate the Viewer."); }
+    }
+
+    private string? Commit(Catalogue next, string? newSection = null)
+    {
+        if (readOnly) return "Saving disabled. Check the catalogue and restart.";
+        if (next.ValidationError() is { } error) return error;
+        try { repository?.Save(next); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return "Save failed. Check disk space and permissions, or restart if another window saved changes.";
+        }
+
+        catalogue = next;
+        section = newSection ?? section;
+        ShowNotice("");
+        Rebuild();
+        return null;
+    }
+
+    private void Rebuild()
+    {
+        var groups = Groups.ToDictionary(g => g.Id, g => g.Name);
+        connections = catalogue.Connections.Select(c =>
+        {
+            var image = artwork.GetValueOrDefault(c.Id);
+            return new ConnectionTile(c, c.GroupId is Guid id ? groups[id] : Catalogue.Ungrouped,
+                image?.Art ?? -1, image?.IsOpen ?? false);
+        }).ToArray();
+        if (section != Favorites && section != All && CurrentGroup is null) section = All;
         Refresh();
     }
 
     private void Refresh()
     {
         var term = query.Trim();
-        var selectedId = Selected?.Address;
+        var selectedId = Selected?.Profile.Id;
         IEnumerable<ConnectionTile> filtered = connections;
         if (term.Length > 0)
             filtered = filtered.Where(r => Contains(r.Name, term) || Contains(r.Address, term) || Contains(r.Group, term));
@@ -97,16 +203,17 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
             filtered = filtered.Where(r => section == Favorites ? r.IsFavorite : r.Group == section);
 
         Items = (sort == NameSort ? filtered.OrderBy(r => r.Name, StringComparer.OrdinalIgnoreCase)
-                : filtered.OrderBy(r => r.MinutesAgo).ThenBy(r => r.Name, StringComparer.OrdinalIgnoreCase)).ToArray();
+                : filtered.OrderByDescending(r => r.Profile.LastConnected).ThenBy(r => r.Name, StringComparer.OrdinalIgnoreCase)).ToArray();
         PrimaryNav = [
             new(All, Icons.Collection, connections.Count, term.Length == 0 && section == All),
             new(Favorites, Icons.Star, connections.Count(r => r.IsFavorite), term.Length == 0 && section == Favorites)
         ];
-        GroupNav = connections.GroupBy(r => r.Group).OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
-            .Select(g => new NavEntry(g.Key, Icons.Folder, g.Count(), term.Length == 0 && section == g.Key)).ToArray();
+        GroupNav = Groups.OrderBy(g => g.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(g => new NavEntry(g.Name, Icons.Folder, connections.Count(c => c.Profile.GroupId == g.Id),
+                term.Length == 0 && section == g.Name, g.Id)).ToArray();
         foreach (var p in new[] { nameof(ActiveSection), nameof(Heading), nameof(CountLabel), nameof(PrimaryNav),
                                   nameof(GroupNav), nameof(Items), nameof(IsEmpty), nameof(HasItems), nameof(EmptyTitle), nameof(EmptyHint) }) Notify(p);
-        Selected = Items.FirstOrDefault(r => r.Address == selectedId);
+        Selected = Items.FirstOrDefault(r => r.Profile.Id == selectedId);
     }
 
     private static bool Contains(string text, string term) => text.Contains(term, StringComparison.OrdinalIgnoreCase);
@@ -126,18 +233,16 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
     }
 }
 
-internal sealed record NavEntry(string Name, string Icon, int Count, bool IsCurrent);
-internal sealed record ConnectionTile(string Name, string Address, string Group, int Art, bool IsOpen, bool IsFavorite, int MinutesAgo)
+internal sealed record NavEntry(string Name, string Icon, int Count, bool IsCurrent, Guid? GroupId = null);
+internal sealed record ConnectionTile(ConnectionProfile Profile, string Group, int Art = -1, bool IsOpen = false)
 {
+    public string Name => Profile.Name;
+    public string Address => Profile.Address;
+    public bool IsFavorite => Profile.IsFavorite;
     public string State => IsOpen ? "Open" : "Closed";
-    public string LastUsed => MinutesAgo switch
-    {
-        < 60 => $"{MinutesAgo} min ago",
-        < 1440 => $"{MinutesAgo / 60} hr ago",
-        < 2880 => "Yesterday",
-        _ => $"{MinutesAgo / 1440} days ago"
-    };
-    public string AccessibleName => $"{Name}, {Address}, {Group}, {State}";
+    public string LastUsed => Profile.LastConnected?.ToLocalTime().ToString("d") ?? "Never";
+    public string Details => $"{Name} · {Address} · {Group} · {State}\nLast connected: {Profile.LastConnected?.ToLocalTime().ToString("G") ?? "Never"}";
+    public string AccessibleName => $"{Name}, {Address}, {Group}, {State}" + (IsFavorite ? ", favorite" : "");
 }
 
 internal static class Icons

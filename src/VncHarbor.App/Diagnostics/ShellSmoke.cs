@@ -68,7 +68,7 @@ internal static class ShellSmoke
         }
 
         // Operate through binding targets where possible so a broken XAML binding is visible.
-        model.SetConnections(fixtures); Sync();
+        model.SetPreview(fixtures); Sync();
         Size(1070,680);
         Require(window.SearchBox.Focusable && window.CardsButton.Focusable && window.ListButton.Focusable &&
                 !string.IsNullOrWhiteSpace(AutomationProperties.GetName(window.AppearanceButton)), "Missing keyboard/accessibility targets");
@@ -83,7 +83,7 @@ internal static class ShellSmoke
         ClickChoice(window.SortButton,ShellViewModel.NameSort);
         Require(model.Items.SequenceEqual(fixtures.OrderBy(c => c.Name,StringComparer.OrdinalIgnoreCase)), "Name sort");
         ClickChoice(window.SortButton,ShellViewModel.RecentSort);
-        Require(model.Items.Count == 12 && model.Items[0].MinutesAgo == fixtures.Min(c => c.MinutesAgo),"Most recent sort");
+        Require(model.Items.Count == 12 && model.Items.Select(t => t.Profile.Id).SequenceEqual(fixtures.OrderByDescending(c => c.Profile.LastConnected).Select(c => c.Profile.Id)),"Most recent sort");
         ClickChoice(window.AppearanceButton,ShellViewModel.LightTheme);
         CheckRealized("cards");
         var viewer = FindVisual<ScrollViewer>(window.ConnectionList);
@@ -122,23 +122,31 @@ internal static class ShellSmoke
         Require(model.Items.Count == 1 && model.Items[0].Name == "Tidepool", "Compact search");
         Query("");
         const string longGroup = "Extended infrastructure group for display validation";
-        model.SetConnections(fixtures.Select((row,index) => index == 0 ? row with { Group = longGroup } : row));
+        model.SetPreview(fixtures.Select((row,index) => index == 0 ? row with { Group = longGroup, Profile = row.Profile with { GroupId = Guid.NewGuid() } } : row));
         model.Navigate.Execute(longGroup); Sync();
         Require(window.SectionTitle.Text == longGroup && window.SectionTitle.ActualWidth < 220,
             "Long section title must be constrained");
         CheckHeader(window,root,compact:true,expectWrap:false);
-        model.SetConnections(fixtures);
+        model.SetPreview(fixtures);
         model.Navigate.Execute(ShellViewModel.All); Sync();
         CheckRealized("compact cards"); Capture("04-compact.png");
+        window.ListButton.Command.Execute(window.ListButton.CommandParameter); Sync();
+        CheckRealized("compact list"); Capture("09-compact-list.png");
+        window.CardsButton.Command.Execute(window.CardsButton.CommandParameter);
         Size(1440,900);
         Require(!model.IsCompact && Grid.GetRow(window.Commands) == 0,"Wide toolbar");
         CheckRealized("wide cards"); Capture("05-wide.png");
 
+        ClickChoice(window.AppearanceButton,ShellViewModel.DarkTheme);
+        window.ListButton.Command.Execute(window.ListButton.CommandParameter); Sync();
+        CheckRealized("wide list"); Capture("10-wide-dark-list.png");
+        window.CardsButton.Command.Execute(window.CardsButton.CommandParameter);
+        ClickChoice(window.AppearanceButton,ShellViewModel.LightTheme);
         Size(1070,680);
-        model.SetConnections([]); Sync();
+        model.SetPreview([]); Sync();
         Require(model.IsEmpty && !window.ConnectionList.IsVisible,"Empty state");
         Capture("06-empty.png");
-        model.SetConnections(fixtures); Sync();
+        model.SetPreview(fixtures); Sync();
         if (directory is not null)
         {
             SaveDetached(model,Path.Combine(directory,"07-high-dpi.png"),1054,641,new DpiScale(1.5,1.5));
@@ -150,9 +158,162 @@ internal static class ShellSmoke
         Query("no-such-desktop");
         Require(model.IsEmpty && model.EmptyTitle == "No matching connections" && !window.ConnectionList.IsVisible,"Search empty state");
         Capture("08-no-results.png");
-        Query(""); model.SelectTheme.Execute(ShellViewModel.SystemTheme); Sync();
+        Query("");
+        CheckEditors(window, model, directory);
+        model.SelectTheme.Execute(ShellViewModel.SystemTheme); Sync();
         Require(Equals(Application.Current.Resources["ThemeName"],ThemePalette.SystemPrefersDark() ? ShellViewModel.DarkTheme : ShellViewModel.LightTheme),"System theme");
         Console.WriteLine("VncHarbor WPF shell smoke check passed.");
+    }
+
+    private static void CheckEditors(MainWindow window, ShellViewModel shell, string? directory)
+    {
+        var folder = Directory.CreateTempSubdirectory("VncHarbor-smoke-");
+        var services = new Probe();
+        ShellViewModel Restart()
+        {
+            var model = new ShellViewModel(new JsonConnectionRepository(folder.FullName), services, services, services);
+            window.DataContext = model;
+            window.UpdateLayout();
+            return model;
+        }
+
+        static void Press(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, button));
+        void Choose(string header)
+        {
+            var item = window.ConnectionList.ContextMenu!.Items.OfType<MenuItem>().Single(i => Equals(i.Header, header));
+            item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent, item));
+        }
+        void Modal<T>(Action open, Action<T> inspect) where T : Window
+        {
+            Exception? failure = null;
+            bool visited = false;
+            window.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(() =>
+            {
+                var dialog = window.OwnedWindows.OfType<T>().SingleOrDefault();
+                try
+                {
+                    Require(dialog is { IsVisible: true }, "Command did not open the requested editor");
+                    visited = true;
+                    inspect(dialog!);
+                }
+                catch (Exception ex) { failure = ex; }
+                finally { if (dialog?.IsVisible == true) dialog.Close(); }
+            }));
+            open();
+            if (failure is not null) throw new InvalidOperationException("Dialog smoke failed", failure);
+            Require(visited, "Dialog command was not modal");
+            window.UpdateLayout();
+        }
+        void Shot(ConnectionDialog dialog, string file)
+        {
+            dialog.UpdateLayout();
+            Require(dialog.SaveButton.IsVisible && dialog.HostBox.ActualWidth > 150 &&
+                dialog.PortBox.ActualWidth >= 90 && dialog.GroupBox.ActualWidth > 100, "Clipped editor fields");
+            if (directory is not null) Save(dialog.Root, Path.Combine(directory, file));
+        }
+
+        try
+        {
+            var model = Restart();
+            Modal<GroupDialog>(() => Press(window.NewGroupButton), d =>
+            {
+                d.GroupName.Text = "Lab";
+                Press(d.SaveButton);
+            });
+            Require(model.GroupNav.Single().Count == 0, "Empty group lost");
+            model.Navigate.Execute("Lab");
+            Modal<ConnectionDialog>(() => Press(window.NewButton), d =>
+            {
+                Require(!d.Advanced.IsExpanded && d.PortBox.Text == "5900" && d.GroupBox.Text == "Lab" &&
+                    !d.SecretBox.IsEnabled && d.Remember.IsChecked == false && !d.Remember.IsEnabled,
+                    "New profile defaults or credential controls");
+                Shot(d, "11-new-light.png");
+                d.NameBox.Text = "Orchid";
+                d.HostBox.Text = "2001:db8::42";
+                d.PortBox.Text = "65536";
+                Press(d.SaveButton);
+                Require(d.IsVisible && d.Feedback.Text.Length > 0 && model.Items.Count == 0, "Invalid port committed");
+                d.PortBox.Text = "6101";
+                d.Quality.SelectedIndex = 7;
+                Press(d.SaveButton);
+            });
+            var first = model.Items.Single().Profile;
+            Require(first.Address == "[2001:db8::42]:6101" && first.Quality == 6, "Created profile");
+            shell.SelectTheme.Execute(ShellViewModel.DarkTheme);
+            window.ConnectionList.SelectedIndex = 0;
+            Modal<ConnectionDialog>(() => Choose("Edit or move…"), d =>
+            {
+                Require(!d.Advanced.IsExpanded && d.Quality.SelectedIndex == 7, "Saved settings missing");
+                d.Advanced.IsExpanded = true;
+                Shot(d, "12-edit-dark.png");
+                d.NameBox.Text = "Cancelled";
+                d.DialogResult = false;
+            });
+            Require(model.Items.Single().Profile == first, "Cancelled edit changed state");
+            Modal<ConnectionDialog>(() => Press(window.NewButton), d => Shot(d, "13-new-dark.png"));
+            Modal<ConnectionDialog>(() => Choose("Copy connection…"), d =>
+            {
+                d.NameBox.Text = "Iris";
+                Press(d.SaveButton);
+            });
+            model = Restart();
+            Require(model.Items.Count == 2 && model.Items.Single(t => t.Name == "Orchid").Profile == first,
+                "Copy or cancel did not survive reload");
+            window.ConnectionList.SelectedIndex = 0;
+            var second = model.Selected!.Profile;
+            Require(second.Name == "Iris" && second.Id != first.Id && second.Host == first.Host, "Independent copy");
+            Choose("Favorite");
+            Require(model.Selected?.Profile.Id == second.Id && model.Selected.IsFavorite, "Favorite switched same-address selection");
+            shell.SelectTheme.Execute(ShellViewModel.LightTheme);
+            Modal<ConnectionDialog>(() => Choose("Edit or move…"), d =>
+            {
+                d.Advanced.IsExpanded = true;
+                Shot(d, "14-edit-light.png");
+                d.GroupBox.SelectedIndex = 0;
+                d.HostBox.Text = "iris.example";
+                Press(d.SaveButton);
+            });
+            model = Restart();
+            var edited = model.Items.Single(t => t.Profile.Id == second.Id).Profile;
+            Require(edited.GroupId is null && edited.Host == "iris.example" && edited.IsFavorite, "Edit/move not saved");
+            window.ConnectionList.SelectedIndex = 0;
+            Choose("Open");
+            Require(services.Opened == second.Id, "Wrong Viewer target");
+            model.RemoveGroup(first.GroupId!.Value);
+            Require(model.Groups.Count == 0 && model.Items.Count == 2 && model.Items.All(t => t.Profile.GroupId is null),
+                "Group removal must preserve profiles");
+            // Probe completes synchronously, including a simulated credential failure.
+            Require(model.RemoveAsync(edited).IsCompletedSuccessfully && services.Credential == second.Id &&
+                services.Preview == second.Id && model.Notice.Contains("credential"), "Cleanup isolation or feedback");
+            model = Restart();
+            Require(model.Items.Single().Profile.Id == first.Id && model.Groups.Count == 0, "Deletion did not survive reload");
+            Console.WriteLine("Isolated editor, persistence, selection, backend and cleanup smoke passed.");
+        }
+        finally
+        {
+            window.DataContext = shell;
+            folder.Delete(recursive: true);
+        }
+    }
+
+    private sealed class Probe : IViewerBackend, ICredentialCleanup, IPreviewCleanup
+    {
+        public Guid Opened, Credential, Preview;
+        public Task OpenOrActivateAsync(ConnectionProfile profile, CancellationToken cancellationToken = default)
+        {
+            Opened = profile.Id;
+            return Task.CompletedTask;
+        }
+        public Task DeletePasswordAsync(Guid id, CancellationToken cancellationToken = default)
+        {
+            Credential = id;
+            return Task.FromException(new IOException());
+        }
+        public Task DeletePreviewAsync(Guid id, CancellationToken cancellationToken = default)
+        {
+            Preview = id;
+            return Task.CompletedTask;
+        }
     }
 
     private static void SaveDetached(ShellViewModel model,string? path,double width,double height,DpiScale dpi,bool expectWrap=false)

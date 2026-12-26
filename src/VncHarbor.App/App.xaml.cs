@@ -1,3 +1,4 @@
+using VncHarbor.Core;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Threading;
@@ -22,8 +23,20 @@ public partial class App : Application
         }
         var screenshot = smokeTest && single >= 0 ? e.Args[single + 1] : null;
         var directory = smokeTest && gallery >= 0 ? e.Args[gallery + 1] : null;
-        var model = new ShellViewModel();
-        if (Array.IndexOf(e.Args, "--preview-data") >= 0) model.SetConnections(PreviewFixtures.Create());
+        var preview = Array.IndexOf(e.Args, "--preview-data") >= 0;
+        ShellViewModel model;
+        try
+        {
+            model = smokeTest || preview ? new ShellViewModel() :
+                new ShellViewModel(new JsonConnectionRepository(AppPaths.DataDirectory));
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
+        {
+            MessageBox.Show("The local application data directory is unavailable.", "VncHarbor");
+            Shutdown(1);
+            return;
+        }
+        if (preview) model.SetPreview(PreviewFixtures.Create());
         viewModel = model;
         var window = new MainWindow { DataContext = model };
         ApplyTheme();

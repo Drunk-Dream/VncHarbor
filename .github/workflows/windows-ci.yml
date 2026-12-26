@@ -83,7 +83,8 @@ jobs:
           Write-Host "Published app smoke exit code: $($proc.ExitCode)"
           if ($proc.ExitCode -ne 0) { throw "App smoke test failed (exit code $($proc.ExitCode))." }
 
-          $required = @('01-light-cards.png', '02-dark-cards.png', '03-list.png', '04-compact.png', '05-wide.png', '06-empty.png', '07-high-dpi.png', '08-no-results.png')
+          $required = @('01-light-cards.png', '02-dark-cards.png', '03-list.png', '04-compact.png', '05-wide.png', '06-empty.png', '07-high-dpi.png', '08-no-results.png',
+            '09-compact-list.png', '10-wide-dark-list.png', '11-new-light.png', '12-edit-dark.png', '13-new-dark.png', '14-edit-light.png')
           foreach ($name in $required) {
             if (!(Test-Path -LiteralPath (Join-Path $shots $name) -PathType Leaf)) {
               throw "Missing required smoke snapshot: $name"
