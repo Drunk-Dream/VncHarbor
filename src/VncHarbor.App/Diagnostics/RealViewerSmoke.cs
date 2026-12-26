@@ -78,12 +78,13 @@ internal static class RealViewerSmoke
         }
         ConnectionTile Tile(Guid id) => model.Items.Single(x => x.Profile.Id == id);
         Process Child(Guid id) => processes.Last(x => x.Id == id).Process;
-        bool Desktop(Guid id)
+        nint DesktopHandle(Guid id)
         {
             var item = processes.LastOrDefault(x => x.Id == id).Process;
-            if (item == null || item.HasExited) return false;
-            return new ViewerWindow(item, item.MainModule!.FileName).DesktopHandle() != 0;
+            if (item == null || item.HasExited) return 0;
+            return new ViewerWindow(item, item.MainModule!.FileName).DesktopHandle();
         }
+        bool Desktop(Guid id) => DesktopHandle(id) != 0;
         void Select(Guid id)
         {
             window.ConnectionList.SelectedItem = Tile(id);
@@ -101,7 +102,10 @@ internal static class RealViewerSmoke
         }
         void Close(Guid id)
         {
-            Require(Child(id).CloseMainWindow(), "Could not close the real Viewer.");
+            // Process.MainWindowHandle can pick the visible FLTK timer. Close
+            // the confirmed desktop HWND, as a user would via its close button.
+            var desktop = DesktopHandle(id);
+            Require(desktop != 0 && PostMessage(desktop, 0x0010, 0, 0), "Could not close the real Viewer desktop.");
             Wait(() => Child(id).HasExited && sessions!.State(id) == ViewerState.Closed, "Viewer did not close and release connection.");
         }
         void Delete(Guid id, bool confirm)
@@ -300,6 +304,7 @@ internal static class RealViewerSmoke
     private struct Bounds { public int Left, Top, Right, Bottom; }
     private delegate bool WindowCallback(nint hwnd, nint data);
     [DllImport("user32.dll")] private static extern bool EnumWindows(WindowCallback callback, nint data);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool PostMessage(nint hwnd, uint message, nint wParam, nint lParam);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint hwnd, out uint id);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(nint hwnd, StringBuilder name, int capacity);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(nint hwnd, StringBuilder text, int capacity);
