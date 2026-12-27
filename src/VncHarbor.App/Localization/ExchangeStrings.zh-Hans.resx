@@ -17,7 +17,7 @@
   <data name="Exchange_Export" xml:space="preserve"><value>导出</value></data>
   <data name="Exchange_Unlock" xml:space="preserve"><value>解锁</value></data>
   <data name="Exchange_ConflictsTitle" xml:space="preserve"><value>处理名称冲突</value></data>
-  <data name="Exchange_ConflictsHint" xml:space="preserve"><value>这里只显示名称冲突的连接。请为每条连接使用唯一名称或跳过；现有连接不会被覆盖。</value></data>
+  <data name="Exchange_ConflictsHint" xml:space="preserve"><value>重名连接需改为唯一名称或跳过，现有连接不会被覆盖。</value></data>
   <data name="Exchange_OriginalName" xml:space="preserve"><value>原名称</value></data>
   <data name="Exchange_NewName" xml:space="preserve"><value>导入为</value></data>
   <data name="Exchange_Skip" xml:space="preserve"><value>跳过</value></data>
