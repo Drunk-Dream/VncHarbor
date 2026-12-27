@@ -85,8 +85,11 @@
               </Style></Button.Style><Path Style="{StaticResource LineIcon}" Data="{StaticResource ListIcon}" />
             </Button></StackPanel>
           </Border>
-          <Button x:Name="NewButton" Grid.Column="3" Margin="9,0,0,0" Style="{StaticResource PrimaryButton}" Click="NewConnection"
+          <Button x:Name="NewButton" Grid.Column="3" Margin="9,0,0,0" Click="NewConnection"
                   AutomationProperties.Name="{loc:Text Main_NewConnection}" ToolTip="{loc:Text Main_NewConnection}">
+            <Button.Style><Style TargetType="Button" BasedOn="{StaticResource PrimaryButton}">
+              <Style.Triggers><DataTrigger Binding="{Binding IsBatchMode}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers>
+            </Style></Button.Style>
             <StackPanel Orientation="Horizontal"><Path x:Name="NewButtonIcon" Style="{StaticResource LineIcon}" Data="{StaticResource AddIcon}" Width="13" Height="13" Stroke="{DynamicResource OnAccent}"/>
               <TextBlock x:Name="NewButtonLabel" Text="{loc:Text Main_New}" VerticalAlignment="Center" Margin="6,0,0,0"/>
             </StackPanel>

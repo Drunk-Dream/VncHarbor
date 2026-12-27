@@ -259,6 +259,7 @@ internal static class BatchSelectionSmoke
             AssertBatch(rows[0],rows[2]);
             Require(Checkbox(rows[0]).IsChecked == true && Checkbox(rows[2]).IsChecked == true &&
                 Checkbox(rows[4]).IsChecked == false, "List view lost the stable selection after card view switching.");
+            CheckNormalToolbar(window);
             CheckBatchBar(window);
             screenshots.Capture(window.Shell,"exchange-batch-en-light-list.png");
             string selectedPath = Path.Combine(folder.FullName,"selected-exchange.json");
@@ -329,6 +330,7 @@ internal static class BatchSelectionSmoke
             AssertBatch();
             Require(escape.Handled && !model.IsBatchMode && window.BatchBar.Visibility == Visibility.Collapsed,
                 "Escape did not restore the normal toolbar.");
+            CheckNormalToolbar(window);
             // Exercise direct conflict-free import, then repeat the same file and cancel
             // its actual conflict-only modal; the existing catalogue must not change.
             var imported = new ConnectionProfile(Guid.NewGuid(),"Synthetic imported","new-fixture.invalid",Port:5999);
@@ -370,8 +372,11 @@ internal static class BatchSelectionSmoke
         var root = window.Shell;
         var header = Bounds(window.Header,root);
         var controls = new FrameworkElement[] { window.SearchFrame,window.SortButton,window.CardsButton,
-            window.ListButton,window.NewButton,window.AppearanceButton,window.MoreButton };
-        CheckContained(controls,root,header,"normal toolbar");
+            window.ListButton,window.AppearanceButton,window.MoreButton };
+        bool selecting = window.BatchBar.IsVisible;
+        Require(window.NewButton.Visibility == (selecting ? Visibility.Collapsed : Visibility.Visible),
+            "New must be hidden only during batch selection, leaving Export as the sole primary command.");
+        CheckContained(selecting ? controls : controls.Append(window.NewButton).ToArray(),root,header,"normal toolbar");
     }
 
     private static void CheckBatchBar(MainWindow window)
