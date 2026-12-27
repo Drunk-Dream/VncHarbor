@@ -53,6 +53,11 @@ public partial class MainWindow
         byte[]? file = null;
         try
         {
+            if (!IsExchangeDestinationAllowed(destination, DataDirectory ?? AppPaths.DataDirectory, AppContext.BaseDirectory))
+            {
+                model.ShowNotice(new MainMessage("Main_ExportProtectedLocation"));
+                return;
+            }
             file = model.ExportConnections(ids, passphrase);
             WriteExchangeFile(destination, file);
             model.ShowNotice(new MainMessage("Main_ExportComplete", ids.Length));
@@ -128,7 +133,8 @@ public partial class MainWindow
             {
                 Title = Loc.Get("Main_ExportFile"), Filter = Loc.Get("Main_ExchangeFilter"),
                 DefaultExt = ".json", AddExtension = true, FileName = "VncHarbor-connections.json",
-                OverwritePrompt = true, CheckPathExists = true
+                OverwritePrompt = true, CheckPathExists = true,
+                InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)
             };
             return dialog.ShowDialog(this) == true ? dialog.FileName : null;
         }
@@ -138,6 +144,46 @@ public partial class MainWindow
             DefaultExt = ".json", CheckFileExists = true, Multiselect = false
         };
         return source.ShowDialog(this) == true ? source.FileName : null;
+    }
+
+    // The exchange schema is deliberately incompatible with the live catalogue.
+    // Refuse export destinations inside the installation or data roots, including
+    // directory junctions and supported symbolic links. A non-resolvable path
+    // is rejected before any bytes or credentials are read for export.
+    internal static bool IsExchangeDestinationAllowed(string path, string dataRoot, string installRoot)
+    {
+        try
+        {
+            if (!string.Equals(Path.GetExtension(path), ".json", StringComparison.OrdinalIgnoreCase)) return false;
+            var destination = ResolveExistingLinks(path);
+            return !Within(destination, ResolveExistingLinks(dataRoot)) &&
+                !Within(destination, ResolveExistingLinks(installRoot));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        { return false; }
+
+        static bool Within(string candidate, string root)
+        {
+            string relative = Path.GetRelativePath(root, candidate);
+            return relative == "." || !Path.IsPathRooted(relative) &&
+                relative != ".." && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal);
+        }
+    }
+
+    private static string ResolveExistingLinks(string path)
+    {
+        string full = Path.GetFullPath(path);
+        string current = Path.GetPathRoot(full)!;
+        foreach (string segment in full[current.Length..].Split(
+            [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries))
+        {
+            string next = Path.Combine(current, segment);
+            FileSystemInfo entry = Directory.Exists(next) ? new DirectoryInfo(next) : new FileInfo(next);
+            current = entry.Exists && entry.Attributes.HasFlag(FileAttributes.ReparsePoint)
+                ? (entry.ResolveLinkTarget(returnFinalTarget: true) ?? throw new IOException("Unresolved exchange destination.")).FullName
+                : next;
+        }
+        return Path.GetFullPath(current);
     }
 
     // Read through a bounded stream, rejecting invalid size before allocating.

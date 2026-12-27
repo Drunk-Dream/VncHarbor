@@ -95,7 +95,12 @@ public partial class MainWindow : Window
         }
         else if (e.Key == Key.Escape && Model is { } model)
         {
-            if (model.IsBatchMode) model.ExitBatch();
+            if (model.IsBatchMode)
+            {
+                bool wasToolbar = BatchBar.IsKeyboardFocusWithin;
+                model.ExitBatch();
+                if (wasToolbar) MoreButton.Focus();
+            }
             else if (model.HasNotice) model.DismissNotice.Execute(null);
             else if (model.SearchTerm.Length > 0) model.SearchTerm = "";
             else return;
@@ -333,8 +338,15 @@ public partial class MainWindow : Window
         if (Model is { IsBatchMode: true } batch)
         {
             if (e.Key == Key.A && Keyboard.Modifiers == ModifierKeys.Control) { batch.SelectAllBatch(); e.Handled = true; return; }
-            if (e.Key == Key.Space && Keyboard.Modifiers == ModifierKeys.None && batch.Selected is { } focused)
-            { batch.ToggleBatch(focused.Profile.Id); e.Handled = true; return; }
+            if (e.Key == Key.Space && Keyboard.Modifiers == ModifierKeys.None)
+            {
+                var row = e.OriginalSource is DependencyObject origin
+                    ? ItemsControl.ContainerFromElement(ConnectionList, origin) as ListBoxItem : null;
+                if (row?.DataContext is ConnectionTile focused)
+                { batch.ToggleBatch(focused.Profile.Id); e.Handled = true; return; }
+                if (ReferenceEquals(Keyboard.FocusedElement, ConnectionList) && batch.Selected is { } selectedRow)
+                { batch.ToggleBatch(selectedRow.Profile.Id); e.Handled = true; return; }
+            }
         }
         if (Keyboard.Modifiers != ModifierKeys.None || Model?.Selected is null) return;
         switch (e.Key)

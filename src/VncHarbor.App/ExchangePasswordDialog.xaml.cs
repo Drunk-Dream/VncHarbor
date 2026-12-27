@@ -108,8 +108,8 @@ internal partial class ExchangePasswordDialog : Window, IDisposable
         IntPtr a = IntPtr.Zero, b = IntPtr.Zero;
         try
         {
-            a = Marshal.SecureStringToGlobalAllocUnicode(left);
-            b = Marshal.SecureStringToGlobalAllocUnicode(right);
+            a = Marshal.SecureStringToBSTR(left);
+            b = Marshal.SecureStringToBSTR(right);
             int difference = 0;
             for (var i = 0; i < left.Length; i++)
                 difference |= Marshal.ReadInt16(a, i * 2) ^ Marshal.ReadInt16(b, i * 2);
@@ -117,8 +117,8 @@ internal partial class ExchangePasswordDialog : Window, IDisposable
         }
         finally
         {
-            if (a != IntPtr.Zero) Marshal.ZeroFreeGlobalAllocUnicode(a);
-            if (b != IntPtr.Zero) Marshal.ZeroFreeGlobalAllocUnicode(b);
+            if (a != IntPtr.Zero) Marshal.ZeroFreeBSTR(a);
+            if (b != IntPtr.Zero) Marshal.ZeroFreeBSTR(b);
         }
     }
 }

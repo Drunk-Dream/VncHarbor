@@ -170,4 +170,5 @@
   <data name="Main_ImportStale" xml:space="preserve"><value>导入期间连接列表发生变化，请重新导入。</value></data>
   <data name="Main_ImportInvalidNames" xml:space="preserve"><value>请使用有效且不重复的连接名称，或跳过冲突。</value></data>
   <data name="Main_ImportUnavailable" xml:space="preserve"><value>连接列表处于只读状态，无法导入。</value></data>
+  <data name="Main_ExportProtectedLocation" xml:space="preserve"><value>请选择 VncHarbor 安装及数据目录之外的 .json 文件。</value></data>
 </root>

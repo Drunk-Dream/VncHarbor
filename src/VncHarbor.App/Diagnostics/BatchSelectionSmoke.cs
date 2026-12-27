@@ -169,6 +169,32 @@ internal static class BatchSelectionSmoke
             // Exercise the production Export all path. Only the OS file picker is replaced;
             // the modal, codec, catalogue transaction and actual file write still run.
             string allPath = Path.Combine(folder.FullName,"all-exchange.json");
+            // An exchange is not a live catalogue: never write over application-
+            // owned files even if the user picks them through the Save dialog.
+            string ownedData = Path.Combine(folder.FullName,"data");
+            string ownedInstall = Path.Combine(folder.FullName,"installation");
+            Directory.CreateDirectory(ownedData);
+            Directory.CreateDirectory(ownedInstall);
+            string cataloguePath = Path.Combine(ownedData,"connections.json");
+            File.WriteAllText(cataloguePath,"synthetic original");
+            Require(!MainWindow.IsExchangeDestinationAllowed(cataloguePath, ownedData, ownedInstall) &&
+                !MainWindow.IsExchangeDestinationAllowed(Path.Combine(ownedInstall,"VncHarbor.runtimeconfig.json"), ownedData, ownedInstall) &&
+                !MainWindow.IsExchangeDestinationAllowed(Path.Combine(folder.FullName,"anything.exe"), ownedData, ownedInstall) &&
+                MainWindow.IsExchangeDestinationAllowed(allPath, ownedData, ownedInstall) &&
+                File.ReadAllText(cataloguePath) == "synthetic original", "Export destination guard did not preserve application files.");
+            var protectedMenu = OpenMore();
+            string actualProtected = Path.Combine(AppContext.BaseDirectory,"synthetic-protected-" + Guid.NewGuid().ToString("N") + ".json");
+            byte[] existing = "synthetic application JSON"u8.ToArray();
+            File.WriteAllBytes(actualProtected,existing);
+            try
+            {
+                window.ExchangeFilePickerOverride = exporting => exporting ? actualProtected : throw new InvalidOperationException("Unexpected import picker.");
+                Modal<ExchangePasswordDialog>(() => ChooseMore(protectedMenu,"ExportAll"), ConfirmPlainExport);
+                Require(File.ReadAllBytes(actualProtected).SequenceEqual(existing) &&
+                    model.Notice == Loc.Get("Main_ExportProtectedLocation"), "Actual export entry overwrote or failed to reject an application-owned file.");
+            }
+            finally { File.Delete(actualProtected); }
+            model.ShowNotice(null);
             window.ExchangeFilePickerOverride = exporting => exporting ? allPath : throw new InvalidOperationException("Unexpected import picker.");
             var allMenu = OpenMore();
             Modal<ExchangePasswordDialog>(() => ChooseMore(allMenu,"ExportAll"), ConfirmPlainExport);
