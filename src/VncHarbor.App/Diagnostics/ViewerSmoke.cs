@@ -265,7 +265,11 @@ internal static class ViewerSmoke
             services.Dispose();
             foreach (var child in children)
             {
-                if (!child.HasExited && (!child.CloseMainWindow() || !child.WaitForExit(2000))) child.Kill();
+                if (!child.HasExited && (!child.CloseMainWindow() || !child.WaitForExit(2000)))
+                {
+                    child.Kill(entireProcessTree: true);
+                    if (!child.WaitForExit(5000)) throw new InvalidOperationException("Synthetic Viewer cleanup timed out.");
+                }
                 child.Dispose();
             }
             foreach (var profile in new[] { a, b }) vault.DeletePassword(profile.Id, profile.CredentialId!.Value);
@@ -385,7 +389,15 @@ internal static class ViewerSmoke
         info.ArgumentList.Add($"-SecurityTypes={TigerVncArguments.AutomaticSecurityTypes(direct.ParsedVersion, "Plain,VncAuth,TLSPlain,X509Plain")}");
         info.ArgumentList.Add("--version");
         using var child = ViewerLauncher.StartChild(info, profile, new WindowsCredentialStore()).Process!;
-        Require(child.WaitForExit(10000) && child.ExitCode == 0, "Official Viewer rejected options");
+        try { Require(child.WaitForExit(10000) && child.ExitCode == 0, "Official Viewer rejected options or did not exit"); }
+        finally
+        {
+            if (!child.HasExited)
+            {
+                child.Kill(entireProcessTree: true);
+                if (!child.WaitForExit(5000)) throw new InvalidOperationException("Official Viewer option-test cleanup timed out.");
+            }
+        }
         Console.WriteLine("Official TigerVNC x64 recognized. Scoop resolution and security/advanced parameter parsing with --version passed.");
     }
 

@@ -32,6 +32,11 @@ jobs:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: windows-2025
     timeout-minutes: 15
+    env:
+      PRIMARY_VIEWER_VERSION: '1.16.2'
+      PRIMARY_VIEWER_SHA256: '58396D99556026DA6B906C9ED51AD6CB5C840CC3FB65E53653C52CA5A80BFAD9'
+      LEGACY_VIEWER_VERSION: '1.13.1'
+      LEGACY_VIEWER_SHA256: 'BBF0D86FAF66CBCBCE36D6B71D97EBCB7F357E7F54068D3AD5CCB7952B742F89'
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
@@ -90,47 +95,103 @@ jobs:
       - name: Verify portable startup and upgrade
         shell: pwsh
         run: ./scripts/test-portable.ps1 -ZipPath '${{ steps.package.outputs.zip }}'
-      - name: Fetch fixed official Viewer for integration checks
+      - name: Restore primary fixed Viewer fixture
+        id: cache-primary
+        uses: actions/cache/restore@v6
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/vncviewer64-${{ env.PRIMARY_VIEWER_VERSION }}.exe
+          key: viewer-win-x64-${{ env.PRIMARY_VIEWER_VERSION }}-${{ env.PRIMARY_VIEWER_SHA256 }}
+      - name: Restore legacy fixed Viewer fixture
+        id: cache-legacy
+        uses: actions/cache/restore@v6
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/vncviewer64-${{ env.LEGACY_VIEWER_VERSION }}.exe
+          key: viewer-win-x64-${{ env.LEGACY_VIEWER_VERSION }}-${{ env.LEGACY_VIEWER_SHA256 }}
+      - name: Verify or fetch exact official Viewer fixtures
+        id: fixtures
         env:
           REQUIRE_REAL_VIEWER: ${{ github.event_name == 'workflow_dispatch' && inputs.require_real_viewer }}
         shell: pwsh
         run: |
-          function Get-OfficialViewer([string] $version, [string] $expected) {
+          $PSNativeCommandUseErrorActionPreference = $false
+          function Test-OfficialViewer([string] $file, [string] $expected) {
+            try {
+              if (!(Test-Path -LiteralPath $file -PathType Leaf)) { return $false }
+              $item = Get-Item -LiteralPath $file
+              if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+                  $item.Length -le 2 -or $item.Length -gt 64MB) { return $false }
+              $header = Get-Content -LiteralPath $file -AsByteStream -TotalCount 2
+              return (($header -join ',') -eq '77,90' -and
+                  (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -eq $expected)
+            } catch { return $false }
+          }
+          function Get-OfficialViewer([string] $version, [string] $expected, [string] $kind) {
+            # CI-only pins. The application does not restrict user-installed Viewer versions.
             $viewer = Join-Path $env:RUNNER_TEMP "vncviewer64-$version.exe"
-            $name = "project/tigervnc/stable/$version/vncviewer64-$version.exe"
-            foreach ($site in 'downloads.sourceforge.net', 'pilotfiber.dl.sourceforge.net', 'netix.dl.sourceforge.net') {
-              curl.exe -fsSL --max-time 40 --proto '=https' "https://$site/$name" -o $viewer
-              if ($LASTEXITCODE -ne 0) { continue }
-              $header = Get-Content -LiteralPath $viewer -AsByteStream -TotalCount 2
-              if (($header -join ',') -ne '77,90') {
-                Write-Warning "$site did not return a Windows executable."
-                continue
-              }
-              # CI-only versions and digests; application discovery and upgrades
-              # do not use this release allowlist.
-              $hash = (Get-FileHash -LiteralPath $viewer -Algorithm SHA256).Hash
-              if ($hash -ne $expected) {
-                Write-Warning "$site returned an unexpected fixture digest; not executing."
-                continue
-              }
-              Write-Host "Viewer fixture $version SHA256: $hash"
+            if (Test-OfficialViewer $viewer $expected) {
+              Write-Host "Viewer fixture $version: verified cache hit (SHA256 $expected)."
               return $viewer
             }
-            return $null
+            if (Test-Path -LiteralPath $viewer) {
+              Write-Warning "Invalid cached Viewer fixture $version; discarding without executing."
+              if (!(Test-Path -LiteralPath $viewer -PathType Leaf)) {
+                throw "Unexpected non-file at fixed fixture path."
+              }
+              Remove-Item -LiteralPath $viewer -Force
+            }
+            $candidate = "$viewer.download"
+            $name = "project/tigervnc/stable/$version/vncviewer64-$version.exe"
+            try {
+              foreach ($site in 'downloads.sourceforge.net', 'pilotfiber.dl.sourceforge.net', 'netix.dl.sourceforge.net') {
+                Remove-Item -LiteralPath $candidate -Force -ErrorAction SilentlyContinue
+                curl.exe -fsSL --max-time 40 --proto '=https' --proto-redir '=https' "https://$site/$name" -o $candidate
+                if ($LASTEXITCODE -ne 0) { continue }
+                if (!(Test-OfficialViewer $candidate $expected)) {
+                  Write-Warning "$site returned invalid fixture bytes; not executing or caching."
+                  continue
+                }
+                Move-Item -LiteralPath $candidate -Destination $viewer
+                Write-Host "Viewer fixture $version: official HTTPS download verified (SHA256 $expected)."
+                return $viewer
+              }
+              Write-Host "FIXTURE $kind SKIP unavailable"
+              return $null
+            } finally {
+              Remove-Item -LiteralPath $candidate -Force -ErrorAction SilentlyContinue
+            }
           }
-          $primary = Get-OfficialViewer '1.16.2' '58396D99556026DA6B906C9ED51AD6CB5C840CC3FB65E53653C52CA5A80BFAD9'
+          $primary = Get-OfficialViewer $env:PRIMARY_VIEWER_VERSION $env:PRIMARY_VIEWER_SHA256 'primary'
           if (!$primary) {
-            if ($env:REQUIRE_REAL_VIEWER -eq 'true') { throw "The official Viewer fixture is required for this run." }
-            Write-Warning "SourceForge unavailable. Official Viewer and real loopback checks not run."
+            if ($env:REQUIRE_REAL_VIEWER -eq 'true') { throw "The official primary Viewer fixture is required for this run." }
+            Write-Warning "Primary Viewer unavailable; official Viewer and real loopback checks skipped."
             exit 0
           }
+          if (Test-OfficialViewer $primary $env:LEGACY_VIEWER_SHA256) { throw "Fixture digest check accepted the wrong pinned version." }
           "VNCHARBOR_TEST_VIEWER=$primary" >> $env:GITHUB_ENV
-          # Exercise the oldest automatic-auth-supported version in the second
-          # isolated session without doubling the number of real connections.
-          # Official SourceForge 1.13.1 Viewer-only Windows x64 release digest.
-          $legacy = Get-OfficialViewer '1.13.1' 'BBF0D86FAF66CBCBCE36D6B71D97EBCB7F357E7F54068D3AD5CCB7952B742F89'
-          if ($legacy) { "VNCHARBOR_TEST_LEGACY_VIEWER=$legacy" >> $env:GITHUB_ENV }
-          else { Write-Warning "Legacy Viewer fixture unavailable; both loopback endpoints use the primary release." }
+          'primary_verified=true' >> $env:GITHUB_OUTPUT
+          $legacy = Get-OfficialViewer $env:LEGACY_VIEWER_VERSION $env:LEGACY_VIEWER_SHA256 'legacy'
+          if ($legacy) {
+            "VNCHARBOR_TEST_LEGACY_VIEWER=$legacy" >> $env:GITHUB_ENV
+            'legacy_verified=true' >> $env:GITHUB_OUTPUT
+          } else {
+            Write-Warning "Legacy Viewer coverage explicitly skipped; B uses the primary official Viewer."
+          }
+      - name: Save verified primary fixture only
+        if: steps.fixtures.outputs.primary_verified == 'true' && steps.cache-primary.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/vncviewer64-${{ env.PRIMARY_VIEWER_VERSION }}.exe
+          key: viewer-win-x64-${{ env.PRIMARY_VIEWER_VERSION }}-${{ env.PRIMARY_VIEWER_SHA256 }}
+      - name: Save verified legacy fixture only
+        if: steps.fixtures.outputs.legacy_verified == 'true' && steps.cache-legacy.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/vncviewer64-${{ env.LEGACY_VIEWER_VERSION }}.exe
+          key: viewer-win-x64-${{ env.LEGACY_VIEWER_VERSION }}-${{ env.LEGACY_VIEWER_SHA256 }}
       - name: Build isolated RFB test fixture
         if: env.VNCHARBOR_TEST_VIEWER != ''
         run: dotnet build tests/VncHarbor.RfbFixture/VncHarbor.RfbFixture.csproj -c Release
@@ -141,126 +202,7 @@ jobs:
           REQUIRE_REAL_VIEWER: ${{ github.event_name == 'workflow_dispatch' && inputs.require_real_viewer }}
         shell: pwsh
         run: |
-          $ErrorActionPreference = 'Stop'
-          $dir = Join-Path $env:RUNNER_TEMP 'VncHarbor-smoke'
-          $shots = Join-Path $PWD 'artifacts/shell-preview'
-          $stdout = Join-Path $env:RUNNER_TEMP 'VncHarbor-smoke.stdout.txt'
-          $stderr = Join-Path $env:RUNNER_TEMP 'VncHarbor-smoke.stderr.txt'
-          $zip = '${{ steps.package.outputs.zip }}'
-          $expectedHash = (Get-Content "$zip.sha256" -Raw).Split(' ')[0]
-          if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expectedHash) { throw "Portable checksum mismatch." }
-          Expand-Archive -LiteralPath $zip -DestinationPath $dir
-          if (!(Test-Path (Join-Path $dir 'LICENSE')) -or !(Test-Path (Join-Path $dir 'SOURCE.txt')) -or !(Test-Path (Join-Path $dir 'README.md')) -or @(Get-ChildItem (Join-Path $dir 'notices') -File).Count -lt 2) { throw "Packaged usage or runtime notices missing." }
-          $exe = Join-Path $dir 'VncHarbor.exe'
-          $requested = $env:REQUESTED_SCREENSHOTS
-          $names = @()
-          if ($requested -cne 'none' -and $requested -cne 'all') { $names = @($requested -split ',') }
-          $arguments = @('--smoke-test')
-          if ($requested -cne 'none') {
-            $arguments += @('--screenshot-dir', ('"{0}"' -f $shots), '--screenshot-select', ('"{0}"' -f $requested))
-          }
-          $rfb = $null
-          $rfbOut = Join-Path $env:RUNNER_TEMP 'VncHarbor-rfb.stdout.txt'
-          $rfbErr = Join-Path $env:RUNNER_TEMP 'VncHarbor-rfb.stderr.txt'
-          try {
-            if ($env:VNCHARBOR_TEST_VIEWER) {
-              $ready = Join-Path $env:RUNNER_TEMP 'VncHarbor-rfb.ports'
-              $fixture = Join-Path $PWD 'tests/VncHarbor.RfbFixture/bin/Release/net10.0/VncHarbor.RfbFixture.dll'
-              $rfb = Start-Process dotnet -ArgumentList @(('"{0}"' -f $fixture), ('"{0}"' -f $ready)) -RedirectStandardOutput $rfbOut -RedirectStandardError $rfbErr -PassThru
-              for ($i = 0; $i -lt 100 -and !(Test-Path $ready); $i++) {
-                if ($rfb.HasExited) { throw "Loopback test peer exited before readiness." }
-                Start-Sleep -Milliseconds 100
-              }
-              if (!(Test-Path $ready)) { throw "Loopback test peer did not start." }
-              $env:VNCHARBOR_TEST_RFB_PORTS = (Get-Content $ready -Raw).Trim()
-            }
-            $proc = Start-Process -FilePath $exe -ArgumentList $arguments -WorkingDirectory $dir -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru
-            if (!$proc.WaitForExit(180000)) {
-              Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
-              throw "Published app smoke test timed out."
-            }
-            Get-Content $stdout, $stderr
-            Write-Host "Published app smoke exit code: $($proc.ExitCode)"
-            if ($proc.ExitCode -ne 0) { throw "App smoke test failed (exit code $($proc.ExitCode))." }
-            if ($rfb) {
-              $peerExitedEarly = $rfb.HasExited
-              if (!$peerExitedEarly) { Stop-Process -Id $rfb.Id -Force; $rfb.WaitForExit() }
-              $auth = @(Get-Content $rfbOut)
-              if (![string]::IsNullOrWhiteSpace((Get-Content $rfbErr -Raw))) { throw "Independent loopback peer reported a protocol failure." }
-              if (@($auth | Where-Object { $_ -eq 'AUTH_OK A' }).Count -ne 2 -or
-                  @($auth | Where-Object { $_ -eq 'AUTH_OK B' }).Count -ne 1 -or
-                  @($auth | Where-Object { $_ -eq 'FRAME_OK A' }).Count -ne 2 -or
-                  @($auth | Where-Object { $_ -eq 'FRAME_OK B' }).Count -ne 1 -or
-                  @($auth | Where-Object { $_ -eq 'STATIC_IDLE B' }).Count -lt 1 -or
-                  @($auth | Where-Object { $_ -like 'AUTH_REJECTED*' }).Count -ne 0 -or $peerExitedEarly) {
-                throw "Independent loopback peer did not confirm exactly two A handshakes and one B handshake with framebuffer traffic."
-              }
-              $passed = Select-String -LiteralPath $stdout -SimpleMatch 'Real Viewer smoke: two loopback VncAuth desktops, reuse, isolated close, recovery, reconnect and deletion passed.' -Quiet
-              $captured = Select-String -LiteralPath $stdout -SimpleMatch 'Real Viewer smoke: WGC captured distinct authenticated desktops.' -Quiet
-              $unavailable = Select-String -LiteralPath $stdout -SimpleMatch 'Real Viewer smoke: WGC unavailable in this desktop environment.' -Quiet
-              if (!$passed -or ($captured -eq $unavailable)) { throw "Missing loopback integration result." }
-              if ($unavailable -and $env:REQUIRE_REAL_VIEWER -eq 'true') { throw "Release acceptance requires real loopback desktop capture." }
-              if ($unavailable) { Write-Warning "Real loopback desktop capture not exercised: WGC unavailable." }
-            }
-          } finally {
-            if ($rfb) {
-              if (!$rfb.HasExited) { Stop-Process -Id $rfb.Id -Force }
-              $rfb.WaitForExit()
-              Get-Content $rfbOut, $rfbErr
-            }
-          }
-
-          # The native WGC path may be unavailable in a non-interactive runner session.
-          # Storage/identity validation is mandatory in either case.
-          $previewStorage = Select-String -LiteralPath $stdout -SimpleMatch 'Preview smoke: storage and window-identity checks passed.' -Quiet
-          $previewCaptured = Select-String -LiteralPath $stdout -SimpleMatch 'Preview smoke: WGC synthetic HWND captured.' -Quiet
-          $previewUnavailable = Select-String -LiteralPath $stdout -SimpleMatch 'Preview smoke: WGC unavailable in this desktop environment.' -Quiet
-          if (!$previewStorage -or ($previewCaptured -eq $previewUnavailable)) {
-            throw "Missing or conflicting preview smoke result."
-          }
-          if ($previewUnavailable) {
-            Write-Warning "WGC synthetic window capture not exercised: this desktop environment does not support WGC."
-          }
-
-          # The app inventories all smoke scenes independently of screenshot encoding.
-          # Explicit requests are checked against both that inventory and the actual files.
-          $choiceLines = @(Select-String -LiteralPath $stdout -Pattern '^Smoke screenshot choices: ')
-          $exportLines = @(Select-String -LiteralPath $stdout -Pattern '^Smoke screenshot exports: ')
-          if ($choiceLines.Count -ne 1 -or $exportLines.Count -ne 1) { throw "Missing screenshot inventory." }
-          $choices = @($choiceLines[0].Line.Substring('Smoke screenshot choices: '.Length) -split ',')
-          $exports = $exportLines[0].Line.Substring('Smoke screenshot exports: '.Length)
-          $expected = if ($requested -ceq 'all') { $choices } elseif ($requested -ceq 'none') { @() } else { $names }
-          $expectedList = (@($expected | Sort-Object) -join ',')
-          $expectedReport = if ($expectedList) { $expectedList } else { 'none' }
-
-          $files = @(if (Test-Path -LiteralPath $shots) { Get-ChildItem -LiteralPath $shots -File -Recurse })
-          $actualList = (@($files | ForEach-Object Name | Sort-Object) -join ',')
-          if ($expectedReport -cne $exports -or $expectedList -cne $actualList -or
-              @($files | Where-Object { $_.DirectoryName -ne $shots }).Count) {
-            throw "Screenshot export mismatch. Expected: $expectedReport; reported: $exports; actual: $actualList."
-          }
-          $hashes = [System.Collections.Generic.HashSet[string]]::new()
-          $summary = @('### App-rendered synthetic UI snapshots', '', '| Screenshot | Pixels |', '|---|---:|')
-          foreach ($shot in ($files | Sort-Object Name)) {
-            [byte[]] $header = Get-Content -LiteralPath $shot.FullName -AsByteStream -TotalCount 24
-            if ($header.Length -ne 24 -or ($header[0..7] -join ',') -ne '137,80,78,71,13,10,26,10' -or [Text.Encoding]::ASCII.GetString($header, 12, 4) -ne 'IHDR') {
-              throw "Invalid PNG header: $($shot.Name)"
-            }
-            $width = $header[16] * 16777216 + $header[17] * 65536 + $header[18] * 256 + $header[19]
-            $height = $header[20] * 16777216 + $header[21] * 65536 + $header[22] * 256 + $header[23]
-            if ($width -le 0 -or $height -le 0) { throw "Invalid PNG dimensions: $($shot.Name)" }
-            if (!$hashes.Add((Get-FileHash -LiteralPath $shot.FullName -Algorithm SHA256).Hash)) {
-              throw "Duplicate snapshot: $($shot.Name)"
-            }
-            Write-Host "$($shot.Name): ${width}x${height} px"
-            $summary += "| $($shot.Name) | ${width}x${height} |"
-          }
-          if ($files.Count) {
-            $summary | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8
-            'screenshots_produced=true' >> $env:GITHUB_OUTPUT
-          } else {
-            Write-Host "No screenshot exports requested or produced."
-          }
+          ./scripts/test-smoke.ps1 -ZipPath '${{ steps.package.outputs.zip }}' -ScreenshotSelection $env:REQUESTED_SCREENSHOTS -RequireRealViewer:($env:REQUIRE_REAL_VIEWER -eq 'true')
       - name: Upload portable package
         if: github.event_name == 'workflow_dispatch' && inputs.upload_portable
         uses: actions/upload-artifact@v7.0.2

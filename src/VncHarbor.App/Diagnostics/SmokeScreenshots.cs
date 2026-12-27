@@ -46,7 +46,8 @@ internal sealed class SmokeScreenshots
     {
         if (!Register(name, frame.Width, frame.Height, kind)) return;
         Directory.CreateDirectory(directory!);
-        frame.Save(Path.Combine(directory!, name), System.Drawing.Imaging.ImageFormat.Png);
+        using var stream = new FileStream(Path.Combine(directory!, name), FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        frame.Save(stream, System.Drawing.Imaging.ImageFormat.Png);
         written.Add(name);
     }
 

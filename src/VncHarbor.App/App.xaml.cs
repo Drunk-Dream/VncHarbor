@@ -19,45 +19,44 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
-        if (e.Args.FirstOrDefault() == "--smoke-instance" && e.Args.Length == 2)
+        var first = e.Args.FirstOrDefault();
+        if (first == "--smoke-instance")
         {
+            if (e.Args.Length != 2 || !SmokePaths.IsDirectory(e.Args[1], "VncHarbor-instance-"))
+            { RejectSmoke(); return; }
             Shutdown(InstanceSmoke.Child(e.Args[1]));
             return;
         }
-        if (e.Args.FirstOrDefault() == "--smoke-viewer")
+        if (first == "--smoke-viewer")
         {
+            // Synthetic child only compares predetermined arguments and digest
+            // values; it never opens an endpoint or interprets paths.
             ViewerSmoke.Child(this, e.Args[1..]);
             return;
         }
-        var smokeTest = Array.IndexOf(e.Args, "--smoke-test") >= 0;
-        var single = Array.IndexOf(e.Args, "--screenshot");
-        var gallery = Array.IndexOf(e.Args, "--screenshot-dir");
-        var selection = Array.IndexOf(e.Args, "--screenshot-select");
-        if (smokeTest && (selection == e.Args.Length - 1 && selection >= 0 || single == e.Args.Length - 1 && single >= 0 || gallery == e.Args.Length - 1 && gallery >= 0))
-        {
-            Console.Error.WriteLine("Screenshot options require an output path.");
-            Shutdown(2); return;
-        }
-        var screenshot = smokeTest && single >= 0 ? e.Args[single + 1] : null;
-        var directory = smokeTest && gallery >= 0 ? e.Args[gallery + 1] : null;
+        var smokeTest = first == "--smoke-test";
+        string? screenshot = null, directory = null, selection = null;
         SmokeScreenshots? screenshots = null;
         if (smokeTest)
         {
-            try { screenshots = new SmokeScreenshots(directory, selection >= 0 ? e.Args[selection + 1] : null); }
+            if (!SmokePaths.TryScreenshotOptions(e.Args, out screenshot, out directory, out selection) ||
+                !SmokePaths.FixturesValid())
+            { RejectSmoke(); return; }
+            try { screenshots = new SmokeScreenshots(directory, selection); }
             catch (ArgumentException ex) { Console.Error.WriteLine(ex.Message); Shutdown(2); return; }
         }
-        var preview = Array.IndexOf(e.Args, "--preview-data") >= 0;
-        // Isolated extracted-app lifecycle tests never touch the real catalogue.
-        string? lifecycleTestDirectory = e.Args.Length == 2 && e.Args[0] == "--smoke-lifecycle" ? e.Args[1] : null;
-        if (lifecycleTestDirectory != null &&
-            (!Path.IsPathFullyQualified(lifecycleTestDirectory) ||
-             !StringComparer.OrdinalIgnoreCase.Equals(Path.GetDirectoryName(Path.GetFullPath(lifecycleTestDirectory)), Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetTempPath()))) ||
-             !Path.GetFileName(lifecycleTestDirectory).StartsWith("VncHarbor-lifecycle-", StringComparison.Ordinal)))
+        var preview = first == "--preview-data" && e.Args.Length == 1;
+        string? lifecycleTestDirectory = null;
+        if (first == "--smoke-lifecycle")
         {
-            Console.Error.WriteLine("Lifecycle smoke requires an isolated temporary test directory.");
-            Shutdown(2);
-            return;
+            if (e.Args.Length != 2 || !SmokePaths.IsDirectory(e.Args[1], "VncHarbor-lifecycle-"))
+            { RejectSmoke(); return; }
+            lifecycleTestDirectory = e.Args[1];
         }
+        else if (!smokeTest && !preview && e.Args.Any(arg =>
+            arg.StartsWith("--smoke", StringComparison.Ordinal) ||
+            arg.StartsWith("--screenshot", StringComparison.Ordinal) || arg == "--preview-data"))
+        { RejectSmoke(); return; }
         ApplicationSettings? applicationSettings = null;
         string? directoryPath = null;
         ShellViewModel model;
@@ -131,25 +130,54 @@ public partial class App : Application
                 {
                     try
                     {
-                        IconSmoke.Run(window);
-                        SettingsThemeSmoke.Run(window, model, screenshots!);
-                        ShellSmoke.Run(window, model, screenshot, screenshots!);
-                        ViewerSmoke.Run(window, model, screenshots!);
-                        PreviewSmoke.Run();
-                        LocalDiagnosticsSmoke.Run();
-                        InstanceSmoke.Run();
-                        LifecycleSmoke.Run(window, model, screenshots!);
-                        PreviewUiSmoke.Run(window, model, screenshots!);
-                        RealViewerSmoke.Run(window, model, screenshots!);
-                        screenshots!.Complete();
+                        RunSuite("TestPaths", SmokePaths.Run);
+                        RunSuite("Icon", () => IconSmoke.Run(window));
+                        RunSuite("SettingsTheme", () => SettingsThemeSmoke.Run(window, model, screenshots!));
+                        RunSuite("Shell", () => ShellSmoke.Run(window, model, screenshot, screenshots!));
+                        RunSuite("Viewer", () => ViewerSmoke.Run(window, model, screenshots!));
+                        RunSuite("PreviewStorageCapture", PreviewSmoke.Run);
+                        RunSuite("LocalDiagnostics", LocalDiagnosticsSmoke.Run);
+                        RunSuite("SingleInstance", InstanceSmoke.Run);
+                        RunSuite("Lifecycle", () => LifecycleSmoke.Run(window, model, screenshots!));
+                        RunSuite("PreviewUi", () => PreviewUiSmoke.Run(window, model, screenshots!));
+                        RunSuite("RealViewer", () => RealViewerSmoke.Run(window, model, screenshots!),
+                            string.IsNullOrEmpty(Environment.GetEnvironmentVariable("VNCHARBOR_TEST_RFB_PORTS")));
+                        RunSuite("ScreenshotInventory", () => screenshots!.Complete());
                         Shutdown(0);
                     }
-                    catch (Exception ex) { Console.Error.WriteLine(ex); Trace.TraceError(ex.ToString()); Shutdown(1); }
+                    catch (Exception ex) { Console.Error.WriteLine(ex); Shutdown(1); }
                 }));
             };
         }
 
         window.Show();
+    }
+
+    private void RejectSmoke()
+    {
+        Console.Error.WriteLine("Test-only options require the specified isolated temporary directories, safe output paths and verified fixture files.");
+        Shutdown(2);
+    }
+
+    private static void RunSuite(string name, Action run, bool skip = false)
+    {
+        if (skip)
+        {
+            Console.WriteLine($"SMOKE_SUITE {name} SKIP duration_ms=0 reason=fixture-unavailable");
+            return;
+        }
+        var duration = Stopwatch.StartNew();
+        Console.WriteLine($"SMOKE_SUITE {name} START");
+        try
+        {
+            run();
+            Console.WriteLine($"SMOKE_SUITE {name} PASS duration_ms={duration.ElapsedMilliseconds}");
+        }
+        catch
+        {
+            Console.Error.WriteLine($"SMOKE_SUITE {name} FAIL duration_ms={duration.ElapsedMilliseconds}");
+            throw;
+        }
     }
 
     private void ReportStartupError(string message)

@@ -15,7 +15,6 @@ internal static class LifecycleSmoke
     {
         using var folder = new TemporaryDirectory();
         var settings = new ApplicationSettings(folder.Path);
-        Require(settings.Read() == new ApplicationPreferences(), "Default settings must follow system and exit.");
         var preference = System.IO.Path.Combine(folder.Path, "application.json");
         // Invalid settings must not take effect or be rewritten until saved.
         const string malformed = "{\"minimizeToTray\":true}";
@@ -178,33 +177,8 @@ internal static class LifecycleSmoke
             records.Any(line => line.Contains(" SettingsWrite ") && line.Contains(" status=Succeeded ")) &&
             records.All(line => !line.Contains(folder.Path, StringComparison.OrdinalIgnoreCase)),
             "Preference persistence failure/recovery diagnostics missing or disclosed data path.");
-        CheckFreshStartup();
         CheckProcesses(folder.Path);
         Console.WriteLine("Lifecycle smoke: unified gear settings, theme/close immediate application/rollback/restart, real window close/hide/restore, native tray menu callbacks, duplicate launch and release passed.");
-    }
-
-    private static void CheckFreshStartup()
-    {
-        using var clean = new TemporaryDirectory();
-        using var app = Start(clean.Path);
-        try
-        {
-            Wait(() => MainHandle(app) != 0, "Fresh extracted manager startup");
-            Require(new ApplicationSettings(clean.Path).Read() == new ApplicationPreferences() &&
-                !File.Exists(System.IO.Path.Combine(clean.Path, "viewer.txt")) &&
-                !Directory.Exists(System.IO.Path.Combine(clean.Path, "viewer-managed")) &&
-                !File.Exists(System.IO.Path.Combine(clean.Path, "connections.json")),
-                "Fresh start changed default settings or configured third-party software.");
-            Require(app.CloseMainWindow() && app.WaitForExit(10000) && app.ExitCode == 0,
-                "Fresh manager did not exit normally.");
-            var log = File.ReadAllText(Path.Combine(clean.Path,"logs",LocalDiagnostics.FileName));
-            Require(log.Contains(" ApplicationStarted ") && log.Contains(" ApplicationStopped ") &&
-                log.Contains(" ApplicationInitialization ") && log.Contains(" ConnectionRead ") && log.Contains(" SettingsRead ") &&
-                !log.Contains(clean.Path, StringComparison.OrdinalIgnoreCase),
-                "Extracted application's lifecycle diagnostics missing or disclosed its data path.");
-        }
-        finally { Stop(app); }
-        Console.WriteLine("Lifecycle smoke: clean extracted application starts without configuring or downloading Viewer.");
     }
 
     private static void CheckProcesses(string directory)
@@ -319,8 +293,11 @@ internal static class LifecycleSmoke
     private static void Stop(Process process)
     {
         if (process.HasExited) return;
-        process.Kill();
-        process.WaitForExit();
+        // Only processes started by this test are handed to Stop. Include
+        // their children and bound teardown so a regression cannot hang CI.
+        try { process.Kill(entireProcessTree: true); }
+        catch (InvalidOperationException) when (process.HasExited) { }
+        Require(process.WaitForExit(10000), "Isolated lifecycle process did not terminate.");
     }
 
     private static void Require(bool condition, string error)

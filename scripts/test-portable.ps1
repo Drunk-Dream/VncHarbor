@@ -40,8 +40,18 @@ function Start-Manager([int] $ExpectedExit, [string] $RequiredError = '') {
             throw "Unexpected manager shutdown (expected $ExpectedExit)."
         }
     } finally {
-        if (!$process.HasExited) { Stop-Process -Id $process.Id -Force; $process.WaitForExit() }
-        $process.Dispose()
+        try {
+            if (!$process.HasExited) {
+                # This Process instance is owned by the portable test. Stop
+                # its entire tree and use a bounded wait on failure/timeout.
+                try { $process.Kill($true) } catch [System.InvalidOperationException] {
+                    if (!$process.HasExited) { throw }
+                }
+                if (!$process.WaitForExit(10000)) { throw "Isolated portable process did not terminate." }
+            }
+        } finally {
+            $process.Dispose()
+        }
     }
 }
 
@@ -55,11 +65,31 @@ try {
     $logPath = Join-Path $data 'logs/diagnostics.log'
     if (!(Test-Path -LiteralPath $logPath -PathType Leaf)) { throw "Local diagnostic log missing from portable data." }
     $firstLog = Get-Content -LiteralPath $logPath -Raw
-    if (!$firstLog.Contains('ApplicationStarted') -or !$firstLog.Contains('ApplicationStopped')) {
-        throw "Normal packaged startup/shutdown did not record local diagnostic lifecycle."
+    foreach ($eventName in @('ApplicationStarted','ApplicationInitialization','ConnectionRead','SettingsRead','ApplicationStopped')) {
+        if (!$firstLog.Contains(" $eventName ")) { throw "Fresh packaged startup/shutdown missing diagnostic event: $eventName." }
     }
-    if (Test-Path -LiteralPath (Join-Path $data 'viewer-managed')) {
-        throw "First startup automatically configured third-party software."
+    if ($firstLog.IndexOf($isolated.FullName, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
+        throw "Fresh packaged startup disclosed its data path."
+    }
+    # The real, argument-free portable entry point must start in default mode
+    # and exit on window close (already checked in Start-Manager 0). If a
+    # preference file exists, assert its effective defaults as in the former
+    # isolated --smoke-lifecycle fresh-start scenario. Absence also means
+    # defaults, covered by ApplicationSettings' unit tests.
+    $preferencesPath = Join-Path $data 'application.json'
+    if (Test-Path -LiteralPath $preferencesPath) {
+        $preferences = Get-Content -LiteralPath $preferencesPath -Raw | ConvertFrom-Json
+        if ($preferences.theme -cne 'System' -or $preferences.minimizeToTray -isnot [bool] -or $preferences.minimizeToTray) {
+            throw "Fresh startup changed default theme or close behavior."
+        }
+    }
+    foreach ($relative in @('viewer.txt','viewer-managed','connections.json')) {
+        if (Test-Path -LiteralPath (Join-Path $data $relative)) {
+            throw "Fresh startup unexpectedly configured a Viewer or catalogue: $relative."
+        }
+    }
+    if ($firstLog.Contains(' ViewerLaunch ') -or $firstLog.Contains(' ManagedDownload ')) {
+        throw "Fresh startup unexpectedly launched or downloaded a Viewer."
     }
 
     # Synthetic persistent files only; never interact with actual catalogues or credentials.
@@ -80,7 +110,8 @@ try {
     Start-Manager 0
     $secondLog = Get-Content -LiteralPath $logPath -Raw
     if (!$secondLog.StartsWith($firstLog) -or $secondLog.Length -le $firstLog.Length -or
-        $secondLog.Contains('example.invalid') -or $secondLog.Contains('Portable sample')) {
+        $secondLog.Contains('example.invalid') -or $secondLog.Contains('Portable sample') -or
+        $secondLog.IndexOf($isolated.FullName, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
         throw "Upgrade did not preserve the safe local diagnostic log."
     }
     foreach ($relative in $persist) {
@@ -95,7 +126,22 @@ try {
     $blockedHash = (Get-FileHash -LiteralPath $data).Hash
     Start-Manager 1 'Cannot write to the portable data directory'
     if ((Get-FileHash -LiteralPath $data).Hash -ne $blockedHash) { throw "Startup overwrote blocked data path." }
-    Write-Host "Portable startup smoke: actual clean launch from unrelated working directory, package re-extraction preserves data, blocked data path error and normal shutdown passed."
+    Write-Host "Portable startup smoke: default settings, no automatic Viewer/catalogue creation, actual clean launch from unrelated working directory, safe lifecycle log, package re-extraction preserves data, blocked data path error and normal shutdown passed."
+} catch {
+    # Keep the failure actionable without emitting raw text (a redaction
+    # regression is itself a possible test failure). Only parsed fixed event
+    # names, severity and sanitized status/error/code from this fixture.
+    foreach ($root in @($data, (Join-Path $isolated.FullName 'preserved-data'))) {
+        $diagnostic = Join-Path $root 'logs/diagnostics.log'
+        if (!(Test-Path -LiteralPath $diagnostic -PathType Leaf)) { continue }
+        Write-Host 'Recent portable fixture diagnostic outcomes:'
+        Get-Content -LiteralPath $diagnostic -Tail 24 | ForEach-Object {
+            if ($_ -match '^\S+ (Info|Warning|Error) (ApplicationStarted|ApplicationStopped|ApplicationInitialization|SettingsRead|ConnectionRead|SessionRecovery|SessionWrite) session=\d+ run=[0-9a-f]{32} subsystem=(Application|Storage)(?: status=(None|Started|Succeeded|Failed|Canceled|NotFound|Unavailable|Invalid|Rejected|Blocked|Recovered) error=(None|Io|NotFound|Unauthorized|InvalidData|Argument|InvalidOperation|Security|Win32|Network|Timeout|Canceled|Other) hr=(0x[0-9a-fA-F]{8}) code=(-?\d+))?') {
+                Write-Host ("{0} {1} subsystem={2} status={3} error={4} hr={5} code={6}" -f $Matches[1],$Matches[2],$Matches[3],$Matches[4],$Matches[5],$Matches[6],$Matches[7])
+            }
+        }
+    }
+    throw
 } finally {
     $isolated.Delete($true)
 }
