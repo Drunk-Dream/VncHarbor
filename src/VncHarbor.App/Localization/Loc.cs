@@ -72,9 +72,30 @@ public sealed class TextExtension : MarkupExtension
 {
     public TextExtension(string key) => Key = key;
     public string Key { get; }
+    /// <summary>Optional stable shortcut hint, formatted by the localized resource.</summary>
+    public string? Hint { get; set; }
 
-    public override object ProvideValue(IServiceProvider serviceProvider) =>
-        new Binding("[" + Key + "]") { Source = Loc.Source, Mode = BindingMode.OneWay }.ProvideValue(serviceProvider);
+    public override object ProvideValue(IServiceProvider serviceProvider)
+    {
+        var binding = new Binding("[" + Key + "]") { Source = Loc.Source, Mode = BindingMode.OneWay };
+        if (Hint is not null)
+        {
+            binding.Converter = HintFormatter.Instance;
+            binding.ConverterParameter = Hint;
+        }
+        return binding.ProvideValue(serviceProvider);
+    }
+
+    private sealed class HintFormatter : IValueConverter
+    {
+        internal static HintFormatter Instance { get; } = new();
+        public object Convert(object value, Type targetType, object parameter, CultureInfo culture) =>
+            value is string format && parameter is string hint
+                ? string.Format(Loc.CurrentCulture, format, hint) : value;
+
+        public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>
+            Binding.DoNothing;
+    }
 }
 
 [MarkupExtensionReturnType(typeof(XmlLanguage))]

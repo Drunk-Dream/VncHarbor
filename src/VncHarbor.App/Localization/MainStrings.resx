@@ -10,15 +10,15 @@
   <data name="Main_DeleteGroup" xml:space="preserve"><value>Delete group…</value></data>
   <data name="Main_SearchConnections" xml:space="preserve"><value>Search connections</value></data>
   <data name="Main_Search" xml:space="preserve"><value>Search</value></data>
-  <data name="Main_SearchTip" xml:space="preserve"><value>Search connections (Ctrl+F)</value></data>
+  <data name="Main_SearchTip" xml:space="preserve"><value>Search connections ({0})</value></data>
   <data name="Main_SortConnections" xml:space="preserve"><value>Sort connections</value></data>
   <data name="Main_SortTip" xml:space="preserve"><value>Sort: {0}</value></data>
   <data name="Main_Recent" xml:space="preserve"><value>Recently used</value></data>
   <data name="Main_Name" xml:space="preserve"><value>Name</value></data>
   <data name="Main_Cards" xml:space="preserve"><value>Cards view</value></data>
-  <data name="Main_CardsTip" xml:space="preserve"><value>Cards view (Ctrl+1)</value></data>
+  <data name="Main_CardsTip" xml:space="preserve"><value>Cards view ({0})</value></data>
   <data name="Main_List" xml:space="preserve"><value>List view</value></data>
-  <data name="Main_ListTip" xml:space="preserve"><value>List view (Ctrl+2)</value></data>
+  <data name="Main_ListTip" xml:space="preserve"><value>List view ({0})</value></data>
   <data name="Main_NewConnection" xml:space="preserve"><value>New connection</value></data>
   <data name="Main_New" xml:space="preserve"><value>New</value></data>
   <data name="Main_Settings" xml:space="preserve"><value>Settings</value></data>
@@ -171,4 +171,10 @@
   <data name="Main_ImportInvalidNames" xml:space="preserve"><value>Choose unique, valid connection names or skip conflicts.</value></data>
   <data name="Main_ImportUnavailable" xml:space="preserve"><value>Import is not available while the connection catalogue is read-only.</value></data>
   <data name="Main_ExportProtectedLocation" xml:space="preserve"><value>Choose a .json file outside the managed data folder; application files cannot be overwritten.</value></data>
+  <data name="Main_NewConnectionTip" xml:space="preserve"><value>New connection ({0})</value></data>
+  <data name="Main_SettingsTip" xml:space="preserve"><value>Settings ({0})</value></data>
+  <data name="Main_BatchSelectAllTip" xml:space="preserve"><value>Select all visible connections ({0})</value></data>
+  <data name="Main_BatchExitTip" xml:space="preserve"><value>Exit selection ({0})</value></data>
+  <data name="Main_BatchToggleTip" xml:space="preserve"><value>Toggle focused connection ({0})</value></data>
+  <data name="Main_ConnectionMenuTip" xml:space="preserve"><value>Open context menu for focused connection ({0})</value></data>
 </root>

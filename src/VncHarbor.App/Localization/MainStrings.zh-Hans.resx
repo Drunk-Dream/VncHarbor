@@ -10,15 +10,15 @@
   <data name="Main_DeleteGroup" xml:space="preserve"><value>删除分组…</value></data>
   <data name="Main_SearchConnections" xml:space="preserve"><value>搜索连接</value></data>
   <data name="Main_Search" xml:space="preserve"><value>搜索</value></data>
-  <data name="Main_SearchTip" xml:space="preserve"><value>搜索连接 (Ctrl+F)</value></data>
+  <data name="Main_SearchTip" xml:space="preserve"><value>搜索连接（{0}）</value></data>
   <data name="Main_SortConnections" xml:space="preserve"><value>连接排序</value></data>
   <data name="Main_SortTip" xml:space="preserve"><value>排序：{0}</value></data>
   <data name="Main_Recent" xml:space="preserve"><value>最近使用</value></data>
   <data name="Main_Name" xml:space="preserve"><value>名称</value></data>
   <data name="Main_Cards" xml:space="preserve"><value>卡片视图</value></data>
-  <data name="Main_CardsTip" xml:space="preserve"><value>卡片视图 (Ctrl+1)</value></data>
+  <data name="Main_CardsTip" xml:space="preserve"><value>卡片视图（{0}）</value></data>
   <data name="Main_List" xml:space="preserve"><value>列表视图</value></data>
-  <data name="Main_ListTip" xml:space="preserve"><value>列表视图 (Ctrl+2)</value></data>
+  <data name="Main_ListTip" xml:space="preserve"><value>列表视图（{0}）</value></data>
   <data name="Main_NewConnection" xml:space="preserve"><value>新建连接</value></data>
   <data name="Main_New" xml:space="preserve"><value>新建</value></data>
   <data name="Main_Settings" xml:space="preserve"><value>设置</value></data>
@@ -171,4 +171,10 @@
   <data name="Main_ImportInvalidNames" xml:space="preserve"><value>请使用有效且不重复的连接名称，或跳过冲突。</value></data>
   <data name="Main_ImportUnavailable" xml:space="preserve"><value>连接列表处于只读状态，无法导入。</value></data>
   <data name="Main_ExportProtectedLocation" xml:space="preserve"><value>请选择数据目录之外的 .json 文件，不能覆盖应用自身文件。</value></data>
+  <data name="Main_NewConnectionTip" xml:space="preserve"><value>新建连接（{0}）</value></data>
+  <data name="Main_SettingsTip" xml:space="preserve"><value>设置（{0}）</value></data>
+  <data name="Main_BatchSelectAllTip" xml:space="preserve"><value>全选当前可见连接（{0}）</value></data>
+  <data name="Main_BatchExitTip" xml:space="preserve"><value>退出选择（{0}）</value></data>
+  <data name="Main_BatchToggleTip" xml:space="preserve"><value>切换当前焦点连接的选择状态（{0}）</value></data>
+  <data name="Main_ConnectionMenuTip" xml:space="preserve"><value>打开当前焦点连接的菜单（{0}）</value></data>
 </root>

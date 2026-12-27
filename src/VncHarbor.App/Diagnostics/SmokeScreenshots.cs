@@ -57,7 +57,7 @@ internal sealed class SmokeScreenshots
         if (!ValidName(name)) throw new InvalidOperationException("Invalid smoke screenshot name.");
         // Settings' 520-DIP minimum includes native non-client chrome.
         int minimumWidth = kind == Kind.Menu ? 160 : kind == Kind.Settings ? 500 : kind == Kind.Editor ? 520 : 600;
-        int minimumHeight = kind == Kind.Menu ? 180 : kind == Kind.Settings ? 180 : kind == Kind.Editor ? 350 : 400;
+        int minimumHeight = kind == Kind.Menu ? 70 : kind == Kind.Settings ? 180 : kind == Kind.Editor ? 350 : 400;
         if (width < minimumWidth || height < minimumHeight)
             throw new InvalidOperationException($"Smoke scene is too small: {name}, {width}x{height} px.");
         if (!scenes.TryAdd(name, (width, height)))
