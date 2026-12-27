@@ -17,7 +17,12 @@ public partial class MainWindow : Window
         InitializeComponent();
         NativeWindowTheme.Attach(this);
         Loc.LanguageChanged += OnLanguageChanged;
-        Closed += (_, _) => { Loc.LanguageChanged -= OnLanguageChanged; DetachMenuTile(); };
+        Closed += (_, _) =>
+        {
+            Loc.LanguageChanged -= OnLanguageChanged;
+            pendingMenuTile = presentedMenuTile = null;
+            DetachMenuTile();
+        };
     }
 
     private void OnLanguageChanged(object? sender, EventArgs e)
@@ -133,10 +138,11 @@ public partial class MainWindow : Window
         if (e.OriginalSource is ScrollViewer scroll)
             TableHead.Margin = new Thickness(11,0,11 + (scroll.ComputedVerticalScrollBarVisibility == Visibility.Visible ? (scroll.Template?.FindName("PART_VerticalScrollBar",scroll) is ScrollBar bar ? bar.ActualWidth : 14) : 0),6);
     }
-    private ConnectionTile? menuTile;
+    private ConnectionTile? menuTile, pendingMenuTile, presentedMenuTile;
 
     private void BeforeConnectionMenu(object sender, ContextMenuEventArgs e)
     {
+        pendingMenuTile = presentedMenuTile = null;
         ListBoxItem? row;
         if (e.CursorLeft >= 0)
         {
@@ -164,18 +170,23 @@ public partial class MainWindow : Window
             e.Handled = true;
             return;
         }
+        pendingMenuTile = tile;
         RefreshConnectionMenu(tile);
     }
 
     private void ConnectionMenuOpened(object sender, RoutedEventArgs e)
     {
-        if (Model?.Selected is not { } tile)
+        var validated = pendingMenuTile;
+        pendingMenuTile = presentedMenuTile = null;
+        if (Model?.Selected is not { } tile ||
+            !ReferenceEquals(ConnectionList.SelectedItem, tile) ||
+            validated is not null && !ReferenceEquals(validated, tile))
         {
             ConnectionMenu.IsOpen = false;
             return;
         }
         DetachMenuTile();
-        menuTile = tile;
+        menuTile = presentedMenuTile = tile;
         tile.PropertyChanged += ConnectionMenuTileChanged;
         RefreshConnectionMenu(tile);
     }
@@ -192,7 +203,9 @@ public partial class MainWindow : Window
     {
         // A refresh can replace the selected tile while a menu is open. Close
         // instead of silently retargeting the user's already-visible actions.
-        if (ConnectionMenu?.IsOpen == true && !ReferenceEquals(ConnectionList.SelectedItem, menuTile))
+        var selected = ConnectionList.SelectedItem;
+        if (!ReferenceEquals(selected, presentedMenuTile)) presentedMenuTile = null;
+        if (ConnectionMenu?.IsOpen == true && !ReferenceEquals(selected, menuTile))
             ConnectionMenu.IsOpen = false;
     }
 
@@ -222,29 +235,40 @@ public partial class MainWindow : Window
         DeleteItem.ToolTip = DeleteItem.IsEnabled ? null : Loc.Get("Main_CloseToDelete");
     }
 
+    private ConnectionTile? ActionTarget(object sender)
+    {
+        if (sender is not MenuItem) return Model?.Selected;
+        // WPF may close a leaf popup before delivering its Click. Keep the
+        // exact presented tile until the action is consumed, but invalidate
+        // it immediately if selection is replaced. Never retarget a click.
+        var target = presentedMenuTile;
+        presentedMenuTile = null;
+        return ReferenceEquals(Model?.Selected, target) ? target : null;
+    }
+
     private void NewConnection(object sender, RoutedEventArgs e)
     {
         if (Model is { } model) new ConnectionDialog(model) { Owner = this }.ShowDialog();
     }
 
-    private void EditSelected(object sender, RoutedEventArgs e) => Edit(false);
-    private void DuplicateSelected(object sender, RoutedEventArgs e) => Edit(true);
-    private void Edit(bool copy)
+    private void EditSelected(object sender, RoutedEventArgs e) => Edit(false, ActionTarget(sender));
+    private void DuplicateSelected(object sender, RoutedEventArgs e) => Edit(true, ActionTarget(sender));
+    private void Edit(bool copy, ConnectionTile? tile)
     {
-        if (Model is { Selected: { } tile } model)
+        if (Model is { } model && tile is not null)
             new ConnectionDialog(model, tile.Profile, copy) { Owner = this }.ShowDialog();
     }
 
     private void ToggleFavorite(object sender, RoutedEventArgs e)
     {
-        if (Model is { Selected: { } tile } model &&
+        if (Model is { } model && ActionTarget(sender) is { } tile &&
             model.SaveConnection(tile.Profile with { IsFavorite = !tile.IsFavorite }) is { } error)
             model.ShowNotice(error);
     }
 
     private async void DeleteSelected(object sender, RoutedEventArgs e)
     {
-        if (Model is { Selected: { } tile } model && model.CheckDeletionAllowed(tile.Profile) &&
+        if (Model is { } model && ActionTarget(sender) is { } tile && model.CheckDeletionAllowed(tile.Profile) &&
             Confirm(Loc.Format("Main_DeletePrompt", tile.Name)))
             await model.RemoveAsync(tile.Profile);
     }
@@ -263,12 +287,12 @@ public partial class MainWindow : Window
 
     private async void OpenSelected(object sender, RoutedEventArgs e)
     {
-        if (Model is { Selected: { } tile } model) await model.OpenAsync(tile.Profile);
+        if (Model is { } model && ActionTarget(sender) is { } tile) await model.OpenAsync(tile.Profile);
     }
 
     private async void OpenManual(object sender, RoutedEventArgs e)
     {
-        if (Model is { Selected: { } tile } model && tile.Session == ViewerState.Closed && tile.Profile.RememberPassword)
+        if (Model is { } model && ActionTarget(sender) is { } tile && tile.Session == ViewerState.Closed && tile.Profile.RememberPassword)
             await model.OpenAsync(tile.Profile, manual:true);
     }
 
@@ -278,7 +302,7 @@ public partial class MainWindow : Window
         switch (e.Key)
         {
             case Key.Enter: OpenSelected(sender, e); break;
-            case Key.F2: Edit(false); break;
+            case Key.F2: Edit(false, Model.Selected); break;
             case Key.Delete: DeleteSelected(sender, e); break;
             default: return;
         }
@@ -329,14 +353,22 @@ public partial class MainWindow : Window
 
     private void ClearSelectedPreview(object sender, RoutedEventArgs e)
     {
-        if (Model is { Selected: { } tile } model && model.CanClearPreview && tile.PreviewImage is not null)
+        if (Model is { } model && ActionTarget(sender) is { } tile && model.CanClearPreview && tile.PreviewImage is not null)
             model.ClearPreview(tile.Profile);
     }
 
+    // Tests verify the exact synthetic address without touching the desktop clipboard.
+    internal Action<string>? CopyAddressOverride { get; set; }
+
     private void CopyAddress(object sender, RoutedEventArgs e)
     {
-        if (Model?.Selected is not { } item) return;
-        try { Clipboard.SetText(item.Address); Model.ShowNotice(new MainMessage("Main_Copied")); }
-        catch (System.Runtime.InteropServices.ExternalException) { Model.ShowNotice(new MainMessage("Main_ClipboardBusy")); }
+        if (ActionTarget(sender) is not { } item || Model is not { } model) return;
+        try
+        {
+            if (CopyAddressOverride is { } copy) copy(item.Address);
+            else Clipboard.SetText(item.Address);
+            model.ShowNotice(new MainMessage("Main_Copied"));
+        }
+        catch (System.Runtime.InteropServices.ExternalException) { model.ShowNotice(new MainMessage("Main_ClipboardBusy")); }
     }
 }

@@ -111,9 +111,9 @@ internal static class RealViewerSmoke
         void OpenManual(Guid id)
         {
             Select(id);
-            var item = window.ConnectionList.ContextMenu!.Items.OfType<MenuItem>()
-                .Single(i => Equals(i.Tag, "ManualConnectItem"));
-            item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent, item));
+            using var menu = ConnectionMenuSmoke.Open(window, Tile(id));
+            menu.Check(preview: Tile(id).PreviewImage is not null);
+            menu.Invoke("ManualConnectItem");
         }
         ConnectionProfile EditPassword(Guid id, string secret)
         {
@@ -121,6 +121,7 @@ internal static class RealViewerSmoke
             var prior = Tile(id).Profile;
             Exception? error = null;
             bool visited = false;
+            using var menu = ConnectionMenuSmoke.Open(window, Tile(id));
             window.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(() =>
             {
                 var dialog = window.OwnedWindows.OfType<ConnectionDialog>().SingleOrDefault();
@@ -136,9 +137,7 @@ internal static class RealViewerSmoke
                 catch (Exception ex) { error = ex; }
                 finally { if (dialog?.IsVisible == true) dialog.Close(); }
             }));
-            var item = window.ConnectionList.ContextMenu!.Items.OfType<MenuItem>()
-                .Single(i => Equals(i.Tag, "EditItem"));
-            item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent, item));
+            menu.Invoke("EditItem");
             if (error != null) throw new InvalidOperationException("Fixture credential editor failed.", error);
             Require(visited, "Credential edit action did not open modal editor.");
             var updated = Tile(id).Profile;
@@ -232,9 +231,9 @@ internal static class RealViewerSmoke
             Select(id);
             int calls = 0;
             window.ConfirmOverride = _ => { calls++; return confirm; };
-            var item = window.ConnectionList.ContextMenu!.Items.OfType<MenuItem>()
-                .Single(i => Equals(i.Tag, "DeleteItem"));
-            item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent, item));
+            using var menu = ConnectionMenuSmoke.Open(window, Tile(id));
+            menu.Check(preview: Tile(id).PreviewImage is not null);
+            menu.Invoke("DeleteItem");
             Sync();
             Require(calls == 1, "Closed connection deletion did not request confirmation.");
         }
