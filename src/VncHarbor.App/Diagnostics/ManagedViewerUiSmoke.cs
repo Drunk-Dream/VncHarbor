@@ -45,7 +45,8 @@ internal static class ManagedViewerUiSmoke
         void SetRelease(Version version, byte[] bytes)
         {
             transport.Tag = version.ToString();
-            transport.DirectoryHtml = $$"""<script>var files={"vncviewer64-{{version}}.exe":{"sha256":"{{Convert.ToHexString(SHA256.HashData(bytes))}}"}};</script>""";
+            transport.DirectoryHtml = "<script>var files=" + System.Text.Json.JsonSerializer.Serialize(
+                new Dictionary<string, object> { [$"vncviewer64-{version}.exe"] = new { sha256 = Convert.ToHexString(SHA256.HashData(bytes)) } }) + ";</script>";
             transport.Bytes = bytes;
         }
 

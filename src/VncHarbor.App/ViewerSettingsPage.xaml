@@ -4,9 +4,9 @@
   <ScrollViewer x:Name="SettingsScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
     <StackPanel Margin="0,0,4,0">
       <TextBlock Text="Viewer selection" FontWeight="SemiBold" FontSize="{StaticResource TileTitleSize}"/>
-      <Grid Margin="0,12,0,0">
+      <Grid x:Name="SourceRow" Margin="0,12,0,0">
         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-        <StackPanel Margin="0,0,12,0" VerticalAlignment="Center">
+        <StackPanel x:Name="SourceDescription" Margin="0,0,12,0" VerticalAlignment="Center">
           <TextBlock Text="Viewer source" FontWeight="SemiBold"/>
           <TextBlock Text="Used when opening new connections." Style="{StaticResource Caption}" TextWrapping="Wrap" TextTrimming="None" Margin="0,4,0,0"/>
         </StackPanel>
@@ -17,9 +17,9 @@
           <ComboBoxItem Content="Managed" Tag="Managed"/>
         </ComboBox>
       </Grid>
-      <Grid Margin="0,12,0,0">
+      <Grid x:Name="EffectiveRow" Margin="0,12,0,0">
         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-        <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+        <StackPanel x:Name="EffectiveDescription" VerticalAlignment="Center" Margin="0,0,12,0">
           <TextBlock x:Name="EffectiveStatus" Text="Checking Viewer…" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
           <TextBlock x:Name="Location" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis" Margin="0,4,0,0"
                      ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" AutomationProperties.Name="Effective Viewer path"/>
@@ -33,9 +33,9 @@
 
       <Border Height="1" Background="{DynamicResource Outline}" Margin="0,20,0,16"/>
       <TextBlock Text="Managed portable Viewer" FontWeight="SemiBold" FontSize="{StaticResource TileTitleSize}"/>
-      <Grid Margin="0,12,0,0">
+      <Grid x:Name="InstalledRow" Margin="0,12,0,0">
         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-        <StackPanel Margin="0,0,12,0" VerticalAlignment="Center">
+        <StackPanel x:Name="InstalledDescription" Margin="0,0,12,0" VerticalAlignment="Center">
           <TextBlock Text="Installed version" FontWeight="SemiBold"/>
           <TextBlock x:Name="ManagedStatus" Style="{StaticResource Caption}" TextWrapping="Wrap" TextTrimming="None" Margin="0,4,0,0"/>
           <TextBlock x:Name="ManagedPath" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"
@@ -50,9 +50,9 @@
         </StackPanel>
       </Grid>
       <Border Height="1" Background="{DynamicResource Outline}" Margin="0,12,0,12"/>
-      <Grid>
+      <Grid x:Name="ReleaseRow">
         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-        <StackPanel Margin="0,0,12,0" VerticalAlignment="Center">
+        <StackPanel x:Name="ReleaseDescription" Margin="0,0,12,0" VerticalAlignment="Center">
           <TextBlock Text="Official release" FontWeight="SemiBold"/>
           <TextBlock x:Name="ReleaseStatus" Text="Not checked. Downloads are optional." Style="{StaticResource Caption}"
                      TextWrapping="Wrap" TextTrimming="None" Margin="0,4,0,0" AutomationProperties.LiveSetting="Polite"/>

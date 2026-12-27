@@ -70,6 +70,7 @@ internal static class SettingsThemeSmoke
                     tab.IsSelected = true; dialog.UpdateLayout(); Sync();
                     CheckTabs(dialog);
                     if (tab == dialog.GeneralTab) CheckGeneral(dialog);
+                    else CheckViewer(dialog);
                 }
 
                 dialog.Width = dialog.MinWidth;
@@ -203,6 +204,7 @@ internal static class SettingsThemeSmoke
         Require(Math.Abs(VisualTreeHelper.GetDpi(root).DpiScaleX - 1.5) < .001, "Detached 150% DPI not applied.");
         CheckTabs(window);
         if (!viewer) CheckGeneral(window);
+        else CheckViewer(window);
         string page = viewer ? "viewer" : "general";
         int sequence = (themeName == "light" ? 37 : 39) + (viewer ? 1 : 0);
         screenshots.Capture(root, $"{sequence}-settings-{page}-{themeName}-150.png", SmokeScreenshots.Kind.Settings);
@@ -227,6 +229,36 @@ internal static class SettingsThemeSmoke
                 action.Top >= region.Top - .75 && action.Bottom <= region.Bottom + .75 &&
                 region.Right <= dialog.Root.ActualWidth + .75,
                 "General setting label/control overlap or clipping at current width/DPI.");
+        }
+    }
+
+    private static void CheckViewer(SettingsWindow dialog)
+    {
+        Rect Bounds(FrameworkElement element) => element.TransformToAncestor(dialog.Root)
+            .TransformBounds(new Rect(new Point(), element.RenderSize));
+        var page = dialog.ViewerPage;
+        foreach (var (row, description, actions) in new (FrameworkElement, FrameworkElement, FrameworkElement[])[]
+        {
+            (page.SourceRow, page.SourceDescription, [page.ModeBox]),
+            (page.EffectiveRow, page.EffectiveDescription, [page.BrowseButton]),
+            (page.InstalledRow, page.InstalledDescription, [page.UseManagedButton, page.RemoveManagedButton]),
+            (page.ReleaseRow, page.ReleaseDescription, [page.CheckReleaseButton, page.DownloadButton])
+        })
+        {
+            var region = Bounds(row);
+            var left = Bounds(description);
+            Require(region.Right <= dialog.Root.ActualWidth + .75 && left.Width >= 100,
+                "Viewer row has insufficient readable label width or extends outside settings.");
+            double previous = left.Right;
+            foreach (var action in actions)
+            {
+                var bounds = Bounds(action);
+                Require(bounds.Width >= 56 && bounds.Height >= 32 && bounds.Left >= previous + 3 &&
+                    bounds.Right <= region.Right + .75 && bounds.Top >= region.Top - .75 &&
+                    bounds.Bottom <= region.Bottom + .75,
+                    "Viewer setting controls overlap or clip at current width/DPI.");
+                previous = bounds.Right;
+            }
         }
     }
 
