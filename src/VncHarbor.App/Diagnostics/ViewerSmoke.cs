@@ -287,9 +287,8 @@ internal static class ViewerSmoke
                 try
                 {
                     Require(settings is { IsVisible: true } && settings.GeneralTab.IsSelected, "Gear did not open General settings directly");
-                    settings!.ConfirmDiscard = () => true;
-                    settings.ViewerTab.IsSelected = true;
-                    wait(() => settings.ViewerPage.BrowseButton.IsEnabled && settings.DetectButton.IsEnabled, "Settings verification timeout");
+                    settings!.ViewerTab.IsSelected = true;
+                    wait(() => settings.ViewerPage.BrowseButton.IsEnabled && settings.ViewerPage.ModeBox.IsEnabled, "Settings verification timeout");
                     inspect(settings, settings.ViewerPage);
                     visited = true;
                 }
@@ -301,9 +300,10 @@ internal static class ViewerSmoke
             Require(visited, "Settings window was not visited");
         }
 
+        string selected = original;
         Modal((settings, page) =>
         {
-            Require(!settings.SaveButton.IsEnabled && page.Feedback.Text.Contains("not recognized") &&
+            Require(page.Feedback.Text.Contains("not recognized") &&
                 page.Location.ActualWidth > 200 && page.BrowseButton.Focusable, "Invalid path UI");
             shot(settings.Root, "19-settings-light");
             shell.Preferences.SetTheme(ShellViewModel.DarkTheme);
@@ -311,11 +311,13 @@ internal static class ViewerSmoke
             shot(settings.Root, "20-settings-dark");
             if (Environment.GetEnvironmentVariable("VNCHARBOR_TEST_VIEWER") is { Length: > 0 } path)
             {
-                // Supply the result of a native file picker to the same selection handler.
+                // Supply the native picker's result to the production selection handler.
                 var check = page.CheckAsync(path);
                 wait(() => check.IsCompleted, "Manual selection timeout");
-                Require(check.IsCompletedSuccessfully && settings.SaveButton.IsEnabled &&
-                    page.Feedback.Text.Contains("Selected"), "Manual selection verification failed");
+                Require(check.IsCompletedSuccessfully && installation.ManualPath() == path &&
+                    page.EffectiveStatus.Text.Contains("Manual") && page.Feedback.Text.Length == 0,
+                    "Manual selection did not apply immediately");
+                selected = path;
                 shot(settings.Root, "24-selected-dark");
                 shell.Preferences.SetTheme(ShellViewModel.LightTheme);
                 shot(settings.Root, "25-selected-light");
@@ -323,25 +325,20 @@ internal static class ViewerSmoke
                 settings.GeneralTab.IsSelected = true;
                 settings.ViewerTab.IsSelected = true;
                 sync();
-                Require(settings.SaveButton.IsEnabled && StringComparer.OrdinalIgnoreCase.Equals(page.Location.Text, path),
-                    "Switching settings pages lost the manual Viewer draft");
+                Require(installation.ManualPath() == path && StringComparer.OrdinalIgnoreCase.Equals(page.Location.Text, path),
+                    "Switching pages changed the effective Viewer");
             }
         });
-        Require(installation.ManualPath() == original, "Cancel changed Viewer selection");
+        Require(installation.ManualPath() == selected, "Closing settings changed persisted Viewer selection");
 
-        // Reopen the stale explicit path, select automatic discovery through its actual
-        // button and save. This choice can be persisted even if no Viewer is installed.
+        // Select automatic via the actual mode control, regardless of whether
+        // discovery currently finds a Viewer.
         Modal((settings, page) =>
         {
-            settings.DetectButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, settings.DetectButton));
-            wait(() => settings.DetectButton.IsEnabled, "Automatic detection timeout");
-            Require(settings.SaveButton.IsEnabled &&
-                (page.Location.Text.Length == 0
-                    ? page.Feedback.Text.Contains("future launches")
-                    : page.Feedback.Text.Contains("Auto-detect")), "Automatic mode could not be selected");
-            settings.SaveButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, settings.SaveButton));
-            Require(settings.IsVisible && !settings.SaveButton.IsEnabled && page.Feedback.Text.Contains("settings saved"),
-                "Viewer save must stay on the current page and clear its draft");
+            page.ModeBox.SelectedItem = page.ModeBox.Items.Cast<ComboBoxItem>().Single(i => Equals(i.Tag, "Automatic"));
+            wait(() => page.ModeBox.IsEnabled, "Automatic detection timeout");
+            Require(installation.ManualPath().Length == 0 && page.EffectiveStatus.Text.Contains("Automatic") &&
+                settings.IsVisible, "Automatic mode did not apply immediately");
         });
         Require(installation.ManualPath().Length == 0, "Automatic mode did not clear stale preference");
     }

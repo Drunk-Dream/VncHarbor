@@ -43,13 +43,12 @@ internal static class SettingsThemeSmoke
         {
             dialog.GeneralTab.IsSelected = true;
             dialog.ThemeBox.SelectedItem = dialog.ThemeBox.Items.Cast<ComboBoxItem>().Single(i => Equals(i.Tag, theme));
-            if (dialog.GeneralDirty)
-                dialog.SaveButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, dialog.SaveButton));
             Sync();
-            Require(state.Current.Theme == theme && !dialog.GeneralDirty, "Theme did not apply through General Save.");
+            Require(state.Current.Theme == theme && dialog.ThemeFeedback.Visibility == Visibility.Collapsed,
+                "Theme did not apply immediately through the General selector.");
         }
         // Open through the same Settings class used by the gear command.
-        var dialog = new SettingsWindow(state, null) { Owner = main, ConfirmDiscard = () => true };
+        var dialog = new SettingsWindow(state, null) { Owner = main };
         try
         {
             dialog.Show();
@@ -70,6 +69,7 @@ internal static class SettingsThemeSmoke
                 {
                     tab.IsSelected = true; dialog.UpdateLayout(); Sync();
                     CheckTabs(dialog);
+                    if (tab == dialog.GeneralTab) CheckGeneral(dialog);
                 }
 
                 dialog.Width = dialog.MinWidth;
@@ -90,7 +90,7 @@ internal static class SettingsThemeSmoke
                                 "Focused tab lost its visible focus border.");
                         }
                     }
-                    Require(dialog.SaveButton.IsVisible && dialog.CloseButton.IsVisible, "Narrow settings lost fixed footer.");
+                    if (tab == dialog.GeneralTab) CheckGeneral(dialog);
                     string page = tab == dialog.GeneralTab ? "general" : "viewer";
                     string themeName = theme.ToLowerInvariant();
                     screenshots.Capture(dialog.Root, $"{sequence}-settings-{page}-{themeName}-narrow.png",
@@ -186,7 +186,7 @@ internal static class SettingsThemeSmoke
     private static void CheckDetached(ApplicationPreferenceState state, bool viewer, string themeName,
         SmokeScreenshots screenshots)
     {
-        var window = new SettingsWindow(state, null) { ConfirmDiscard = () => true };
+        var window = new SettingsWindow(state, null);
         var root = window.Root;
         foreach (object key in window.Resources.Keys)
             root.Resources[key] = window.Resources[key];
@@ -202,10 +202,32 @@ internal static class SettingsThemeSmoke
         root.UpdateLayout();
         Require(Math.Abs(VisualTreeHelper.GetDpi(root).DpiScaleX - 1.5) < .001, "Detached 150% DPI not applied.");
         CheckTabs(window);
+        if (!viewer) CheckGeneral(window);
         string page = viewer ? "viewer" : "general";
         int sequence = (themeName == "light" ? 37 : 39) + (viewer ? 1 : 0);
         screenshots.Capture(root, $"{sequence}-settings-{page}-{themeName}-150.png", SmokeScreenshots.Kind.Settings);
         window.Close();
+    }
+
+    private static void CheckGeneral(SettingsWindow dialog)
+    {
+        Rect Bounds(FrameworkElement element) => element.TransformToAncestor(dialog.Root)
+            .TransformBounds(new Rect(new Point(), element.RenderSize));
+        foreach (var (row, label, control) in new[]
+        {
+            (dialog.ThemeRow, (FrameworkElement)dialog.ThemeLabel, (FrameworkElement)dialog.ThemeBox),
+            (dialog.CloseRow, (FrameworkElement)dialog.CloseLabel, (FrameworkElement)dialog.MinimizeBox)
+        })
+        {
+            var region = Bounds(row);
+            var title = Bounds(label);
+            var action = Bounds(control);
+            Require(control.Focusable && action.Width >= 130 && title.Right + 8 <= action.Left &&
+                action.Right <= region.Right + .75 &&
+                action.Top >= region.Top - .75 && action.Bottom <= region.Bottom + .75 &&
+                region.Right <= dialog.Root.ActualWidth + .75,
+                "General setting label/control overlap or clipping at current width/DPI.");
+        }
     }
 
     private static void Require(bool condition, string message)

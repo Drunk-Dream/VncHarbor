@@ -145,6 +145,16 @@ internal static class ManagedViewerSmoke
             var path = await manager.InstallAsync(release);
             Check(manager.HasFiles && manager.InstalledPath == null && File.Exists(path),
                 "download staged without switching");
+            // A newly checked, conflicting digest invalidates even a verified staged copy.
+            handler.DirectoryHtml = priorDirectory.Replace("43173c3cfd18e9007cb367c7404a3d69dc70c4d9", new string('a', 40));
+            var changedRelease = await manager.CheckAsync();
+            Check(changedRelease != release, "fixture changed release metadata");
+            bool staleRejected = false;
+            try { manager.Activate(release); }
+            catch (InvalidOperationException) { staleRejected = true; }
+            Check(staleRejected && manager.InstalledPath == null, "stale staged digest cannot be activated after release changes");
+            handler.DirectoryHtml = priorDirectory;
+            Check(await manager.CheckAsync() == release, "restore verified release");
             manager.Activate(release);
             installation.Save(ViewerInstallation.ManagedSelection);
             using (var selected = installation.Resolve(installation.ManualPath()))
@@ -176,11 +186,17 @@ internal static class ManagedViewerSmoke
                 Check(selected == null,"tampered managed image must not be launched");
             using (var locked = File.OpenRead(path))
             {
-                bool blocked = false;
-                try { manager.Remove(); }
+                bool blocked = false, fallbackCalled = false;
+                try { manager.Remove(() => fallbackCalled = true); }
                 catch (IOException) { blocked = true; }
-                Check(blocked && File.Exists(path),"locked executable cannot be removed");
+                Check(blocked && File.Exists(path) && !fallbackCalled,
+                    "locked executable prevents removal before committing fallback");
             }
+            bool fallbackFailed = false;
+            try { manager.Remove(() => throw new IOException("fixture persistence failure")); }
+            catch (IOException) { fallbackFailed = true; }
+            Check(fallbackFailed && File.Exists(path) && manager.InstalledPath == path,
+                "failed fallback prevents any managed deletion");
             manager.Remove();
             Check(!manager.HasFiles && manager.InstalledPath == null && File.Exists(unrelated),
                 "remove only managed copy");

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.Net.Http;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
@@ -30,7 +31,9 @@ internal static class RealViewerSmoke
 
         var folder = Directory.CreateTempSubdirectory("VncHarbor-rfb-");
         var vault = new WindowsCredentialStore();
-        var installation = new ViewerInstallation(folder.FullName);
+        using var managedTransport = new ManagedViewerSmoke.SyntheticHttp { Bytes = File.ReadAllBytes(viewer) };
+        using var managedClient = new HttpClient(managedTransport);
+        var installation = new ViewerInstallation(folder.FullName, managedClient);
         var diagnostics = new LocalDiagnostics(folder.FullName);
         var store = new PreviewStore(folder.FullName, diagnostics);
         var launcher = new ViewerLauncher(installation, vault);
@@ -126,8 +129,11 @@ internal static class RealViewerSmoke
 
         try
         {
-            installation.Save(viewer);
-            using (var image = installation.Resolve(viewer))
+            var managedRelease = Task.Run(() => installation.Managed.CheckAsync()).GetAwaiter().GetResult();
+            var managedPath = Task.Run(() => installation.Managed.InstallAsync(managedRelease)).GetAwaiter().GetResult();
+            installation.Managed.Activate(managedRelease);
+            installation.Save(ViewerInstallation.ManagedSelection);
+            using (var image = installation.Resolve(ViewerInstallation.ManagedSelection))
                 Require(image?.SupportsAutomaticPassword == true, "Official automatic-auth fixture not recognized.");
             string? legacy = Environment.GetEnvironmentVariable("VNCHARBOR_TEST_LEGACY_VIEWER");
             if (!string.IsNullOrEmpty(legacy))
@@ -183,6 +189,14 @@ internal static class RealViewerSmoke
             Open(b.Id);
             Wait(() => Desktop(b.Id) && sessions!.State(b.Id) == ViewerState.Open, "B did not reach an authenticated desktop.");
             Require(processes.Count == 2 && Child(a.Id).Id != Child(b.Id).Id, "Each endpoint needs its own Viewer.");
+            bool removalBlocked = false, fallbackAttempted = false;
+            try { installation.Managed.Remove(() => fallbackAttempted = true); }
+            catch (InvalidOperationException ex) when (ex.Message.Contains("Close all managed", StringComparison.Ordinal))
+            { removalBlocked = true; }
+            Require(removalBlocked && !fallbackAttempted && File.Exists(managedPath) &&
+                installation.ManualPath() == ViewerInstallation.ManagedSelection &&
+                !Child(a.Id).HasExited && !Child(b.Id).HasExited, "Live managed Viewer removal must not delete, switch or interrupt either session.");
+            Console.WriteLine("Real Viewer smoke: live managed executable removal blocked before selection change.");
             Open(a.Id); Sync();
             Require(processes.Count == 2 && sessions!.State(a.Id) == ViewerState.Open,
                 "Already-open real Viewer started twice.");

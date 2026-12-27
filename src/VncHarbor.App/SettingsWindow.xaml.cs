@@ -1,7 +1,7 @@
 using System.ComponentModel;
 using System.Windows;
-using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Threading;
 using VncHarbor.Core;
 
@@ -13,10 +13,6 @@ public partial class SettingsWindow : Window
     private readonly ViewerInstallation? installation;
     private bool ready, closePending;
 
-    // Diagnostics replace only the native confirmation response; the real
-    // closing policy, drafts and save actions remain in use.
-    internal Func<bool>? ConfirmDiscard { get; set; }
-
     internal SettingsWindow(ApplicationPreferenceState preferences, ViewerInstallation? installation)
     {
         InitializeComponent();
@@ -25,38 +21,58 @@ public partial class SettingsWindow : Window
         this.installation = installation;
         MaxHeight = Math.Max(MinHeight, SystemParameters.WorkArea.Height - 24);
         MaxWidth = Math.Max(MinWidth, SystemParameters.WorkArea.Width - 24);
-        ThemeBox.SelectedItem = ThemeBox.Items.Cast<ComboBoxItem>().Single(i => Equals(i.Tag, preferences.Current.Theme));
-        MinimizeBox.IsChecked = preferences.Current.MinimizeToTray;
+        SyncGeneral();
         ViewerPage.StateChanged += ViewerChanged;
-        Closing += ConfirmClose;
+        Closing += OnClosing;
         ready = true;
-        UpdateFooter();
     }
 
-    private bool IsGeneral => GeneralTab.IsSelected;
-    private ApplicationPreferences GeneralDraft => new(
-        (ThemeBox.SelectedItem as ComboBoxItem)?.Tag as string ?? ApplicationPreferences.System,
-        MinimizeBox.IsChecked == true);
-    internal bool GeneralDirty => GeneralDraft != preferences.Current;
-    internal bool HasDraft => GeneralDirty || ViewerPage.HasDraft;
+    private void SyncGeneral()
+    {
+        // Changing the controls to reflect durable state must not trigger a
+        // second write, particularly while rolling back a failed save.
+        bool wasReady = ready;
+        ready = false;
+        try
+        {
+            ThemeBox.SelectedItem = ThemeBox.Items.Cast<ComboBoxItem>().Single(i => Equals(i.Tag, preferences.Current.Theme));
+            MinimizeBox.IsChecked = preferences.Current.MinimizeToTray;
+            TrayHelp.Visibility = preferences.Current.MinimizeToTray ? Visibility.Visible : Visibility.Collapsed;
+        }
+        finally { ready = wasReady; }
+    }
 
     private void PageChanged(object sender, SelectionChangedEventArgs e)
     {
         if (!ready || !ReferenceEquals(e.Source, Pages)) return;
         if (ViewerTab.IsSelected) ViewerPage.LoadOnce(installation);
-        UpdateFooter();
     }
 
     private void GeneralChanged(object sender, RoutedEventArgs e)
     {
         if (!ready) return;
-        GeneralFeedback.Text = "";
-        UpdateFooter();
+        var feedback = ReferenceEquals(sender, ThemeBox) ? ThemeFeedback : CloseFeedback;
+        var next = ReferenceEquals(sender, ThemeBox)
+            ? preferences.Current with { Theme = (ThemeBox.SelectedItem as ComboBoxItem)?.Tag as string ?? preferences.Current.Theme }
+            : preferences.Current with { MinimizeToTray = MinimizeBox.IsChecked == true };
+        if (next == preferences.Current) return;
+
+        try
+        {
+            preferences.Save(next);
+            feedback.Text = "";
+            feedback.Visibility = Visibility.Collapsed;
+        }
+        catch (Exception)
+        {
+            feedback.Text = "Could not apply this setting. Check file permissions and try again.";
+            feedback.Visibility = Visibility.Visible;
+        }
+        SyncGeneral();
     }
 
     private void ViewerChanged()
     {
-        UpdateFooter();
         if (closePending && !ViewerPage.OperationRunning)
         {
             closePending = false;
@@ -64,57 +80,23 @@ public partial class SettingsWindow : Window
         }
     }
 
-    private void UpdateFooter()
+    protected override void OnKeyDown(KeyEventArgs e)
     {
-        if (!ready) return;
-        GeneralTab.Header = GeneralDirty ? "General *" : "General";
-        ViewerTab.Header = ViewerPage.HasDraft ? "TigerVNC Viewer *" : "TigerVNC Viewer";
-        AutomationProperties.SetItemStatus(GeneralTab, GeneralDirty ? "Unsaved changes" : "");
-        AutomationProperties.SetItemStatus(ViewerTab, ViewerPage.HasDraft ? "Unsaved changes" : "");
-        SaveButton.Content = IsGeneral ? "Save General" : "Save Viewer";
-        SaveButton.IsEnabled = IsGeneral ? GeneralDirty : ViewerPage.CanSave;
-        DetectButton.Visibility = IsGeneral ? Visibility.Collapsed : Visibility.Visible;
-        DetectButton.IsEnabled = ViewerPage.CanDetect;
-        CloseButton.Content = HasDraft ? "Cancel" : "Close";
-    }
-
-    private async void Detect(object sender, RoutedEventArgs e)
-    {
-        if (ViewerPage.CanDetect) await ViewerPage.DetectAsync();
-    }
-
-    private void Save(object sender, RoutedEventArgs e)
-    {
-        if (IsGeneral)
+        base.OnKeyDown(e);
+        // A dropdown handles its first Escape itself. Otherwise Escape is
+        // equivalent to the standard native close button, not a discard.
+        if (!e.Handled && e.Key == Key.Escape)
         {
-            if (!GeneralDirty) return;
-            try
-            {
-                preferences.Save(GeneralDraft);
-                GeneralFeedback.Text = "General settings saved.";
-            }
-            catch (Exception)
-            {
-                GeneralFeedback.Text = "Could not save application settings. Check file permissions and retry.";
-            }
+            e.Handled = true;
+            Close();
         }
-        else ViewerPage.Save();
-        UpdateFooter();
     }
 
-    private void ConfirmClose(object? sender, CancelEventArgs e)
+    private void OnClosing(object? sender, CancelEventArgs e)
     {
-        if (ViewerPage.OperationRunning)
-        {
-            e.Cancel = true;
-            closePending = true;
-            ViewerPage.CancelPendingOperation();
-            return;
-        }
-        if (!HasDraft) return;
-        bool discard = ConfirmDiscard?.Invoke() ?? MessageBox.Show(this,
-            "Discard unsaved settings changes? Saved changes and completed downloads or removals remain in place.",
-            "Unsaved settings", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
-        e.Cancel = !discard;
+        if (!ViewerPage.OperationRunning) return;
+        e.Cancel = true;
+        closePending = true;
+        ViewerPage.CancelPendingOperation();
     }
 }

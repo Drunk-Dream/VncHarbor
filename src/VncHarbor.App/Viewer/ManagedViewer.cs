@@ -341,7 +341,11 @@ internal sealed class ManagedViewer(string directory, HttpClient? transport = nu
             var marker = Current + "." + Guid.NewGuid().ToString("N");
             try
             {
-                File.WriteAllLines(marker,new[] { version.ToString(),localSha256 });
+                using (var stream = new FileStream(marker, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    stream.Write(Encoding.UTF8.GetBytes(version + Environment.NewLine + localSha256 + Environment.NewLine));
+                    stream.Flush(true);
+                }
                 File.Move(marker, Current,true);
             }
             finally { File.Delete(marker); }
@@ -376,7 +380,7 @@ internal sealed class ManagedViewer(string directory, HttpClient? transport = nu
         throw new InvalidDataException("Too many Viewer download redirects.");
     }
 
-    public void Remove()
+    public void Remove(Action? beforeDelete = null)
     {
         if (!gate.Wait(0)) throw new InvalidOperationException("Wait for the download to finish before removing Viewer.");
         try
@@ -404,6 +408,7 @@ internal sealed class ManagedViewer(string directory, HttpClient? transport = nu
             // Check ordinary file-sharing locks before any deletion as well.
             foreach (var file in files.Concat(pending))
                 using (File.Open(file,FileMode.Open,FileAccess.Read,FileShare.None)) { }
+            beforeDelete?.Invoke();
             // OS image mappings also prevent deleting a running executable.
             // Delete only the exact managed executable; never recurse into folders.
             foreach (var file in files.OrderBy(f => StringComparer.OrdinalIgnoreCase.Equals(f, InstalledPath)))

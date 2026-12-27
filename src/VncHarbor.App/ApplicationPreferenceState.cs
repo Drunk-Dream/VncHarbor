@@ -3,7 +3,7 @@ using VncHarbor.Core;
 
 namespace VncHarbor.App;
 
-/// <summary>One applied manager preference snapshot. Dialogs edit drafts, not this state.</summary>
+/// <summary>One applied manager preference snapshot. Changes are applied only after persistence succeeds.</summary>
 internal sealed class ApplicationPreferenceState
 {
     private readonly ApplicationSettings? store;
@@ -16,7 +16,7 @@ internal sealed class ApplicationPreferenceState
         try { if (store != null) Current = store.Read(); }
         catch (Exception)
         {
-            LoadWarning = "Application settings could not be read. System theme and direct exit are in use until you save.";
+            LoadWarning = "Application settings could not be read. System theme and direct exit are in use until a preference is successfully changed.";
         }
     }
 
