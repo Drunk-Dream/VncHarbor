@@ -169,7 +169,9 @@ public partial class ViewerSettingsPage : UserControl
                         : $"Damaged · Version {installedVersion}"
                 : hasManagedFiles ? "No verified installed version" : "Not installed";
             ManagedPath.Text = path ?? "";
-            ManagedPath.Visibility = string.IsNullOrEmpty(path) ? Visibility.Collapsed : Visibility.Visible;
+            bool duplicate = choice == ViewerInstallation.ManagedSelection && Location.Visibility == Visibility.Visible &&
+                string.Equals(Location.Text, path, StringComparison.OrdinalIgnoreCase);
+            ManagedPath.Visibility = string.IsNullOrEmpty(path) || duplicate ? Visibility.Collapsed : Visibility.Visible;
         }
         catch (Exception)
         {

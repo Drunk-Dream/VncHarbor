@@ -172,7 +172,8 @@ internal static class ManagedViewerUiSmoke
 
                 Download(dialog);
                 Require(installation.Managed.InstalledVersion == initialVersion && installation.ManualPath() == fixture &&
-                    Mode(dialog) == "Manual" && dialog.UseManagedButton.IsEnabled,
+                    Mode(dialog) == "Manual" && dialog.UseManagedButton.IsEnabled &&
+                    dialog.ManagedPath.Visibility == Visibility.Visible,
                     "Download did not persist the copy independently of active selection");
             });
 
@@ -191,6 +192,8 @@ internal static class ManagedViewerUiSmoke
                 Wait(() => installation.ManualPath() == ViewerInstallation.ManagedSelection && Mode(dialog) == "Managed",
                     "Use managed did not immediately select the verified copy");
                 var effectivePath = dialog.Location.Text;
+                Require(dialog.ManagedPath.Visibility == Visibility.Collapsed && dialog.Location.Visibility == Visibility.Visible,
+                    "Active managed path must appear only once");
 
                 // Invalid executable must not overwrite a valid choice on disk or in the UI.
                 var invalid = Path.Combine(folder.FullName, "invalid.exe");
@@ -274,13 +277,16 @@ internal static class ManagedViewerUiSmoke
                 Host(dialog).Width = Host(dialog).MinWidth;
                 Host(dialog).Height = Host(dialog).MinHeight;
                 Sync();
+                dialog.SettingsScroll.ScrollToHome();
+                Sync();
+                screenshots.Capture(Host(dialog).Root, "29a-managed-compact-dark.png", SmokeScreenshots.Kind.Settings);
                 dialog.SettingsScroll.ScrollToEnd();
                 Sync();
                 Require(dialog.RemoveManagedButton.TranslatePoint(new Point(), dialog.SettingsScroll).Y >= -1 &&
                     dialog.RemoveManagedButton.TranslatePoint(new Point(0, dialog.RemoveManagedButton.ActualHeight), dialog.SettingsScroll).Y
                         <= dialog.SettingsScroll.ActualHeight + 1,
                     "Compact Viewer settings must allow reaching the managed actions");
-                screenshots.Capture(Host(dialog).Root, "29a-managed-compact-dark.png", SmokeScreenshots.Kind.Settings);
+                screenshots.Capture(Host(dialog).Root, "29b-managed-compact-scrolled-dark.png", SmokeScreenshots.Kind.Settings);
             });
 
             var managedPath = installation.Managed.InstalledPath!;
