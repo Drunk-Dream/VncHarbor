@@ -61,7 +61,7 @@
         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
           <Button x:Name="CheckReleaseButton" Content="{loc:Text Settings_CheckRelease}" Click="CheckRelease" Style="{StaticResource CommandButton}"
                   ToolTip="{loc:Text Settings_CheckReleaseTip}" Margin="0,0,8,0"/>
-          <Button x:Name="DownloadButton" Content="{loc:Text Settings_Download}" Click="{loc:Text Settings_Download}" Style="{StaticResource SecondaryButton}"
+          <Button x:Name="DownloadButton" Content="{loc:Text Settings_Download}" Click="Download" Style="{StaticResource SecondaryButton}"
                   AutomationProperties.Name="{loc:Text Settings_DownloadName}" IsEnabled="False"/>
         </StackPanel>
       </Grid>
