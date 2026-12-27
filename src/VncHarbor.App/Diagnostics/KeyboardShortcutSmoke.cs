@@ -86,24 +86,40 @@ internal static class KeyboardShortcutSmoke
         {
             bool visited=false;
             Exception? error=null;
-            window.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle,new Action(() =>
+            Console.WriteLine("Keyboard shortcut smoke: opening "+typeof(T).Name+".");
+            // A periodic dispatcher callback, rather than a one-shot idle
+            // callback, survives any pre-modal layout pump. Bound a wrong or
+            // unexpectedly delayed owned dialog so it cannot hang the suite.
+            var watch=Stopwatch.StartNew();
+            var timer=new DispatcherTimer(DispatcherPriority.ContextIdle,window.Dispatcher)
+                { Interval=TimeSpan.FromMilliseconds(25) };
+            timer.Tick+=(_,_) =>
             {
-                var dialog=window.OwnedWindows.OfType<T>().SingleOrDefault(d=>d.IsVisible);
+                var visible=window.OwnedWindows.Cast<Window>().Where(d=>d.IsVisible).ToArray();
+                var dialog=visible.OfType<T>().FirstOrDefault();
+                if(dialog is null && visible.Length==0 && watch.Elapsed.TotalSeconds<5) return;
+                timer.Stop();
                 try
                 {
-                    Require(dialog is not null,"Shortcut did not open its actual modal dialog.");
+                    Require(dialog is not null && visible.Length==1,"Shortcut did not open exactly its expected modal dialog.");
                     visited=true;
                     inspect(dialog!);
                 }
                 catch(Exception ex){error=ex;}
-                finally {if(dialog?.IsVisible==true) dialog.Close();}
-            }));
-            open();
-            Sync();
+                finally
+                {
+                    foreach(var child in visible)
+                        if(child.IsVisible) child.Close();
+                }
+            };
+            timer.Start();
+            try { open(); Sync(); }
+            finally {timer.Stop();}
             if(error is not null) throw new InvalidOperationException("Shortcut modal smoke failed.",error);
             Require(visited,"Shortcut modal was not visited.");
             window.Activate();
             Require(WaitFor(()=>window.IsActive),"Main manager did not regain active status after modal.");
+            Console.WriteLine("Keyboard shortcut smoke: completed "+typeof(T).Name+".");
         }
         void NoModal(Action action, string message)
         {
@@ -171,7 +187,8 @@ internal static class KeyboardShortcutSmoke
                     "Main shell captured an owned editor's key.");
             });
             Require(confirms==0 && model.Items.Count==rows.Length,"Owned editor altered the main catalogue.");
-            Modal<SettingsWindow>(()=>Require(Route(Key.OemComma,GroupButton(g1.Id),ModifierKeys.Control),
+            var settingsTarget=GroupButton(g1.Id);
+            Modal<SettingsWindow>(()=>Require(Route(Key.OemComma,settingsTarget,ModifierKeys.Control),
                 "Ctrl+, not routed from sidebar."),d=>
             {
                 Require(!window.RouteShortcut(Key.F,ModifierKeys.Control,d) &&
@@ -219,11 +236,15 @@ internal static class KeyboardShortcutSmoke
             more.IsOpen=false;Sync();
             Require(Route(Key.D1,window.MoreButton,ModifierKeys.Control) && !model.IsListView,
                 "Main shortcuts did not resume after closing a popup.");
+            Console.WriteLine("Keyboard shortcut smoke: popup-priority routing completed.");
 
             // F2/Delete use the focused row, not an unrelated ordinary selection.
             Select(rows[0]);
             var target=rows[2];
-            Modal<ConnectionDialog>(()=>Require(Route(Key.F2,Row(target)),"Connection F2 not routed."),d=>
+            // Resolve/layout the target before scheduling the modal inspection.
+            // Row() pumps ContextIdle, which must never run the inspection before ShowDialog.
+            var editTarget=Row(target);
+            Modal<ConnectionDialog>(()=>Require(Route(Key.F2,editTarget),"Connection F2 not routed."),d=>
                 Require(d.NameBox.Text==target.Name,"F2 edited stale selected connection."));
             // Main routing has no native background activation for a non-row source.
             Select(rows[0]);
@@ -234,9 +255,11 @@ internal static class KeyboardShortcutSmoke
                 model.Items.Count==rows.Length,"Delete did not confirm exactly the focused connection, or cancellation mutated data.");
             Require(Route(Key.Delete,Row(target),repeat:true) && confirms==1,
                 "Held Delete repeatedly requested destructive confirmation.");
+            Console.WriteLine("Keyboard shortcut smoke: focused connection and cancellation completed.");
 
             // Group context is also independent of ordinary connection selection.
-            Modal<GroupDialog>(()=>Require(Route(Key.F2,GroupButton(g2.Id)),"Group F2 not routed."),d=>
+            var renameTarget=GroupButton(g2.Id);
+            Modal<GroupDialog>(()=>Require(Route(Key.F2,renameTarget),"Group F2 not routed."),d=>
                 Require(d.GroupName.Text==g2.Name,"F2 renamed the wrong group."));
             Require(Route(Key.Delete,GroupButton(g1.Id)) && confirms==2 && lastPrompt!.Contains(g1.Name,StringComparison.Ordinal) &&
                 model.Groups.Count==2,"Group deletion did not confirm only the focused group.");
@@ -261,6 +284,7 @@ internal static class KeyboardShortcutSmoke
                 "Group menu actions clipped or overlapped.");
             screenshots.Capture(groupMenu,"keyboard-group-hints-en-light.png",SmokeScreenshots.Kind.Menu);
             groupMenu.IsOpen=false;Sync();
+            Console.WriteLine("Keyboard shortcut smoke: focused group and group-popup hints completed.");
 
             // Batch selection is a different set. Ctrl+A only selects the visible scope,
             // Space toggles its focused row, and Delete never widens to the checked set.
@@ -287,6 +311,7 @@ internal static class KeyboardShortcutSmoke
             Require(Route(Key.Escape,window.SortButton) && !model.IsBatchMode && model.BatchCount==0 &&
                 model.SearchTerm=="Aster","Escape did not leave batch before changing the search.");
             Query("");
+            Console.WriteLine("Keyboard shortcut smoke: batch routing completed.");
 
             // Chinese resources do not change the physical shortcut map or catalogue identity.
             model.Preferences.Save(model.Preferences.Current with { Language=LanguagePreference.SimplifiedChinese });
@@ -304,7 +329,11 @@ internal static class KeyboardShortcutSmoke
                 "Ctrl+F",Sync,WaitFor))
             {
                 Query("Aster");
-                window.SearchBox.Focus();Sync();
+                window.SearchBox.Focus();
+                window.SearchBox.Select(0,0);
+                Sync();
+                Require(window.SearchBox.Text.Length>0 && window.SearchBox.SelectionLength==0,
+                    "Physical text Ctrl+A requires nonempty, unselected input.");
                 bool textInput=TryPhysical(window,window.SearchBox,[0x11,0x41],()=>window.SearchBox.SelectionLength==window.SearchBox.Text.Length,
                     "native text Ctrl+A",Sync,WaitFor);
                 if (textInput)
