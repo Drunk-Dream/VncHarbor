@@ -114,10 +114,16 @@ internal static class ViewerSmoke
             list.SelectedItem = list.Items.Cast<ConnectionTile>().Single(t => t.Profile.Id == id);
             Sync();
             var row = (ListBoxItem)list.ItemContainerGenerator.ContainerFromItem(list.SelectedItem);
-            row.Focus();
             if (keyboard)
+            {
+                window.Activate();
+                Sync();
+                row.Focus();
+                Sync();
+                Require(window.IsActive, "Keyboard Viewer smoke requires active manager.");
                 row.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(row)!,
                     Environment.TickCount, Key.Enter) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+            }
             else
                 list.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
                     { RoutedEvent = Control.MouseDoubleClickEvent, Source = row });
@@ -222,10 +228,26 @@ internal static class ViewerSmoke
             ConnectionMenuSmoke.CheckDetachedDpi(model, tileManual);
             Loc.Apply(LanguagePreference.English);
             model.ChangeView.Execute(ShellViewModel.CardMode); Sync();
-            model.RemoveAsync(model.Items.Single(t => t.Profile.Id == a.Id).Profile).GetAwaiter().GetResult();
-            Require(model.Items.Any(t => t.Profile.Id == a.Id && t.Profile.CredentialId == a.CredentialId) &&
-                !first.HasExited && model.Notice.Contains("Close the TigerVNC Viewer") &&
-                services.State(a.Id) == ViewerState.Open, "Open connection deletion protection");
+            // Keyboard Delete must share the active-session guard and never ask confirmation.
+            var activeTile = model.Items.Single(t => t.Profile.Id == a.Id);
+            window.Activate();
+            window.ConnectionList.ScrollIntoView(activeTile);
+            Sync();
+            var activeRow = (ListBoxItem)window.ConnectionList.ItemContainerGenerator.ContainerFromItem(activeTile);
+            var previousConfirm = window.ConfirmOverride;
+            int deletionPrompts = 0;
+            window.ConfirmOverride = _ => { deletionPrompts++; return false; };
+            try
+            {
+                Require(window.RouteShortcut(Key.Delete, ModifierKeys.None, activeRow),
+                    "Active connection Delete was not routed to its single-row guard.");
+                Sync();
+                Require(model.Items.Any(t => t.Profile.Id == a.Id && t.Profile.CredentialId == a.CredentialId) &&
+                    !first.HasExited && model.Notice.Contains("Close the TigerVNC Viewer") &&
+                    services.State(a.Id) == ViewerState.Open && deletionPrompts == 0,
+                    "Keyboard Delete bypassed active connection protection.");
+            }
+            finally { window.ConfirmOverride = previousConfirm; }
             model.DismissNotice.Execute(null);
             first.Refresh();
             var hwnd = first.MainWindowHandle;

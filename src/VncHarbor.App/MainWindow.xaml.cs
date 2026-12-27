@@ -16,11 +16,13 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         NativeWindowTheme.Attach(this);
+        AttachKeyboardRouting();
         Loc.LanguageChanged += OnLanguageChanged;
         Closed += (_, _) =>
         {
             Loc.LanguageChanged -= OnLanguageChanged;
             pendingMenuTile = presentedMenuTile = null;
+            pendingGroupId = presentedGroupId = null;
             DetachMenuTile();
         };
     }
@@ -84,28 +86,6 @@ public partial class MainWindow : Window
         if (compact) NewButton.Padding = new Thickness(0);
         else NewButton.ClearValue(Control.PaddingProperty);
         GroupColumnHeader.Visibility = LastColumnHeader.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
-    }
-
-    private void OnWindowKey(object sender, KeyEventArgs e)
-    {
-        if (Keyboard.Modifiers == ModifierKeys.Control)
-        {
-            if (e.Key == Key.F) { SearchBox.Focus(); SearchBox.SelectAll(); e.Handled = true; }
-            else if (e.Key is Key.D1 or Key.D2) { Model?.ChangeView.Execute(e.Key == Key.D1 ? ShellViewModel.CardMode : ShellViewModel.ListMode); e.Handled = true; }
-        }
-        else if (e.Key == Key.Escape && Model is { } model)
-        {
-            if (model.IsBatchMode)
-            {
-                bool wasToolbar = BatchBar.IsKeyboardFocusWithin;
-                model.ExitBatch();
-                if (wasToolbar) MoreButton.Focus();
-            }
-            else if (model.HasNotice) model.DismissNotice.Execute(null);
-            else if (model.SearchTerm.Length > 0) model.SearchTerm = "";
-            else return;
-            e.Handled = true;
-        }
     }
 
     private void ShowMenu(object sender, RoutedEventArgs e)
@@ -180,52 +160,51 @@ public partial class MainWindow : Window
     private void BeforeConnectionMenu(object sender, ContextMenuEventArgs e)
     {
         pendingMenuTile = presentedMenuTile = null;
-        ListBoxItem? row;
+        ConnectionTile? tile;
         if (e.CursorLeft >= 0)
         {
-            // Opening on a scrollbar or the empty catalogue background must
-            // never expose actions for an unrelated, previously selected row.
-            row = e.OriginalSource is DependencyObject source
-                ? ItemsControl.ContainerFromElement(ConnectionList, source) as ListBoxItem : null;
-            if (row?.DataContext is not ConnectionTile) { e.Handled = true; return; }
-            row.IsSelected = true;
-            row.Focus();
+            // Opening on a scrollbar or empty background must not expose actions
+            // for an unrelated selected row.
+            tile = ConnectionUnder(e.OriginalSource as DependencyObject, select: true, allowListFocus: false);
         }
         else
         {
-            // A keyboard context menu belongs to the focused row. The
-            // ListBox itself may also own focus with an existing selection.
-            var focused = Keyboard.FocusedElement;
-            row = focused is DependencyObject target
-                ? ItemsControl.ContainerFromElement(ConnectionList, target) as ListBoxItem : null;
-            if (row?.DataContext is ConnectionTile) row.IsSelected = true;
-            else if (!ReferenceEquals(focused, ConnectionList)) { e.Handled = true; return; }
+            // The native keyboard context menu belongs to the actual focused row;
+            // do not substitute selection belonging to another context.
+            tile = composing ? null : ConnectionUnder(Keyboard.FocusedElement as DependencyObject,
+                select: true, allowListFocus: true);
         }
+        e.Handled = tile is null || !PrepareConnectionMenu(tile);
+    }
 
-        if (ConnectionList.SelectedItem is not ConnectionTile tile || Model?.Selected != tile)
-        {
-            e.Handled = true;
-            return;
-        }
+    internal bool PrepareConnectionMenu(ConnectionTile tile)
+    {
+        if (Model is not { } model || !model.Items.Contains(tile) ||
+            !ReferenceEquals(ConnectionList.SelectedItem, tile) || !ReferenceEquals(model.Selected, tile))
+            return false;
         pendingMenuTile = tile;
         RefreshConnectionMenu(tile);
+        return true;
     }
 
     private void ConnectionMenuOpened(object sender, RoutedEventArgs e)
     {
         var validated = pendingMenuTile;
+        // Explicit placement on a realized row is also valid (e.g. a programmatic
+        // open). A bare list or unrelated selection is never a fallback target.
+        validated ??= ConnectionUnder(ConnectionMenu.PlacementTarget as DependencyObject,
+            select: false, allowListFocus: false);
         pendingMenuTile = presentedMenuTile = null;
-        if (Model?.Selected is not { } tile ||
-            !ReferenceEquals(ConnectionList.SelectedItem, tile) ||
-            validated is not null && !ReferenceEquals(validated, tile))
+        if (validated is null || Model is not { } model || !model.Items.Contains(validated) ||
+            !ReferenceEquals(ConnectionList.SelectedItem, validated) || !ReferenceEquals(model.Selected, validated))
         {
             ConnectionMenu.IsOpen = false;
             return;
         }
         DetachMenuTile();
-        menuTile = presentedMenuTile = tile;
-        tile.PropertyChanged += ConnectionMenuTileChanged;
-        RefreshConnectionMenu(tile);
+        menuTile = presentedMenuTile = validated;
+        validated.PropertyChanged += ConnectionMenuTileChanged;
+        RefreshConnectionMenu(validated);
     }
 
     private void ConnectionMenuClosed(object sender, RoutedEventArgs e) => DetachMenuTile();
@@ -285,14 +264,14 @@ public partial class MainWindow : Window
 
     private void NewConnection(object sender, RoutedEventArgs e)
     {
-        if (Model is { } model) new ConnectionDialog(model) { Owner = this }.ShowDialog();
+        if (Model is { IsBatchMode: false } model) new ConnectionDialog(model) { Owner = this }.ShowDialog();
     }
 
     private void EditSelected(object sender, RoutedEventArgs e) => Edit(false, ActionTarget(sender));
     private void DuplicateSelected(object sender, RoutedEventArgs e) => Edit(true, ActionTarget(sender));
     private void Edit(bool copy, ConnectionTile? tile)
     {
-        if (Model is { } model && tile is not null)
+        if (Model is { } model && tile is not null && model.Items.Contains(tile))
             new ConnectionDialog(model, tile.Profile, copy) { Owner = this }.ShowDialog();
     }
 
@@ -303,11 +282,14 @@ public partial class MainWindow : Window
             model.ShowNotice(error);
     }
 
-    private async void DeleteSelected(object sender, RoutedEventArgs e)
+    private void DeleteSelected(object sender, RoutedEventArgs e) => DeleteConnection(ActionTarget(sender));
+
+    private async void DeleteConnection(ConnectionTile? tile)
     {
-        if (Model is { } model && ActionTarget(sender) is { } tile && model.CheckDeletionAllowed(tile.Profile) &&
-            Confirm(Loc.Format("Main_DeletePrompt", tile.Name)))
-            await model.RemoveAsync(tile.Profile);
+        if (Model is { } model && tile is not null && model.Items.Contains(tile) &&
+            model.CheckDeletionAllowed(tile.Profile) && Confirm(Loc.Format("Main_DeletePrompt", tile.Name)) &&
+            ReferenceEquals(Model, model) && model.Items.Contains(tile))
+            await model.RemoveAsync(tile.Profile); // RemoveAsync rechecks the live session guard.
     }
 
     // Isolated diagnostics exercise both outcomes without a blocking desktop prompt.
@@ -315,16 +297,19 @@ public partial class MainWindow : Window
     private bool Confirm(string question) => ConfirmOverride?.Invoke(question) ?? (MessageBox.Show(this, question, "VncHarbor",
         MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes);
 
-    private async void OpenRow(object sender, MouseButtonEventArgs e)
+    private void OpenRow(object sender, MouseButtonEventArgs e)
     {
-        if (e.ChangedButton == MouseButton.Left && Model is { IsBatchMode: false } model && e.OriginalSource is DependencyObject hit &&
-            ItemsControl.ContainerFromElement(ConnectionList, hit) is ListBoxItem { DataContext: ConnectionTile tile })
-            await model.OpenAsync(tile.Profile);
+        if (e.ChangedButton == MouseButton.Left && Model is { IsBatchMode: false })
+            Connect(ConnectionUnder(e.OriginalSource as DependencyObject, select: false, allowListFocus: false));
     }
 
-    private async void OpenSelected(object sender, RoutedEventArgs e)
+    private void OpenSelected(object sender, RoutedEventArgs e) => Connect(ActionTarget(sender));
+
+    private async void Connect(ConnectionTile? tile)
     {
-        if (Model is { } model && ActionTarget(sender) is { } tile) await model.OpenAsync(tile.Profile);
+        if (Model is { } model && tile is not null && model.Items.Contains(tile) &&
+            tile.Session != ViewerState.Starting)
+            await model.OpenAsync(tile.Profile);
     }
 
     private async void OpenManual(object sender, RoutedEventArgs e)
@@ -333,55 +318,53 @@ public partial class MainWindow : Window
             await model.OpenAsync(tile.Profile, manual:true);
     }
 
-    private void RowKey(object sender, KeyEventArgs e)
-    {
-        if (Model is { IsBatchMode: true } batch)
-        {
-            if (e.Key == Key.A && Keyboard.Modifiers == ModifierKeys.Control) { batch.SelectAllBatch(); e.Handled = true; return; }
-            if (e.Key == Key.Space && Keyboard.Modifiers == ModifierKeys.None)
-            {
-                var row = e.OriginalSource is DependencyObject origin
-                    ? ItemsControl.ContainerFromElement(ConnectionList, origin) as ListBoxItem : null;
-                if (row?.DataContext is ConnectionTile focused)
-                { batch.ToggleBatch(focused.Profile.Id); e.Handled = true; return; }
-                if (ReferenceEquals(Keyboard.FocusedElement, ConnectionList) && batch.Selected is { } selectedRow)
-                { batch.ToggleBatch(selectedRow.Profile.Id); e.Handled = true; return; }
-            }
-        }
-        if (Keyboard.Modifiers != ModifierKeys.None || Model?.Selected is null) return;
-        switch (e.Key)
-        {
-            case Key.Enter: OpenSelected(sender, e); break;
-            case Key.F2: Edit(false, Model.Selected); break;
-            case Key.Delete: DeleteSelected(sender, e); break;
-            default: return;
-        }
-        e.Handled = true;
-    }
-
-    private ConnectionGroup? menuGroup;
+    private Guid? pendingGroupId, presentedGroupId;
 
     private void BeforeGroupMenu(object sender, ContextMenuEventArgs e)
     {
-        menuGroup = GroupUnder(e.OriginalSource);
-        e.Handled = menuGroup is null;
+        pendingGroupId = presentedGroupId = null;
+        var target = e.CursorLeft >= 0 ? e.OriginalSource : composing ? null : Keyboard.FocusedElement;
+        var group = GroupUnder(target);
+        e.Handled = group is null || !PrepareGroupMenu(group.Id);
     }
 
-    private ConnectionGroup? GroupUnder(object source)
+    internal bool PrepareGroupMenu(Guid id)
+    {
+        pendingGroupId = presentedGroupId = null;
+        if (!CurrentGroupTarget(id)) return false;
+        pendingGroupId = id;
+        return true;
+    }
+
+    private bool CurrentGroupTarget(Guid id) => Model is { } model &&
+        model.GroupNav.Any(nav => nav.GroupId == id) && model.Groups.Any(g => g.Id == id);
+
+    private void GroupMenuOpened(object sender, RoutedEventArgs e)
+    {
+        var target = pendingGroupId;
+        pendingGroupId = presentedGroupId = null;
+        if (target is not Guid id || !CurrentGroupTarget(id))
+        {
+            if (sender is ContextMenu menu) menu.IsOpen = false;
+            return;
+        }
+        presentedGroupId = id;
+    }
+
+    private ConnectionGroup? GroupUnder(object? source)
     {
         var container = source is DependencyObject hit
             ? ItemsControl.ContainerFromElement(GroupItems, hit) as FrameworkElement : null;
-        return container?.DataContext is NavEntry nav ? Model?.Groups.SingleOrDefault(g => g.Id == nav.GroupId) : null;
+        return container?.DataContext is NavEntry { GroupId: Guid id } nav && CurrentGroupTarget(id) &&
+            ReferenceEquals(GroupItems.ItemContainerGenerator.ItemFromContainer(container), nav)
+            ? Model?.Groups.SingleOrDefault(g => g.Id == id) : null;
     }
 
-    private void GroupKey(object sender, KeyEventArgs e)
+    private Guid? ConsumeGroupTarget()
     {
-        if (Keyboard.Modifiers != ModifierKeys.None || e.Key is not (Key.F2 or Key.Delete) ||
-            GroupUnder(e.OriginalSource) is not { } group) return;
-        menuGroup = group;
-        if (e.Key == Key.F2) RenameGroup(sender,e);
-        else DeleteGroup(sender,e);
-        e.Handled = true;
+        var id = presentedGroupId;
+        presentedGroupId = null;
+        return id;
     }
 
     private void NewGroup(object sender, RoutedEventArgs e)
@@ -389,16 +372,22 @@ public partial class MainWindow : Window
         if (Model is { } model) new GroupDialog(model) { Owner = this }.ShowDialog();
     }
 
-    private void RenameGroup(object sender, RoutedEventArgs e)
+    private void RenameGroup(object sender, RoutedEventArgs e) => RenameGroupById(ConsumeGroupTarget());
+
+    private void RenameGroupById(Guid? id)
     {
-        if (Model is { } model && menuGroup is not null)
-            new GroupDialog(model, menuGroup) { Owner = this }.ShowDialog();
+        if (Model is { } model && id is Guid key && model.Groups.SingleOrDefault(g => g.Id == key) is { } group)
+            new GroupDialog(model, group) { Owner = this }.ShowDialog();
     }
 
-    private void DeleteGroup(object sender, RoutedEventArgs e)
+    private void DeleteGroup(object sender, RoutedEventArgs e) => DeleteGroupById(ConsumeGroupTarget());
+
+    private void DeleteGroupById(Guid? id)
     {
-        if (menuGroup is { } group && Confirm(Loc.Format("Main_DeleteGroupPrompt", group.Name)))
-            Model?.RemoveGroup(group.Id);
+        if (Model is { } model && id is Guid key &&
+            model.Groups.SingleOrDefault(g => g.Id == key) is { } group &&
+            Confirm(Loc.Format("Main_DeleteGroupPrompt", group.Name)) && ReferenceEquals(Model, model) && CurrentGroupTarget(key))
+            model.RemoveGroup(key);
     }
 
     private void ClearSelectedPreview(object sender, RoutedEventArgs e)

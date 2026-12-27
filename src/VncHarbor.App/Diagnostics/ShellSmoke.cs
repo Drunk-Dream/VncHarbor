@@ -206,6 +206,7 @@ internal static class ShellSmoke
         model.Preferences.Save(model.Preferences.Current with { Language = LanguagePreference.System }); Sync();
         Loc.Apply(LanguagePreference.English); Sync();
         BatchSelectionSmoke.Run(window, model, screenshots);
+        KeyboardShortcutSmoke.Run(window, model, screenshots);
         ExchangeDialogSmoke.Run(window, screenshots);
         CheckEditors(window, model, screenshots);
         CredentialSmoke.Run();
@@ -674,7 +675,7 @@ internal static class ShellSmoke
                 window.NewButtonLabel.Visibility == (compact ? Visibility.Collapsed : Visibility.Visible) &&
                 window.NewButtonIcon.Visibility == Visibility.Visible &&
                 AutomationProperties.GetName(window.NewButton) == Loc.Get("Main_NewConnection") &&
-                Equals(window.NewButton.ToolTip,Loc.Get("Main_NewConnection")) && window.NewButton.Focusable &&
+                Equals(window.NewButton.ToolTip,Loc.Format("Main_NewConnectionTip", KeyboardShortcuts.NewHint)) && window.NewButton.Focusable &&
                 (!compact || Math.Abs(window.NewButton.ActualWidth - window.NewButton.ActualHeight) < 1),
                 "Responsive new connection command");
     }

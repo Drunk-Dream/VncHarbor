@@ -1,6 +1,7 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:local="clr-namespace:VncHarbor.App"
+                    xmlns:loc="clr-namespace:VncHarbor.App.Localization"
                     xmlns:sys="clr-namespace:System;assembly=mscorlib">
   <BooleanToVisibilityConverter x:Key="BoolToVisibility"/>
   <sys:Double x:Key="BodySize">13</sys:Double>
@@ -197,6 +198,8 @@
     <Setter Property="Focusable" Value="False"/><Setter Property="IsTabStop" Value="False"/>
     <Setter Property="Visibility" Value="Collapsed"/>
     <Setter Property="AutomationProperties.Name" Value="{Binding Name}"/>
+    <Setter Property="ToolTip" Value="{loc:Text Main_BatchToggleTip, Hint={x:Static local:KeyboardShortcuts.ToggleBatchHint}}"/>
+    <Setter Property="AutomationProperties.HelpText" Value="{loc:Text Main_BatchToggleTip, Hint={x:Static local:KeyboardShortcuts.ToggleBatchHint}}"/>
     <Setter Property="IsChecked" Value="{Binding IsInBatch, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
     <Style.Triggers><DataTrigger Binding="{Binding DataContext.IsBatchMode,RelativeSource={RelativeSource AncestorType=ListBox}}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers>
   </Style>

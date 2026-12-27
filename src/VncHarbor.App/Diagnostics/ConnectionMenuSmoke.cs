@@ -106,6 +106,7 @@ internal sealed class ConnectionMenuSmoke : IDisposable
         {
             box.SelectedItem = tile;
             Require(ReferenceEquals(model.Selected, tile), "Detached menu target selection failed.");
+            Require(detached.PrepareConnectionMenu(tile), "Detached menu target preparation failed.");
             context.RaiseEvent(new RoutedEventArgs(ContextMenu.OpenedEvent, context));
             box.ContextMenu = null;
             context.PlacementTarget = null;
