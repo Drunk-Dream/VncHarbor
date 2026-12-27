@@ -9,6 +9,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Threading;
 using VncHarbor.Core;
+using VncHarbor.App.Localization;
 
 namespace VncHarbor.App;
 
@@ -155,10 +156,10 @@ internal static class ViewerSmoke
             Sync();
             Open(a.Id);
             Open(a.Id);
-            Require(launches == 1 && model.Selected?.State == "Starting", "Starting double click was not suppressed");
+            Require(launches == 1 && model.Selected is { Session: ViewerState.Starting } selectedStarting && selectedStarting.State == Loc.Get("Main_Starting"), "Starting double click was not suppressed");
             Shot(window.Shell, "21-starting-dark");
             var delete = window.ConnectionList.ContextMenu!.Items.OfType<MenuItem>()
-                .Single(i => Equals(i.Header, "Delete connection…"));
+                .Single(i => Equals(i.Tag, "DeleteItem"));
             delete.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent,delete));
             Require(model.Items.Any(t => t.Profile.Id == a.Id) && model.Notice.Contains("Close the TigerVNC Viewer") &&
                 services.State(a.Id) == ViewerState.Starting, "Starting connection deletion protection");
@@ -219,7 +220,7 @@ internal static class ViewerSmoke
             missing = true;
             Open(b.Id);
             Wait(() => services.State(b.Id) == ViewerState.Open, "Reconnect failed after credential removal");
-            Require(model.Notice.Contains(ICredentialStore.ManualFallback), "Manual fallback not reported");
+            Require(model.Notice.Contains(Loc.Get("Main_Fallback")), "Manual fallback not reported");
             Shot(window.Shell, "22-fallback-dark");
             shell.Preferences.SetTheme(ShellViewModel.LightTheme);
             model.ChangeView.Execute(ShellViewModel.CardMode);
@@ -358,7 +359,7 @@ internal static class ViewerSmoke
         var shell = new ShellViewModel(repository, failures);
         var entry = shell.Items.Single(t => t.Profile.Id == profile.Id);
         shell.OpenAsync(entry.Profile).GetAwaiter().GetResult();
-        Require(entry.State == "Closed" && shell.Notice.Contains("canceled"), "Cancel did not release reservation");
+        Require(entry.Session == ViewerState.Closed && entry.State == Loc.Get("Main_Closed") && shell.Notice.Contains("canceled"), "Cancel did not release reservation");
         shell.OpenAsync(entry.Profile).GetAwaiter().GetResult();
         Require(attempts == 2 && entry.State == "Closed" && shell.Notice.Contains("Could not start") &&
             !shell.Notice.Contains("Internal diagnostic"), "Launch failure or unsafe notice");

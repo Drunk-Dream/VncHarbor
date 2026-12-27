@@ -9,6 +9,10 @@
 
 Read [AGENTS.md](AGENTS.md) for repository conventions and keep documentation aligned with the current implementation. Product requirements and acceptance criteria live in GitHub Issues; changes and verification belong in focused PRs. No real remote desktop screenshots, credentials or user connection data may enter the repository.
 
+## UI translations
+
+Application-visible and accessibility strings belong in `src/VncHarbor.App/Localization/` resource sets (`AppStrings`, `MainStrings`, `SettingsStrings`). The neutral `.resx` contains English; add the same semantic keys to `.zh-Hans.resx` for Simplified Chinese. Keep placeholders and formatting arguments consistent; the built-in .NET resource fallback supplies English when a translation is absent. Use the live `{loc:Text Key}` and `{loc:Culture}` bindings in WPF and `Loc.Get`/`Loc.Format` for messages; update existing dynamically generated labels/menus on `Loc.LanguageChanged`. Never use localized text as model identity or persisted value, translate user-supplied data or diagnostic event names, or depend on translated labels as test selectors. Check both languages, narrow/normal layouts, keyboard focus and theme/DPI behavior; add languages through resources and the small culture selector, not duplicated views.
+
 ## Build and verification
 
 On Windows, install the SDK pinned by `global.json` and the .NET 10 Desktop Runtime. Follow [README](README.md) build instructions. Packaging requires a clean committed checkout to record the matching Git revision and create its source archive. From an extracted source archive without Git metadata, build the application with `dotnet publish src/VncHarbor.App/VncHarbor.App.csproj -c Release -r win-x64 --self-contained false`. The SDK supports SHA-256 Git/SourceLink, while the application targets .NET 10 LTS.

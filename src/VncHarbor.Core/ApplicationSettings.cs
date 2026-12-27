@@ -2,7 +2,10 @@ using System.Text.Json;
 
 namespace VncHarbor.Core;
 
-public sealed record ApplicationPreferences(string Theme = ApplicationPreferences.System, bool MinimizeToTray = false)
+public enum LanguagePreference { System, English, SimplifiedChinese }
+
+public sealed record ApplicationPreferences(string Theme = ApplicationPreferences.System, bool MinimizeToTray = false,
+    LanguagePreference Language = LanguagePreference.System)
 {
     public const string System = "System", Light = "Light", Dark = "Dark";
     public static bool ValidTheme(string? value) => value is System or Light or Dark;
@@ -29,7 +32,19 @@ public sealed class ApplicationSettings(string directory)
                 value.ValueKind != JsonValueKind.String ||
                 !ApplicationPreferences.ValidTheme(value.GetString()))
                 throw new InvalidDataException("Invalid application theme.");
-            return new(value.GetString()!, setting.GetBoolean());
+            var language = LanguagePreference.System;
+            // Existing preference files predate language selection.
+            if (root.TryGetProperty("language", out var languageValue))
+            {
+                language = languageValue.ValueKind == JsonValueKind.String ? languageValue.GetString() switch
+                {
+                    "System" => LanguagePreference.System,
+                    "English" => LanguagePreference.English,
+                    "SimplifiedChinese" => LanguagePreference.SimplifiedChinese,
+                    _ => throw new InvalidDataException("Invalid application language.")
+                } : throw new InvalidDataException("Invalid application language.");
+            }
+            return new(value.GetString()!, setting.GetBoolean(), language);
         }
         catch (FileNotFoundException) { return new(); }
         catch (DirectoryNotFoundException) { return new(); }
@@ -39,13 +54,15 @@ public sealed class ApplicationSettings(string directory)
     {
         if (!ApplicationPreferences.ValidTheme(preferences.Theme))
             throw new ArgumentException("Invalid application theme.", nameof(preferences));
+        if (!Enum.IsDefined(preferences.Language))
+            throw new ArgumentException("Invalid application language.", nameof(preferences));
         Directory.CreateDirectory(directory);
         var temporary = FileName + "." + Guid.NewGuid().ToString("N");
         try
         {
             using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
-                JsonSerializer.Serialize(stream, new { theme = preferences.Theme, minimizeToTray = preferences.MinimizeToTray });
+                JsonSerializer.Serialize(stream, new { theme = preferences.Theme, minimizeToTray = preferences.MinimizeToTray, language = preferences.Language.ToString() });
                 stream.Flush(true);
             }
             File.Move(temporary, FileName, true);

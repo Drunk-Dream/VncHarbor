@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
+  <data name="Settings_About" xml:space="preserve"><value>关于</value></data>
+  <data name="Settings_Interface" xml:space="preserve"><value>界面</value></data>
+  <data name="Settings_ApplyViewerFailed" xml:space="preserve"><value>无法应用 Viewer 选择。请检查文件权限后重试。</value></data>
+  <data name="Settings_AutoDetectAgain" xml:space="preserve"><value>打开连接时将再次自动检测。</value></data>
+  <data name="Settings_AutomaticVersion" xml:space="preserve"><value>{0} · {1} · 版本 {2}</value></data>
+  <data name="Settings_Browse" xml:space="preserve"><value>浏览…</value></data>
+  <data name="Settings_BrowseName" xml:space="preserve"><value>浏览并手动选择 Viewer</value></data>
+  <data name="Settings_BrowseTip" xml:space="preserve"><value>选择可信的本地 TigerVNC 可执行文件</value></data>
+  <data name="Settings_CancelCheck" xml:space="preserve"><value>取消检查</value></data>
+  <data name="Settings_CancelDownload" xml:space="preserve"><value>取消下载</value></data>
+  <data name="Settings_Canceling" xml:space="preserve"><value>正在取消…</value></data>
+  <data name="Settings_CheckingRelease" xml:space="preserve"><value>正在检查发行版…</value></data>
+  <data name="Settings_CheckingViewer" xml:space="preserve"><value>正在检查 Viewer…</value></data>
+  <data name="Settings_CheckRelease" xml:space="preserve"><value>检查版本</value></data>
+  <data name="Settings_CheckReleaseFailed" xml:space="preserve"><value>无法检查官方发行版。请重试或选择本地 Viewer。</value></data>
+  <data name="Settings_CheckReleaseTip" xml:space="preserve"><value>检查 TigerVNC 官方发行版</value></data>
+  <data name="Settings_ChooseValidViewer" xml:space="preserve"><value>请选择有效的 Viewer 以打开新连接。</value></data>
+  <data name="Settings_ChooseViewer" xml:space="preserve"><value>选择 TigerVNC Viewer</value></data>
+  <data name="Settings_CloseHelp" xml:space="preserve"><value>否则关闭窗口即退出 VncHarbor，已打开的 Viewer 窗口不受影响。</value></data>
+  <data name="Settings_CloseLabel" xml:space="preserve"><value>关闭主窗口时</value></data>
+  <data name="Settings_CloseManagedFirst" xml:space="preserve"><value>请先关闭全部托管版 Viewer 窗口，再移除。</value></data>
+  <data name="Settings_Download" xml:space="preserve"><value>下载</value></data>
+  <data name="Settings_Downloading" xml:space="preserve"><value>正在下载… {0:P0}</value></data>
+  <data name="Settings_DownloadName" xml:space="preserve"><value>下载或更新托管版 Viewer</value></data>
+  <data name="Settings_DownloadProgress" xml:space="preserve"><value>Viewer 下载进度</value></data>
+  <data name="Settings_EffectivePath" xml:space="preserve"><value>当前 Viewer 路径</value></data>
+  <data name="Settings_ExeFilter" xml:space="preserve"><value>Viewer 可执行文件 (*.exe)|*.exe</value></data>
+  <data name="Settings_General" xml:space="preserve"><value>常规</value></data>
+  <data name="Settings_Homepage" xml:space="preserve"><value>主页</value></data>
+  <data name="Settings_HomepageName" xml:space="preserve"><value>项目主页</value></data>
+  <data name="Settings_InspectViewerFailed" xml:space="preserve"><value>无法检查所选 Viewer。请检查文件权限或选择其他 Viewer。</value></data>
+  <data name="Settings_InstalledVersion" xml:space="preserve"><value>已安装版本</value></data>
+  <data name="Settings_InstallFailed" xml:space="preserve"><value>无法安装已验证的 Viewer。请重试；原选择保持不变。</value></data>
+  <data name="Settings_InvalidExecutable" xml:space="preserve"><value>无法识别此文件为 TigerVNC Viewer。请选择可信的 Viewer 可执行文件。</value></data>
+  <data name="Settings_Issues" xml:space="preserve"><value>问题反馈</value></data>
+  <data name="Settings_Language" xml:space="preserve"><value>语言</value></data>
+  <data name="Settings_LanguageChinese" xml:space="preserve"><value>简体中文</value></data>
+  <data name="Settings_LanguageEnglish" xml:space="preserve"><value>English</value></data>
+  <data name="Settings_LanguageHelp" xml:space="preserve"><value>选择应用界面语言。</value></data>
+  <data name="Settings_LanguageSystem" xml:space="preserve"><value>跟随系统</value></data>
+  <data name="Settings_License" xml:space="preserve"><value>许可证</value></data>
+  <data name="Settings_LicenseFailed" xml:space="preserve"><value>无法打开许可证。请检查安装文件或重新下载官方 ZIP。</value></data>
+  <data name="Settings_LicenseName" xml:space="preserve"><value>打开 GPL-3.0 许可证</value></data>
+  <data name="Settings_Licenses" xml:space="preserve"><value>许可证</value></data>
+  <data name="Settings_LinkFailed" xml:space="preserve"><value>无法打开链接。请检查默认浏览器后重试。</value></data>
+
+  <data name="Settings_LocalLogs" xml:space="preserve"><value>本地日志</value></data>
+  <data name="Settings_LogsFailed" xml:space="preserve"><value>无法打开日志目录。请检查文件夹权限后重试。</value></data>
+  <data name="Settings_LogsHelp" xml:space="preserve"><value>日志仅保存在此电脑上。</value></data>
+  <data name="Settings_ManagedDownloadRepair" xml:space="preserve"><value>托管版 Viewer 不可用。请在下方下载或修复。</value></data>
+  <data name="Settings_ManagedNoVerified" xml:space="preserve"><value>没有已验证的安装版本</value></data>
+  <data name="Settings_ManagedPath" xml:space="preserve"><value>托管 Viewer 路径</value></data>
+  <data name="Settings_ManagedPathRejected" xml:space="preserve"><value>请选择“使用托管版”以使用应用管理的 Viewer。</value></data>
+  <data name="Settings_ManagedPortable" xml:space="preserve"><value>托管便携版 Viewer</value></data>
+  <data name="Settings_ManagedUnavailable" xml:space="preserve"><value>托管版安装不可用</value></data>
+  <data name="Settings_ManagedVersionDamaged" xml:space="preserve"><value>损坏 · 版本 {0}</value></data>
+  <data name="Settings_ManagedVersionMissing" xml:space="preserve"><value>缺失 · 版本 {0}</value></data>
+  <data name="Settings_ManagedVersionReady" xml:space="preserve"><value>版本 {0} · 就绪</value></data>
+  <data name="Settings_ManagedVersionSelected" xml:space="preserve"><value>版本 {0} · 已选用</value></data>
+  <data name="Settings_ManualAuthentication" xml:space="preserve"><value>此版本使用手动认证。</value></data>
+  <data name="Settings_MinimizeHelp" xml:space="preserve"><value>关闭主窗口后继续运行 VncHarbor。</value></data>
+  <data name="Settings_MinimizeToTray" xml:space="preserve"><value>最小化到托盘</value></data>
+  <data name="Settings_ModeAutomatic" xml:space="preserve"><value>自动</value></data>
+  <data name="Settings_ModeManaged" xml:space="preserve"><value>托管版</value></data>
+  <data name="Settings_ModeManual" xml:space="preserve"><value>手动路径</value></data>
+  <data name="Settings_ModeVersion" xml:space="preserve"><value>{0} · 版本 {1}</value></data>
+  <data name="Settings_NotChecked" xml:space="preserve"><value>尚未检查</value></data>
+  <data name="Settings_Notices" xml:space="preserve"><value>第三方声明</value></data>
+  <data name="Settings_NoticesFailed" xml:space="preserve"><value>无法打开第三方声明。请检查安装文件或重新下载官方 ZIP。</value></data>
+  <data name="Settings_NoticesName" xml:space="preserve"><value>打开第三方声明</value></data>
+  <data name="Settings_NotInstalled" xml:space="preserve"><value>未安装</value></data>
+  <data name="Settings_NoViewer" xml:space="preserve"><value>自动 · 未找到 Viewer</value></data>
+  <data name="Settings_OfficialRelease" xml:space="preserve"><value>官方发行版</value></data>
+  <data name="Settings_OpenLogs" xml:space="preserve"><value>打开日志目录</value></data>
+  <data name="Settings_PreparingDownload" xml:space="preserve"><value>正在准备下载…</value></data>
+  <data name="Settings_PresentationFailed" xml:space="preserve"><value>设置已保存，但无法更新界面。请重新打开 VncHarbor 以应用设置。</value></data>
+  <data name="Settings_Project" xml:space="preserve"><value>项目</value></data>
+  <data name="Settings_ReadViewerFailed" xml:space="preserve"><value>无法读取 Viewer 设置。请检查文件权限或选择 Viewer。</value></data>
+  <data name="Settings_ReleaseInitial" xml:space="preserve"><value>尚未检查。下载为可选操作。</value></data>
+  <data name="Settings_Releases" xml:space="preserve"><value>发行版</value></data>
+  <data name="Settings_ReleaseUnavailable" xml:space="preserve"><value>发行版不可用</value></data>
+  <data name="Settings_Remove" xml:space="preserve"><value>移除</value></data>
+  <data name="Settings_RemoveConfirm" xml:space="preserve"><value>移除托管版 Viewer？现有 Scoop、PATH 和手动安装不受影响。如果当前选择托管版，新连接将使用自动检测。</value></data>
+  <data name="Settings_RemoveDamaged" xml:space="preserve"><value>请移除损坏的托管版本，然后重新下载。</value></data>
+  <data name="Settings_RemoveFailed" xml:space="preserve"><value>无法移除托管版 Viewer。请检查安装后重试。</value></data>
+  <data name="Settings_RemoveManaged" xml:space="preserve"><value>移除托管版 Viewer</value></data>
+  <data name="Settings_RemovePermissions" xml:space="preserve"><value>无法移除托管版 Viewer。请检查文件权限或关闭托管版 Viewer 窗口后重试。</value></data>
+  <data name="Settings_RemoveTip" xml:space="preserve"><value>仅移除 VncHarbor 管理的版本</value></data>
+  <data name="Settings_Repair" xml:space="preserve"><value>修复</value></data>
+  <data name="Settings_RepairManaged" xml:space="preserve"><value>托管版 Viewer 不可用。请修复或选择其他来源。</value></data>
+  <data name="Settings_SavedPasswordAvailable" xml:space="preserve"><value>支持已保存密码自动登录。</value></data>
+  <data name="Settings_SaveFailed" xml:space="preserve"><value>无法应用此设置。请检查文件权限后重试。</value></data>
+  <data name="Settings_SelectedInvalid" xml:space="preserve"><value>无法识别所选文件为 TigerVNC Viewer。请选择其他可执行文件。</value></data>
+  <data name="Settings_SelectionUnavailable" xml:space="preserve"><value>Viewer 选择不可用</value></data>
+  <data name="Settings_SourceInstalled" xml:space="preserve"><value>已安装</value></data>
+  <data name="Settings_SourcePath" xml:space="preserve"><value>PATH</value></data>
+  <data name="Settings_SourceProgramFiles" xml:space="preserve"><value>Program Files（程序目录）</value></data>
+  <data name="Settings_SourceScoop" xml:space="preserve"><value>Scoop</value></data>
+  <data name="Settings_Theme" xml:space="preserve"><value>主题</value></data>
+  <data name="Settings_ThemeDark" xml:space="preserve"><value>深色</value></data>
+  <data name="Settings_ThemeHelp" xml:space="preserve"><value>跟随系统时使用 Windows 外观。</value></data>
+  <data name="Settings_ThemeLight" xml:space="preserve"><value>浅色</value></data>
+  <data name="Settings_ThemeSystem" xml:space="preserve"><value>跟随系统</value></data>
+  <data name="Settings_Title" xml:space="preserve"><value>设置</value></data>
+  <data name="Settings_TrayHelp" xml:space="preserve"><value>双击托盘图标或再次启动 VncHarbor 即可打开主窗口。右键单击托盘图标可退出。</value></data>
+  <data name="Settings_Unavailable" xml:space="preserve"><value>Viewer 设置不可用</value></data>
+  <data name="Settings_UnknownSource" xml:space="preserve"><value>未知来源</value></data>
+  <data name="Settings_UnknownVersion" xml:space="preserve"><value>未知</value></data>
+  <data name="Settings_Update" xml:space="preserve"><value>更新</value></data>
+  <data name="Settings_UpdateUse" xml:space="preserve"><value>更新并使用</value></data>
+  <data name="Settings_UpToDate" xml:space="preserve"><value>版本 {0} · 已是最新</value></data>
+  <data name="Settings_UseManaged" xml:space="preserve"><value>使用托管版</value></data>
+  <data name="Settings_UseManagedTip" xml:space="preserve"><value>将已验证的托管版本用于新连接</value></data>
+  <data name="Settings_VerifyingDownload" xml:space="preserve"><value>正在验证下载…</value></data>
+  <data name="Settings_VerifyReleaseFailed" xml:space="preserve"><value>无法验证此发行版，暂不可下载。</value></data>
+  <data name="Settings_Version" xml:space="preserve"><value>版本 {0}</value></data>
+  <data name="Settings_ViewerSelection" xml:space="preserve"><value>Viewer 选择</value></data>
+  <data name="Settings_ViewerSource" xml:space="preserve"><value>Viewer 来源</value></data>
+  <data name="Settings_ViewerSourceHelp" xml:space="preserve"><value>用于打开新的连接。</value></data>
+  <data name="Settings_ViewerTab" xml:space="preserve"><value>TigerVNC Viewer</value></data>
+  <data name="Settings_ViewerUnavailable" xml:space="preserve"><value>{0} · Viewer 不可用</value></data>
+  <data name="Settings_WindowBehavior" xml:space="preserve"><value>窗口行为</value></data>
+</root>

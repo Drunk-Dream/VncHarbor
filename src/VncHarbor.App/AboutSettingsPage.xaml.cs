@@ -4,12 +4,14 @@ using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Navigation;
+using VncHarbor.App.Localization;
 
 namespace VncHarbor.App;
 
 public partial class AboutSettingsPage : UserControl
 {
     private string? dataDirectory;
+    private readonly SettingsText text;
     private static readonly Assembly ProductAssembly = typeof(App).Assembly;
 
     internal static string NameFromBuild =>
@@ -30,7 +32,8 @@ public partial class AboutSettingsPage : UserControl
     {
         InitializeComponent();
         ProductName.Text = NameFromBuild;
-        ProductVersion.Text = "Version " + VersionFromBuild;
+        text = new SettingsText(this);
+        text.Set(ProductVersion, TextBlock.TextProperty, () => Loc.Format("Settings_Version", VersionFromBuild));
         Configure(null);
     }
 
@@ -47,13 +50,13 @@ public partial class AboutSettingsPage : UserControl
         if (e.Uri.AbsoluteUri is not ("https://github.com/Drunk-Dream/VncHarbor" or
             "https://github.com/Drunk-Dream/VncHarbor/releases" or
             "https://github.com/Drunk-Dream/VncHarbor/issues")) return;
-        TryOpen(ProjectFeedback, "Could not open the link. Check your default browser and try again.",
+        TryOpen(ProjectFeedback, "Settings_LinkFailed",
             () => Launch(new ProcessStartInfo(e.Uri.AbsoluteUri) { UseShellExecute = true }));
     }
 
     private void OpenLicense(object sender, RoutedEventArgs e)
     {
-        TryOpen(LicenseFeedback, "Could not open the license. Check the installation or download the official ZIP again.", () =>
+        TryOpen(LicenseFeedback, "Settings_LicenseFailed", () =>
         {
             string path = Path.Combine(AppContext.BaseDirectory, "LICENSE");
             if (!File.Exists(path)) throw new FileNotFoundException();
@@ -65,7 +68,7 @@ public partial class AboutSettingsPage : UserControl
 
     private void OpenNotices(object sender, RoutedEventArgs e)
     {
-        TryOpen(LicenseFeedback, "Could not open the notices. Check the installation or download the official ZIP again.", () =>
+        TryOpen(LicenseFeedback, "Settings_NoticesFailed", () =>
         {
             string path = Path.Combine(AppContext.BaseDirectory, "notices");
             if (!Directory.Exists(path)) throw new DirectoryNotFoundException();
@@ -76,7 +79,7 @@ public partial class AboutSettingsPage : UserControl
     private void OpenLogs(object sender, RoutedEventArgs e)
     {
         if (dataDirectory == null) return;
-        TryOpen(LogsFeedback, "Could not open the log directory. Check folder permissions and try again.", () =>
+        TryOpen(LogsFeedback, "Settings_LogsFailed", () =>
         {
             string path = Path.Combine(dataDirectory, "logs");
             Directory.CreateDirectory(path);
@@ -84,13 +87,13 @@ public partial class AboutSettingsPage : UserControl
         });
     }
 
-    private static void Clear(TextBlock feedback)
+    private void Clear(TextBlock feedback)
     {
-        feedback.Text = "";
+        text.Set(feedback, TextBlock.TextProperty, () => "");
         feedback.Visibility = Visibility.Collapsed;
     }
 
-    private static void TryOpen(TextBlock feedback, string error, Action action)
+    private void TryOpen(TextBlock feedback, string error, Action action)
     {
         try
         {
@@ -99,7 +102,7 @@ public partial class AboutSettingsPage : UserControl
         }
         catch (Exception)
         {
-            feedback.Text = error;
+            text.Set(feedback, TextBlock.TextProperty, () => Loc.Get(error));
             feedback.Visibility = Visibility.Visible;
         }
     }

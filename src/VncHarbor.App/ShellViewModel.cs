@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using VncHarbor.Core;
+using VncHarbor.App.Localization;
 using System.Runtime.CompilerServices;
 using System.Windows.Input;
 
@@ -20,7 +21,9 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
 
     private IReadOnlyList<ConnectionTile> connections = [];
     private string section = All, view = CardMode, sort = RecentSort, query = "";
-    private string notice = "";
+    private MainMessage? notice;
+    private Func<string>? noticeDisplay;
+    private bool preferenceWarning;
     private ConnectionTile? selected;
     private bool compact;
 
@@ -61,9 +64,9 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
         });
         SetSort = new ActionCommand(p =>
         {
-            if (p is string value && value is NameSort or RecentSort && Set(ref sort, value, nameof(Sort))) Refresh();
+            if (p is string value && value is NameSort or RecentSort && Set(ref sort, value, nameof(Sort))) { Notify(nameof(SortLabel)); Refresh(); }
         });
-        DismissNotice = new ActionCommand(_ => ShowNotice(""));
+        DismissNotice = new ActionCommand(_ => ShowNotice(null));
         if (repository is not null)
         {
             try
@@ -71,17 +74,17 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
                 catalogue = repository.Load();
                 if (repository is JsonConnectionRepository json)
                 {
-                    if (json.RecoveryNotice is { } warning) ShowNotice(warning);
-                    if (json.CleanupPending) ShowNotice((Notice + " " + CleanupWarning).Trim());
+                    if (json.Recovery is { } recovery) ShowNotice(MainMessage.Recovery(recovery));
+                    if (json.CleanupPending) AppendNotice(CleanupWarning);
                 }
                 diagnostics?.WriteOutcome(DiagnosticLevel.Info, DiagnosticEvent.ConnectionRead,
-                    repository is JsonConnectionRepository { RecoveryNotice: not null } ? DiagnosticStatus.Recovered : DiagnosticStatus.Succeeded);
+                    repository is JsonConnectionRepository { Recovery: not null } ? DiagnosticStatus.Recovered : DiagnosticStatus.Succeeded);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or InvalidDataException)
             {
                 diagnostics?.WriteOutcome(DiagnosticLevel.Error, DiagnosticEvent.ConnectionRead, DiagnosticStatus.Failed, ex);
                 readOnly = true;
-                ShowNotice("Cannot read the catalogue. Check permissions and file version, then restart. Saving is disabled.");
+                ShowNotice(new MainMessage("Main_ReadFailed"));
             }
         }
         Rebuild();
@@ -100,24 +103,47 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
     ];
     public IReadOnlyList<NavEntry> GroupNav { get; private set; } = [];
     public string ActiveSection => section;
-    public string Heading => query.Trim().Length > 0 ? "Search results" : section;
-    public string CountLabel => Items.Count.ToString();
+    public string Heading => query.Trim().Length > 0 ? Loc.Get("Main_SearchResults") : section switch
+    {
+        All => Loc.Get("Main_All"), Favorites => Loc.Get("Main_Favorites"), _ => section
+    };
+    public string CountLabel => Items.Count.ToString(Loc.CurrentCulture);
     public string Sort => sort;
+    public string SortLabel => Loc.Format("Main_SortTip", Loc.Get(sort == NameSort ? "Main_Name" : "Main_Recent"));
     public ApplicationPreferenceState Preferences { get; }
     public string View => view;
     public bool IsListView => view == ListMode;
     public bool IsEmpty => Items.Count == 0;
     public bool HasItems => !IsEmpty;
-    public string EmptyTitle => query.Trim().Length != 0 ? "No matching connections"
-        : section == Favorites ? "No favorites yet" : "No connections yet";
-    public string EmptyHint => query.Trim().Length != 0 ? "Try another name, address or group."
-        : section == Favorites ? "Favorite connections will appear here." : "Use New connection to add your first desktop.";
+    public string EmptyTitle => query.Trim().Length != 0 ? Loc.Get("Main_NoMatches")
+        : section == Favorites ? Loc.Get("Main_NoFavorites") : Loc.Get("Main_NoConnections");
+    public string EmptyHint => query.Trim().Length != 0 ? Loc.Get("Main_SearchHint")
+        : section == Favorites ? Loc.Get("Main_FavoriteHint") : Loc.Get("Main_EmptyHint");
     public bool IsCompact { get => compact; set => Set(ref compact, value); }
     public ConnectionTile? Selected { get => selected; set => Set(ref selected, value); }
     public string SearchTerm { get => query; set { if (Set(ref query, value ?? "")) Refresh(); } }
-    public string Notice => notice;
-    public bool HasNotice => notice.Length > 0;
-    public void ShowNotice(string message) { if (Set(ref notice, message, nameof(Notice))) Notify(nameof(HasNotice)); }
+    public string Notice => ((noticeDisplay?.Invoke() ?? notice?.Render() ?? "") +
+        (preferenceWarning ? " " + Loc.Get("Main_PrefsWarning") : "")).Trim();
+    public bool HasNotice => noticeDisplay is not null || notice is not null || preferenceWarning;
+    public void ShowNotice(MainMessage? message) { notice = message; noticeDisplay = null; preferenceWarning = false; NotifyNotice(); }
+    internal void ShowLocalizedNotice(Func<string> message) { notice = null; noticeDisplay = message; NotifyNotice(); }
+    internal void AppendNotice(MainMessage message)
+    {
+        var previous = noticeDisplay;
+        var previousRaw = notice;
+        ShowLocalizedNotice(() => ((previous?.Invoke() ?? previousRaw?.Render() ?? "") + " " + message.Render()).Trim());
+    }
+    internal void SetPreferenceLoadWarning(bool active) { preferenceWarning = active; NotifyNotice(); }
+    private void NotifyNotice() { Notify(nameof(Notice)); Notify(nameof(HasNotice)); }
+    internal void RefreshLanguage()
+    {
+        foreach (var nav in PrimaryNav) nav.RefreshLanguage();
+        foreach (var tile in connections) tile.RefreshLanguage();
+        foreach (var property in new[] { nameof(Heading), nameof(CountLabel), nameof(SortLabel), nameof(EmptyTitle), nameof(EmptyHint), nameof(Notice) })
+            Notify(property);
+        // Localized ungrouped text can be searched, without changing stable data or filter identity.
+        if (query.Trim().Length > 0) Refresh();
+    }
 
     public IReadOnlyList<ConnectionGroup> Groups => catalogue.Groups;
     public Guid? CurrentGroup => Groups.FirstOrDefault(g => g.Name == section)?.Id;
@@ -139,27 +165,27 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
     internal bool NameInUse(string name, Guid except) => catalogue.Connections.Any(c => c.Id != except &&
         StringComparer.OrdinalIgnoreCase.Equals(c.Name, name));
 
-    public string? SaveConnection(ConnectionProfile entry, SecureString? password = null)
+    public MainMessage? SaveConnection(ConnectionProfile entry, SecureString? password = null)
     {
-        if (readOnly) return "Saving disabled. Check the catalogue and restart.";
-        if (deleting.Contains(entry.Id)) return "Deletion is in progress.";
+        if (readOnly) return new MainMessage("Main_ReadOnly");
+        if (deleting.Contains(entry.Id)) return new MainMessage("Main_Deleting");
         var previous = catalogue.Connections.SingleOrDefault(c => c.Id == entry.Id);
-        if (viewer?.State(entry.Id) == ViewerState.Starting) return "Wait for the Viewer to open before editing.";
+        if (viewer?.State(entry.Id) == ViewerState.Starting) return new MainMessage("Main_WaitEdit");
         if (previous != null && !previous.SameAccount(entry) && viewer?.State(entry.Id) == ViewerState.Open)
-            return "Close the Viewer before changing the address or username.";
+            return new MainMessage("Main_CloseToEdit");
         if (previous != null) entry = entry with { LastConnected = previous.LastConnected };
         if (entry.RememberPassword)
         {
-            if (!CanRemember) return "Password storage is unavailable.";
+            if (!CanRemember) return new MainMessage("Main_PasswordUnavailable");
             if (password is { Length: > 0 }) entry = entry with { CredentialId = Guid.NewGuid() };
             else if (previous?.RememberPassword == true && previous.SameAccount(entry))
                 entry = entry with { CredentialId = previous.CredentialId };
-            else return "Enter a password or uncheck Save password.";
+            else return new MainMessage("Main_PasswordRequired");
         }
         else entry = entry with { CredentialId = null };
 
         var next = catalogue.WithConnection(entry);
-        if (next.ValidationError() is { } invalid) return invalid;
+        if (next.ValidationIssue() is { } invalid) return MainMessage.Validation(invalid);
         // A closed connection may be edited to target another desktop. Clear its
         // earlier image before committing so no stale preview can cross accounts.
         bool cleared = false;
@@ -170,15 +196,15 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
                 cleared = connections.Any(t => t.Profile.Id == entry.Id && t.PreviewImage is not null);
                 previewStore.Delete(entry.Id);
             }
-            catch (Exception) { return "Could not clear the previous desktop preview. Connection unchanged. Retry saving."; }
+            catch (Exception) { return new MainMessage("Main_ClearPreviousFailed"); }
         }
 
         var result = Commit(next,
             replacement: entry.RememberPassword && password is { Length: > 0 } ? password : null);
-        return cleared && result is not null ? result + " The previous preview was cleared." : result;
+        return cleared && result is not null ? new MainMessage("Main_PreviousCleared", result) : result;
     }
 
-    public string? SaveGroup(ConnectionGroup group)
+    public MainMessage? SaveGroup(ConnectionGroup group)
     {
         var current = CurrentGroup;
         var next = catalogue with { Groups = Groups.Where(g => g.Id != group.Id).Append(group).ToArray() };
@@ -200,10 +226,10 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
         {
             previewStore.Delete(profile.Id);
             ShowNotice(viewer?.State(profile.Id) is ViewerState.Starting or ViewerState.Open
-                ? "Preview cleared. A later valid frame can update it."
-                : "Preview cleared.");
+                ? new MainMessage("Main_PreviewLater")
+                : new MainMessage("Main_PreviewCleared"));
         }
-        catch (Exception) { ShowNotice("Could not clear the local preview. Check file permissions and retry."); }
+        catch (Exception) { ShowNotice(new MainMessage("Main_PreviewClearFailed")); }
     }
 
     private PreviewSnapshot? LoadPreview(ConnectionProfile profile)
@@ -239,10 +265,10 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
 
     public bool CheckDeletionAllowed(ConnectionProfile profile)
     {
-        if (readOnly) { ShowNotice("Saving disabled. Check the catalogue and restart."); return false; }
+        if (readOnly) { ShowNotice(new MainMessage("Main_ReadOnly")); return false; }
         if (viewer?.State(profile.Id) is ViewerState.Starting or ViewerState.Open)
         {
-            ShowNotice($"{profile.Name} · Close the TigerVNC Viewer before deleting this connection.");
+            ShowLocalizedNotice(() => $"{profile.Name} · {Loc.Get("Main_CloseToDelete")}");
             return false;
         }
         return true;
@@ -263,32 +289,33 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
             }
             catch (Exception)
             {
-                ShowNotice("Could not remove the local preview. Connection kept. Retry deletion.");
+                ShowNotice(new MainMessage("Main_RemovePreviewFailed"));
                 return;
             }
 
             var next = catalogue with { Connections = catalogue.Connections.Where(c => c.Id != profile.Id).ToArray() };
             if (Commit(next) is { } error)
-                ShowNotice(readOnly ? error : $"Connection kept. {error} Retry deletion.");
+                ShowNotice(readOnly ? error : new MainMessage("Main_ConnectionKept", error));
         }
         finally { deleting.Remove(profile.Id); }
     }
 
     public Task OpenAsync(ConnectionProfile entry, bool manual = false)
     {
-        if (viewer is null) ShowNotice("Viewer launch is disabled in preview mode.");
+        if (viewer is null) ShowNotice(new MainMessage("Main_PreviewMode"));
         else if (!deleting.Contains(entry.Id) && catalogue.Connections.Contains(entry))
             return viewer.OpenAsync(entry,manual);
         return Task.CompletedTask;
     }
 
-    private (Guid Id, string? Message) viewerNotice;
-    private void ViewerChanged(Guid id, ViewerState state, string? notice)
+    private (Guid Id, MainMessage? Message, Func<string>? Render) viewerNotice;
+    private void ViewerChanged(Guid id, ViewerState state, MainMessage? notice)
     {
         var tile = connections.FirstOrDefault(t => t.Profile.Id == id);
         if (tile == null) return;
-        if (viewerNotice == (id, Notice) && (state != ViewerState.Open || Notice.EndsWith(ViewerSessions.Waiting, StringComparison.Ordinal)))
-            ShowNotice("");
+        if (viewerNotice.Id == id && viewerNotice.Render is not null && ReferenceEquals(viewerNotice.Render, noticeDisplay) &&
+            (state != ViewerState.Open || viewerNotice.Message?.Key == ViewerSessions.Waiting.Key))
+            ShowNotice(null);
         if (state == ViewerState.Open && tile.Session == ViewerState.Starting)
         {
             // Last used records a local Viewer window, never a successful login.
@@ -296,7 +323,7 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
             var next = catalogue.WithConnection(updated);
             try
             {
-                if (!readOnly && repository is not JsonConnectionRepository { RecoveryNotice: not null })
+                if (!readOnly && repository is not JsonConnectionRepository { Recovery: not null })
                 {
                     repository?.Save(next);
                     if (repository != null) diagnostics?.WriteOutcome(DiagnosticLevel.Info, DiagnosticEvent.ConnectionWrite, DiagnosticStatus.Succeeded);
@@ -310,36 +337,37 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
             catch (Exception ex)
             {
                 diagnostics?.WriteOutcome(DiagnosticLevel.Warning, DiagnosticEvent.ConnectionWrite, DiagnosticStatus.Failed, ex);
-                notice = "Viewer opened. Could not save the last used time.";
+                notice = new MainMessage("Main_LastUsedFailed");
             }
         }
         tile.SetState(state);
         if (notice != null)
         {
-            ShowNotice($"{tile.Name} · {notice}");
-            viewerNotice = (id, Notice);
+            Func<string> render = () => $"{tile.Name} · {notice.Render()}";
+            ShowLocalizedNotice(render);
+            viewerNotice = (id, notice, render);
         }
     }
 
-    private const string CleanupWarning = "Password cleanup pending. Check Credential Manager and retry saving or restart.";
+    private static MainMessage CleanupWarning => new MainMessage("Main_Cleanup");
 
-    private string? Commit(Catalogue next, string? newSection = null, SecureString? replacement = null)
+    private MainMessage? Commit(Catalogue next, string? newSection = null, SecureString? replacement = null)
     {
-        if (readOnly) return "Saving disabled. Check the catalogue and restart.";
-        if (next.ValidationError() is { } error) return error;
+        if (readOnly) return new MainMessage("Main_ReadOnly");
+        if (next.ValidationIssue() is { } error) return MainMessage.Validation(error);
         try { repository?.Save(next, replacement); }
         catch (CredentialSaveException ex)
         {
             diagnostics?.WriteOutcome(DiagnosticLevel.Warning, DiagnosticEvent.ConnectionWrite, DiagnosticStatus.Failed, ex);
             readOnly = ex.ReloadRequired;
             return repository is JsonConnectionRepository { CleanupPending: true } && !readOnly
-                ? CleanupWarning : ex.Message;
+                ? CleanupWarning : new MainMessage(ex.ReloadRequired ? "Main_SaveUnconfirmed" : "Main_CredentialUpdateFailed");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             diagnostics?.WriteOutcome(DiagnosticLevel.Warning, DiagnosticEvent.ConnectionWrite, DiagnosticStatus.Failed, ex);
-            if (repository is JsonConnectionRepository { CleanupPending: true }) return "Save failed. " + CleanupWarning;
-            return "Save failed. Check disk space and permissions, or restart if another window saved changes.";
+            if (repository is JsonConnectionRepository { CleanupPending: true }) return new MainMessage("Main_SaveCleanup", CleanupWarning);
+            return new MainMessage("Main_SaveFailed");
         }
 
         if (repository != null) diagnostics?.WriteOutcome(
@@ -347,7 +375,7 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
             DiagnosticEvent.ConnectionWrite, repository is JsonConnectionRepository { CleanupPending: true } ? DiagnosticStatus.Unavailable : DiagnosticStatus.Succeeded);
         catalogue = next;
         section = newSection ?? section;
-        ShowNotice(repository is JsonConnectionRepository { CleanupPending: true } ? CleanupWarning : "");
+        ShowNotice(repository is JsonConnectionRepository { CleanupPending: true } ? CleanupWarning : null);
         Rebuild();
         return null;
     }
@@ -374,7 +402,7 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
         var selectedId = Selected?.Profile.Id;
         IEnumerable<ConnectionTile> filtered = connections;
         if (term.Length > 0)
-            filtered = filtered.Where(r => Contains(r.Name, term) || Contains(r.Address, term) || Contains(r.Group, term));
+            filtered = filtered.Where(r => Contains(r.Name, term) || Contains(r.Address, term) || Contains(r.Group, term) || Contains(r.GroupLabel, term));
         else if (section != All)
             filtered = filtered.Where(r => section == Favorites ? r.IsFavorite : r.Group == section);
 
@@ -429,6 +457,8 @@ internal sealed class NavEntry(string name, string icon, Guid? groupId = null) :
     private int count;
     private bool isCurrent;
     public string Name => name;
+    public string Label => GroupId is not null ? name : name == Catalogue.All ? Loc.Get("Main_All") : Loc.Get("Main_Favorites");
+    public void RefreshLanguage() => PropertyChanged?.Invoke(this, new(nameof(Label)));
     public string Icon { get; } = icon;
     public Guid? GroupId { get; } = groupId;
     public int Count => count;
@@ -437,7 +467,7 @@ internal sealed class NavEntry(string name, string icon, Guid? groupId = null) :
 
     public void Update(string nextName, int nextCount, bool current)
     {
-        UpdateValue(ref name,nextName,nameof(Name));
+        if (name != nextName) { UpdateValue(ref name,nextName,nameof(Name)); RefreshLanguage(); }
         UpdateValue(ref count,nextCount,nameof(Count));
         UpdateValue(ref isCurrent,current,nameof(IsCurrent));
     }
@@ -453,12 +483,13 @@ internal sealed class ConnectionTile(ConnectionProfile initial, string group, in
     : INotifyPropertyChanged
 {
     public string Group { get; } = group;
+    public string GroupLabel => Profile.GroupId is null ? Loc.Get("Main_Ungrouped") : Group;
     public int Art { get; } = art;
     public BitmapSource? PreviewImage { get; private set; }
     public DateTimeOffset? PreviewTime { get; private set; }
     public ConnectionProfile Profile { get; private set; } = initial;
     public ViewerState Session { get; private set; } = initiallyOpen ? ViewerState.Open : ViewerState.Closed;
-    public string State => Session.ToString();
+    public string State => Loc.Get(Session switch { ViewerState.Open => "Main_Open", ViewerState.Starting => "Main_Starting", _ => "Main_Closed" });
     public bool IsOpen => Session == ViewerState.Open;
     public event PropertyChangedEventHandler? PropertyChanged;
     public void SetState(ViewerState state)
@@ -483,11 +514,18 @@ internal sealed class ConnectionTile(ConnectionProfile initial, string group, in
     public string Name => Profile.Name;
     public string Address => Profile.Address;
     public bool IsFavorite => Profile.IsFavorite;
-    public string LastUsed => Profile.LastConnected?.ToLocalTime().ToString("d") ?? "Never";
-    public string Details => $"{Name} · {Address} · {Group} · {State}\nLast used: {Profile.LastConnected?.ToLocalTime().ToString("G") ?? "Never"}" +
-        $"\nLast preview: {PreviewTime?.ToLocalTime().ToString("G") ?? "None"}";
-    public string AccessibleName => $"{Name}, {Address}, {Group}, {State}" + (IsFavorite ? ", favorite" : "") +
-        (PreviewImage is not null ? ", saved desktop preview" : "");
+    public string LastUsed => Profile.LastConnected?.ToLocalTime().ToString("d", Loc.CurrentCulture) ?? Loc.Get("Main_Never");
+    public string Details => Loc.Format("Main_DetailsFormat", Name, Address, GroupLabel, State,
+        Profile.LastConnected?.ToLocalTime().ToString("G", Loc.CurrentCulture) ?? Loc.Get("Main_Never"),
+        PreviewTime?.ToLocalTime().ToString("G", Loc.CurrentCulture) ?? Loc.Get("Main_None"));
+    public string AccessibleName => Loc.Format("Main_AccessibleTile", Name, Address, GroupLabel, State) +
+        (IsFavorite ? Loc.Get("Main_AccessibleFavorite") : "") +
+        (PreviewImage is not null ? Loc.Get("Main_AccessiblePreview") : "");
+    public void RefreshLanguage()
+    {
+        foreach (var name in new[] { nameof(GroupLabel), nameof(State), nameof(LastUsed), nameof(Details), nameof(AccessibleName) })
+            PropertyChanged?.Invoke(this, new(name));
+    }
 }
 
 internal static class Icons

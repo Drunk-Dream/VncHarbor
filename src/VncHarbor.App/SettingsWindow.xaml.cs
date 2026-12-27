@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Threading;
 using VncHarbor.Core;
+using VncHarbor.App.Localization;
 
 namespace VncHarbor.App;
 
@@ -11,11 +12,13 @@ public partial class SettingsWindow : Window
 {
     private readonly ApplicationPreferenceState preferences;
     private readonly ViewerInstallation? installation;
+    private readonly SettingsText text;
     private bool ready, closePending;
 
     internal SettingsWindow(ApplicationPreferenceState preferences, ViewerInstallation? installation, string? dataDirectory = null)
     {
         InitializeComponent();
+        text = new SettingsText(this);
         NativeWindowTheme.Attach(this);
         this.preferences = preferences;
         this.installation = installation;
@@ -37,6 +40,7 @@ public partial class SettingsWindow : Window
         try
         {
             ThemeBox.SelectedItem = ThemeBox.Items.Cast<ComboBoxItem>().Single(i => Equals(i.Tag, preferences.Current.Theme));
+            LanguageBox.SelectedItem = LanguageBox.Items.Cast<ComboBoxItem>().Single(i => Equals(i.Tag, preferences.Current.Language));
             MinimizeBox.IsChecked = preferences.Current.MinimizeToTray;
             TrayHelp.Visibility = preferences.Current.MinimizeToTray ? Visibility.Visible : Visibility.Collapsed;
         }
@@ -52,21 +56,29 @@ public partial class SettingsWindow : Window
     private void GeneralChanged(object sender, RoutedEventArgs e)
     {
         if (!ready) return;
-        var feedback = ReferenceEquals(sender, ThemeBox) ? ThemeFeedback : CloseFeedback;
+        var feedback = ReferenceEquals(sender, ThemeBox) ? ThemeFeedback :
+            ReferenceEquals(sender, LanguageBox) ? LanguageFeedback : CloseFeedback;
         var next = ReferenceEquals(sender, ThemeBox)
             ? preferences.Current with { Theme = (ThemeBox.SelectedItem as ComboBoxItem)?.Tag as string ?? preferences.Current.Theme }
-            : preferences.Current with { MinimizeToTray = MinimizeBox.IsChecked == true };
+            : ReferenceEquals(sender, LanguageBox)
+                ? preferences.Current with { Language = (LanguageBox.SelectedItem as ComboBoxItem)?.Tag is LanguagePreference language ? language : preferences.Current.Language }
+                : preferences.Current with { MinimizeToTray = MinimizeBox.IsChecked == true };
         if (next == preferences.Current) return;
 
         try
         {
             preferences.Save(next);
-            feedback.Text = "";
+            text.Set(feedback, TextBlock.TextProperty, () => "");
             feedback.Visibility = Visibility.Collapsed;
+        }
+        catch (PreferencePresentationException)
+        {
+            text.Set(feedback, TextBlock.TextProperty, () => Loc.Get("Settings_PresentationFailed"));
+            feedback.Visibility = Visibility.Visible;
         }
         catch (Exception)
         {
-            feedback.Text = "Could not apply this setting. Check file permissions and try again.";
+            text.Set(feedback, TextBlock.TextProperty, () => Loc.Get("Settings_SaveFailed"));
             feedback.Visibility = Visibility.Visible;
         }
         SyncGeneral();

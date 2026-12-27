@@ -19,7 +19,7 @@ try {
         dotnet publish src/VncHarbor.App/VncHarbor.App.csproj -c Release -r win-x64 --self-contained false -o $stage.FullName
         if ($LASTEXITCODE -ne 0) { throw "Portable publish failed." }
         $exe = Join-Path $stage.FullName 'VncHarbor.exe'
-        $required = @('VncHarbor.exe','VncHarbor.dll','VncHarbor.Core.dll','VncHarbor.runtimeconfig.json','VncHarbor.deps.json','Microsoft.Windows.SDK.NET.dll','WinRT.Runtime.dll')
+        $required = @('VncHarbor.exe','VncHarbor.dll','VncHarbor.Core.dll','zh-Hans/VncHarbor.resources.dll','VncHarbor.runtimeconfig.json','VncHarbor.deps.json','Microsoft.Windows.SDK.NET.dll','WinRT.Runtime.dll')
         foreach ($file in $required) {
             if (!(Test-Path -LiteralPath (Join-Path $stage.FullName $file) -PathType Leaf)) { throw "Portable package is missing $file." }
         }
@@ -39,8 +39,14 @@ try {
             throw "Missing framework-dependent desktop runtime declaration."
         }
         $allowed = $required + @('VncHarbor.pdb','VncHarbor.Core.pdb')
-        $unexpected = @(Get-ChildItem -LiteralPath $stage.FullName -Force | Where-Object {
-            $_.PSIsContainer -or $_.Name -notin $allowed
+        # The resource satellite is application code, not a runtime pack.
+        # Allow exactly its one culture directory and listed assembly; retain
+        # strict rejection of other directories/files or reparse points.
+        $unexpected = @(Get-ChildItem -LiteralPath $stage.FullName -Force -Recurse | Where-Object {
+            $relative = [IO.Path]::GetRelativePath($stage.FullName, $_.FullName).Replace('\','/')
+            ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+            ($_.PSIsContainer -and $relative -cne 'zh-Hans') -or
+            (!$_.PSIsContainer -and $relative -cnotin $allowed)
         })
         if ($unexpected.Count) {
             throw "Unexpected published entries: $($unexpected.Name -join ', ')."

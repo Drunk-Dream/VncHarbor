@@ -18,9 +18,9 @@ public sealed class CatalogueTests
         var entry = new ConnectionProfile(Guid.NewGuid(), "Desk", host);
         Assert.Equal(5900, entry.Port);
         foreach (var port in new[] { 1, 5900, 65535 })
-            Assert.Null(Catalogue.Empty.WithConnection(entry with { Port = port }).ValidationError());
+            Assert.Null(Catalogue.Empty.WithConnection(entry with { Port = port }).ValidationIssue());
         foreach (var port in new[] { -1, 0, 65536 })
-            Assert.NotNull(Catalogue.Empty.WithConnection(entry with { Port = port }).ValidationError());
+            Assert.Equal(CatalogueValidationIssue.InvalidPort, Catalogue.Empty.WithConnection(entry with { Port = port }).ValidationIssue());
     }
 
     [Theory]
@@ -56,9 +56,9 @@ public sealed class CatalogueTests
     {
         var desk = new ConnectionProfile(Guid.NewGuid(), "Desk", "desk.example");
         var catalogue = Catalogue.Empty.WithConnection(desk);
-        Assert.NotNull(catalogue.WithConnection(desk.Duplicate() with { Name = "DESK" }).ValidationError());
-        Assert.NotNull(catalogue.WithConnection(desk with { GroupId = Guid.NewGuid() }).ValidationError());
-        Assert.NotNull((catalogue with { Groups = [new(Guid.NewGuid(), "favorites")] }).ValidationError());
+        Assert.Equal(CatalogueValidationIssue.ConnectionNameInUse, catalogue.WithConnection(desk.Duplicate() with { Name = "DESK" }).ValidationIssue());
+        Assert.Equal(CatalogueValidationIssue.UnknownGroup, catalogue.WithConnection(desk with { GroupId = Guid.NewGuid() }).ValidationIssue());
+        Assert.Equal(CatalogueValidationIssue.GroupNameReservedOrInUse, (catalogue with { Groups = [new(Guid.NewGuid(), "favorites")] }).ValidationIssue());
     }
 }
 
@@ -109,7 +109,7 @@ public sealed class CatalogueFileTests : IDisposable
         var restarted = Open();
         var restored = restarted.Load();
         Assert.Equal(first, Assert.Single(restored.Connections));
-        Assert.NotNull(restarted.RecoveryNotice);
+        Assert.Equal(CatalogueRecovery.DamagedWithBackup, restarted.Recovery);
         Assert.Equal("{bad", File.ReadAllText(FilePath));
         restarted.Save(restored);
         Assert.Equal("{bad", File.ReadAllText(Assert.Single(Directory.GetFiles(folder.FullName, "*.damaged-*"))));
@@ -125,7 +125,7 @@ public sealed class CatalogueFileTests : IDisposable
         File.WriteAllText(FilePath, raw);
         var store = Open();
         Assert.Empty(store.Load().Connections);
-        Assert.NotNull(store.RecoveryNotice);
+        Assert.Equal(CatalogueRecovery.DamagedWithoutBackup, store.Recovery);
         Assert.Equal(raw, File.ReadAllText(FilePath));
     }
 
@@ -143,7 +143,7 @@ public sealed class CatalogueFileTests : IDisposable
         var restarted = Open();
         var recovered = restarted.Load();
         Assert.Equal(original, Assert.Single(recovered.Connections));
-        Assert.Contains("missing", restarted.RecoveryNotice!);
+        Assert.Equal(CatalogueRecovery.MissingWithBackup, restarted.Recovery);
         Assert.False(File.Exists(FilePath));
         Assert.Equal(backupBytes, File.ReadAllBytes(backupPath));
 
@@ -151,7 +151,7 @@ public sealed class CatalogueFileTests : IDisposable
         restarted.Save(recoveredAndEdited);
         Assert.Equal(backupBytes, File.ReadAllBytes(backupPath));
         Assert.Equal(recoveredAndEdited.Connections, Open().Load().Connections);
-        Assert.Null(restarted.RecoveryNotice);
+        Assert.Null(restarted.Recovery);
 
         // The subsequent normal save may rotate the backup, but only to a readable
         // previous catalogue (the restored and edited primary).

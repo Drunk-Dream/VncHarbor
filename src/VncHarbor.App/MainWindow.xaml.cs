@@ -1,4 +1,5 @@
 using VncHarbor.Core;
+using VncHarbor.App.Localization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -14,6 +15,14 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         NativeWindowTheme.Attach(this);
+        Loc.LanguageChanged += OnLanguageChanged;
+        Closed += (_, _) => Loc.LanguageChanged -= OnLanguageChanged;
+    }
+
+    private void OnLanguageChanged(object? sender, EventArgs e)
+    {
+        Model?.RefreshLanguage();
+        Adapt(Shell.ActualWidth);
     }
 
     private void OnWindowSizeChanged(object sender, SizeChangedEventArgs e) => Adapt(Shell.ActualWidth);
@@ -61,7 +70,7 @@ public partial class MainWindow : Window
         Commands.Margin = wrap ? new Thickness(0,10,0,0) : new Thickness(0);
         SearchFrame.Width = wrap ? double.NaN : 290;
         SearchFrame.HorizontalAlignment = wrap ? HorizontalAlignment.Stretch : HorizontalAlignment.Right;
-        SearchPlaceholder.Text = compact ? "Search" : "Search connections";
+        SearchPlaceholder.Text = Loc.Get(compact ? "Main_Search" : "Main_SearchConnections");
         NewButtonLabel.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
         NewButton.Width = compact ? (double)FindResource("ControlHeight") : double.NaN;
         NewButtonIcon.Width = NewButtonIcon.Height = compact ? (double)FindResource("IconSize") : 13;
@@ -97,10 +106,10 @@ public partial class MainWindow : Window
     private void ConfigureSettings(object sender, RoutedEventArgs e)
     {
         if (Model is not { } model) return;
-        var priorWarning = model.Preferences.LoadWarning;
+        var priorWarning = model.Preferences.HasLoadWarning;
         new SettingsWindow(model.Preferences, model.Installation, DataDirectory) { Owner = this }.ShowDialog();
-        if (priorWarning != null && model.Preferences.LoadWarning == null)
-            model.ShowNotice(model.Notice.Replace(priorWarning, "").Trim());
+        if (priorWarning && !model.Preferences.HasLoadWarning)
+            model.SetPreferenceLoadWarning(false);
         AppearanceButton.Focus();
     }
 
@@ -158,7 +167,7 @@ public partial class MainWindow : Window
     private async void DeleteSelected(object sender, RoutedEventArgs e)
     {
         if (Model is { Selected: { } tile } model && model.CheckDeletionAllowed(tile.Profile) &&
-            Confirm($"Delete ‘{tile.Name}’ and its local credential and preview?"))
+            Confirm(Loc.Format("Main_DeletePrompt", tile.Name)))
             await model.RemoveAsync(tile.Profile);
     }
 
@@ -235,7 +244,7 @@ public partial class MainWindow : Window
 
     private void DeleteGroup(object sender, RoutedEventArgs e)
     {
-        if (menuGroup is { } group && Confirm($"Delete group ‘{group.Name}’? Its connections will become ungrouped."))
+        if (menuGroup is { } group && Confirm(Loc.Format("Main_DeleteGroupPrompt", group.Name)))
             Model?.RemoveGroup(group.Id);
     }
 
@@ -246,12 +255,12 @@ public partial class MainWindow : Window
 
     private void ShowDetails(object sender, RoutedEventArgs e)
     {
-        if (Model?.Selected is { } item) Model.ShowNotice(item.Details);
+        if (Model?.Selected is { } item) Model.ShowLocalizedNotice(() => item.Details);
     }
     private void CopyAddress(object sender, RoutedEventArgs e)
     {
         if (Model?.Selected is not { } item) return;
-        try { Clipboard.SetText(item.Address); Model.ShowNotice("Address copied."); }
-        catch (System.Runtime.InteropServices.ExternalException) { Model.ShowNotice("Clipboard is busy. Try again."); }
+        try { Clipboard.SetText(item.Address); Model.ShowNotice(new MainMessage("Main_Copied")); }
+        catch (System.Runtime.InteropServices.ExternalException) { Model.ShowNotice(new MainMessage("Main_ClipboardBusy")); }
     }
 }

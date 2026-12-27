@@ -1,0 +1,148 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
+  <data name="Main_NewGroup" xml:space="preserve"><value>新建分组</value></data>
+  <data name="Main_Groups" xml:space="preserve"><value>分组</value></data>
+  <data name="Main_RenameGroup" xml:space="preserve"><value>重命名分组…</value></data>
+  <data name="Main_DeleteGroup" xml:space="preserve"><value>删除分组…</value></data>
+  <data name="Main_SearchConnections" xml:space="preserve"><value>搜索连接</value></data>
+  <data name="Main_Search" xml:space="preserve"><value>搜索</value></data>
+  <data name="Main_SearchTip" xml:space="preserve"><value>搜索连接 (Ctrl+F)</value></data>
+  <data name="Main_SortConnections" xml:space="preserve"><value>连接排序</value></data>
+  <data name="Main_SortTip" xml:space="preserve"><value>排序：{0}</value></data>
+  <data name="Main_Recent" xml:space="preserve"><value>最近使用</value></data>
+  <data name="Main_Name" xml:space="preserve"><value>名称</value></data>
+  <data name="Main_Cards" xml:space="preserve"><value>卡片视图</value></data>
+  <data name="Main_CardsTip" xml:space="preserve"><value>卡片视图 (Ctrl+1)</value></data>
+  <data name="Main_List" xml:space="preserve"><value>列表视图</value></data>
+  <data name="Main_ListTip" xml:space="preserve"><value>列表视图 (Ctrl+2)</value></data>
+  <data name="Main_NewConnection" xml:space="preserve"><value>新建连接</value></data>
+  <data name="Main_New" xml:space="preserve"><value>新建</value></data>
+  <data name="Main_Settings" xml:space="preserve"><value>设置</value></data>
+  <data name="Main_Window" xml:space="preserve"><value>窗口</value></data>
+  <data name="Main_LastUsed" xml:space="preserve"><value>最近使用</value></data>
+  <data name="Main_Group" xml:space="preserve"><value>分组</value></data>
+  <data name="Main_Connection" xml:space="preserve"><value>连接</value></data>
+  <data name="Main_Connections" xml:space="preserve"><value>连接列表</value></data>
+  <data name="Main_Open" xml:space="preserve"><value>已打开</value></data>
+  <data name="Main_OpenAction" xml:space="preserve"><value>打开</value></data>
+  <data name="Main_Manual" xml:space="preserve"><value>手动连接</value></data>
+  <data name="Main_ManualTip" xml:space="preserve"><value>不使用已保存的密码打开，保留现有密码设置。</value></data>
+  <data name="Main_EditMenu" xml:space="preserve"><value>编辑或移动…</value></data>
+  <data name="Main_CopyMenu" xml:space="preserve"><value>复制连接…</value></data>
+  <data name="Main_Favorite" xml:space="preserve"><value>收藏</value></data>
+  <data name="Main_Details" xml:space="preserve"><value>连接详情</value></data>
+  <data name="Main_CopyAddress" xml:space="preserve"><value>复制地址</value></data>
+  <data name="Main_ClearPreview" xml:space="preserve"><value>清除预览</value></data>
+  <data name="Main_DeleteConnection" xml:space="preserve"><value>删除连接…</value></data>
+  <data name="Main_Dismiss" xml:space="preserve"><value>关闭</value></data>
+  <data name="Main_Save" xml:space="preserve"><value>保存</value></data>
+  <data name="Main_Cancel" xml:space="preserve"><value>取消</value></data>
+  <data name="Main_ConnectionName" xml:space="preserve"><value>连接名称</value></data>
+  <data name="Main_Port" xml:space="preserve"><value>TCP 端口</value></data>
+  <data name="Main_Host" xml:space="preserve"><value>主机名或 IP 地址</value></data>
+  <data name="Main_UsernameOptional" xml:space="preserve"><value>用户名（可选）</value></data>
+  <data name="Main_Username" xml:space="preserve"><value>用户名</value></data>
+  <data name="Main_Password" xml:space="preserve"><value>密码</value></data>
+  <data name="Main_Remember" xml:space="preserve"><value>保存密码</value></data>
+  <data name="Main_Advanced" xml:space="preserve"><value>高级选项</value></data>
+  <data name="Main_Quality" xml:space="preserve"><value>画质</value></data>
+  <data name="Main_Compression" xml:space="preserve"><value>压缩</value></data>
+  <data name="Main_ViewOnly" xml:space="preserve"><value>仅查看</value></data>
+  <data name="Main_GroupName" xml:space="preserve"><value>分组名称</value></data>
+  <data name="Main_All" xml:space="preserve"><value>全部连接</value></data>
+  <data name="Main_Favorites" xml:space="preserve"><value>收藏</value></data>
+  <data name="Main_Ungrouped" xml:space="preserve"><value>未分组</value></data>
+  <data name="Main_SearchResults" xml:space="preserve"><value>搜索结果</value></data>
+  <data name="Main_NoMatches" xml:space="preserve"><value>未找到匹配的连接</value></data>
+  <data name="Main_NoFavorites" xml:space="preserve"><value>暂无收藏</value></data>
+  <data name="Main_NoConnections" xml:space="preserve"><value>暂无连接</value></data>
+  <data name="Main_SearchHint" xml:space="preserve"><value>试试其他名称、地址或分组。</value></data>
+  <data name="Main_FavoriteHint" xml:space="preserve"><value>收藏的连接会显示在这里。</value></data>
+  <data name="Main_EmptyHint" xml:space="preserve"><value>选择新建连接，添加第一个远程桌面。</value></data>
+  <data name="Main_Starting" xml:space="preserve"><value>正在打开</value></data>
+  <data name="Main_Closed" xml:space="preserve"><value>未打开</value></data>
+  <data name="Main_Never" xml:space="preserve"><value>从未使用</value></data>
+  <data name="Main_None" xml:space="preserve"><value>无</value></data>
+  <data name="Main_DetailsFormat" xml:space="preserve"><value>{0} · {1} · {2} · {3}&#10;最近使用：{4}&#10;最近预览：{5}</value></data>
+  <data name="Main_AccessibleTile" xml:space="preserve"><value>{0}，{1}，{2}，{3}</value></data>
+  <data name="Main_AccessibleFavorite" xml:space="preserve"><value>，已收藏</value></data>
+  <data name="Main_AccessiblePreview" xml:space="preserve"><value>，有已保存的桌面预览</value></data>
+  <data name="Main_DeletePrompt" xml:space="preserve"><value>删除“{0}”及其本地凭据和预览？</value></data>
+  <data name="Main_DeleteGroupPrompt" xml:space="preserve"><value>删除分组“{0}”？其中的连接将移至未分组。</value></data>
+  <data name="Main_Copied" xml:space="preserve"><value>地址已复制。</value></data>
+  <data name="Main_ClipboardBusy" xml:space="preserve"><value>剪贴板正忙，请重试。</value></data>
+  <data name="Main_TitleCopy" xml:space="preserve"><value>复制连接</value></data>
+  <data name="Main_TitleEdit" xml:space="preserve"><value>编辑连接</value></data>
+  <data name="Main_TitleRenameGroup" xml:space="preserve"><value>重命名分组</value></data>
+  <data name="Main_Default" xml:space="preserve"><value>Viewer 默认</value></data>
+  <data name="Main_On" xml:space="preserve"><value>开启</value></data>
+  <data name="Main_Off" xml:space="preserve"><value>关闭</value></data>
+  <data name="Main_PasswordUnavailableHere" xml:space="preserve"><value>此处无法保存密码。</value></data>
+  <data name="Main_PasswordChangedReplace" xml:space="preserve"><value>地址或用户名已更改。请重新输入密码，或取消勾选以移除密码。</value></data>
+  <data name="Main_PasswordChangedRemove" xml:space="preserve"><value>地址或用户名已更改。保存后会移除旧密码。</value></data>
+  <data name="Main_PasswordRemove" xml:space="preserve"><value>保存后会移除已保存的密码。</value></data>
+  <data name="Main_PasswordManual" xml:space="preserve"><value>连接时在 TigerVNC 中输入密码。</value></data>
+  <data name="Main_PasswordKeep" xml:space="preserve"><value>密码已保存。留空以保留，或输入新密码替换。</value></data>
+  <data name="Main_PasswordStore" xml:space="preserve"><value>保存到本机的 Windows 凭据管理器。</value></data>
+  <data name="Main_InvalidPort" xml:space="preserve"><value>请输入 1 至 65535 之间的 TCP 端口。</value></data>
+  <data name="Main_InvalidHost" xml:space="preserve"><value>请输入不带端口的有效主机地址。完整 TigerVNC 地址不得超过 255 字节。</value></data>
+  <data name="Main_TrayOpen" xml:space="preserve"><value>打开 VncHarbor</value></data>
+  <data name="Main_TrayExit" xml:space="preserve"><value>退出</value></data>
+  <data name="Main_TrayFailed" xml:space="preserve"><value>无法最小化到系统托盘。管理器仍处于打开状态，请重试或修改设置 → 常规。</value></data>
+  <data name="Main_ReadFailed" xml:space="preserve"><value>无法读取连接目录。请检查权限和文件版本后重新启动。保存已禁用。</value></data>
+  <data name="Main_ReadOnly" xml:space="preserve"><value>保存已禁用。请检查连接目录并重新启动。</value></data>
+  <data name="Main_Deleting" xml:space="preserve"><value>正在删除。</value></data>
+  <data name="Main_WaitEdit" xml:space="preserve"><value>请等待 Viewer 打开后再编辑。</value></data>
+  <data name="Main_CloseToEdit" xml:space="preserve"><value>请关闭 Viewer 后再修改地址或用户名。</value></data>
+  <data name="Main_PasswordUnavailable" xml:space="preserve"><value>无法保存密码。</value></data>
+  <data name="Main_PasswordRequired" xml:space="preserve"><value>请输入密码或取消勾选保存密码。</value></data>
+  <data name="Main_ClearPreviousFailed" xml:space="preserve"><value>无法清除之前的桌面预览。连接未更改，请重试保存。</value></data>
+  <data name="Main_PreviousCleared" xml:space="preserve"><value>{0} 之前的预览已清除。</value></data>
+  <data name="Main_PreviewLater" xml:space="preserve"><value>预览已清除，后续有效画面可更新预览。</value></data>
+  <data name="Main_PreviewCleared" xml:space="preserve"><value>预览已清除。</value></data>
+  <data name="Main_PreviewClearFailed" xml:space="preserve"><value>无法清除本地预览，请检查文件权限后重试。</value></data>
+  <data name="Main_CloseToDelete" xml:space="preserve"><value>请关闭 TigerVNC Viewer 后再删除此连接。</value></data>
+  <data name="Main_RemovePreviewFailed" xml:space="preserve"><value>无法删除本地预览。连接已保留，请重试删除。</value></data>
+  <data name="Main_ConnectionKept" xml:space="preserve"><value>连接已保留。{0} 请重试删除。</value></data>
+  <data name="Main_PreviewMode" xml:space="preserve"><value>预览模式下无法启动 Viewer。</value></data>
+  <data name="Main_LastUsedFailed" xml:space="preserve"><value>Viewer 已打开，但无法保存最近使用时间。</value></data>
+  <data name="Main_Cleanup" xml:space="preserve"><value>密码清理尚未完成。请检查凭据管理器，重试保存或重新启动。</value></data>
+  <data name="Main_SaveCleanup" xml:space="preserve"><value>保存失败。{0}</value></data>
+  <data name="Main_SaveFailed" xml:space="preserve"><value>保存失败。请检查磁盘空间及权限；若其他窗口已保存更改，请重新启动。</value></data>
+  <data name="Main_MissingCatalogue" xml:space="preserve"><value>连接目录数据缺失。</value></data>
+  <data name="Main_InvalidGroupId" xml:space="preserve"><value>分组 ID 无效。</value></data>
+  <data name="Main_EnterGroup" xml:space="preserve"><value>请输入分组名称。</value></data>
+  <data name="Main_GroupInUse" xml:space="preserve"><value>此分组名称已保留或已在使用。</value></data>
+  <data name="Main_InvalidConnectionId" xml:space="preserve"><value>连接 ID 无效。</value></data>
+  <data name="Main_EnterName" xml:space="preserve"><value>请输入连接名称。</value></data>
+  <data name="Main_NameInUse" xml:space="preserve"><value>此连接名称已在使用。</value></data>
+  <data name="Main_BadAddress" xml:space="preserve"><value>请输入不带端口的主机名、IPv4 或原始 IPv6 地址。</value></data>
+  <data name="Main_BadPort" xml:space="preserve"><value>请输入 1 至 65535 之间的端口。</value></data>
+  <data name="Main_UnknownGroup" xml:space="preserve"><value>未知分组。</value></data>
+  <data name="Main_BadAdvanced" xml:space="preserve"><value>高级设置无效。</value></data>
+  <data name="Main_BadCredential" xml:space="preserve"><value>凭据引用无效。</value></data>
+  <data name="Main_DamagedCatalogue" xml:space="preserve"><value>连接目录已损坏。正在显示最近的备份，保存时将归档损坏文件。</value></data>
+  <data name="Main_UnreadableCatalogue" xml:space="preserve"><value>没有可读的连接目录。将从空目录开始，保存时将归档损坏文件。</value></data>
+  <data name="Main_MissingBackup" xml:space="preserve"><value>连接目录缺失。正在显示最近的备份，保存时将重新创建目录并保留备份。</value></data>
+  <data name="Main_SaveUnconfirmed" xml:space="preserve"><value>无法确认已保存的更改。请重新启动并检查连接后再重试。</value></data>
+  <data name="Main_CredentialUpdateFailed" xml:space="preserve"><value>Windows 无法更新已保存的密码。请检查凭据管理器后重试。</value></data>
+  <data name="Main_Fallback" xml:space="preserve"><value>已保存密码不可用。请在 TigerVNC 中输入，或编辑连接重新保存密码。</value></data>
+  <data name="Main_Waiting" xml:space="preserve"><value>正在等待 TigerVNC。请检查其窗口，或关闭后重试。</value></data>
+  <data name="Main_CloseManual" xml:space="preserve"><value>请先关闭已有的 Viewer，再手动连接。</value></data>
+  <data name="Main_ForegroundFailed" xml:space="preserve"><value>无法将 TigerVNC 切换至前台。请检查任务栏后重试。</value></data>
+  <data name="Main_LaunchCanceled" xml:space="preserve"><value>Viewer 启动已取消。</value></data>
+  <data name="Main_LaunchFailed" xml:space="preserve"><value>无法启动 TigerVNC。请检查 Viewer 设置及权限后重试。</value></data>
+  <data name="Main_ClosedEarly" xml:space="preserve"><value>Viewer 在窗口打开前关闭或被取消，请重试。</value></data>
+  <data name="Main_Exited" xml:space="preserve"><value>TigerVNC 意外退出。请检查连接后重试。</value></data>
+  <data name="Main_TrackFailed" xml:space="preserve"><value>无法跟踪 TigerVNC 窗口，请检查任务栏。</value></data>
+  <data name="Main_ViewerMissing" xml:space="preserve"><value>找不到或无法识别 TigerVNC Viewer x64。请打开设置 → TigerVNC Viewer 进行检测、选择或下载。</value></data>
+  <data name="Main_EditBeforeOpen" xml:space="preserve"><value>请修改地址或高级设置后再打开 TigerVNC。</value></data>
+  <data name="Main_ManagedMissing" xml:space="preserve"><value>托管的 TigerVNC Viewer 缺失或完整性验证失败。请打开设置，移除后重新下载或选择其他 Viewer。</value></data>
+  <data name="Main_AutomaticUnavailable" xml:space="preserve"><value>此 Viewer 或安全设置不支持自动登录。请在 TigerVNC 中输入凭据。</value></data>
+  <data name="Main_PrefsWarning" xml:space="preserve"><value>无法读取应用设置。成功更改设置前，将使用系统主题、系统语言并直接退出。</value></data>
+  <data name="Main_CopyName" xml:space="preserve"><value>{0}（副本）</value></data>
+</root>

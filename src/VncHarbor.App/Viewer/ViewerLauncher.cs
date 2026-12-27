@@ -4,27 +4,28 @@ using System.Runtime.InteropServices;
 using System.Security;
 using Microsoft.Win32;
 using VncHarbor.Core;
+using VncHarbor.App.Localization;
 
 namespace VncHarbor.App;
 
-internal sealed record ViewerLaunch(Process? Process, string? Notice = null, string? Image = null,
+internal sealed record ViewerLaunch(Process? Process, MainMessage? Notice = null, string? Image = null,
     DiagnosticStatus Outcome = DiagnosticStatus.Unavailable);
 
 internal sealed class ViewerLauncher(ViewerInstallation installation, ICredentialStore vault, LocalDiagnostics? diagnostics = null)
 {
-    public const string Missing = "TigerVNC Viewer x64 not found or not recognized. Open Settings → TigerVNC Viewer to detect, select or download it.";
+    public static readonly MainMessage Missing = new("Main_ViewerMissing");
 
     public async Task<ViewerLaunch> StartAsync(ConnectionProfile profile, CancellationToken cancellation)
     {
         IReadOnlyList<string> arguments;
         try { arguments = TigerVncArguments.Build(profile); }
-        catch (ArgumentException) { return new(null, "Edit the address or advanced settings before opening TigerVNC.", Outcome: DiagnosticStatus.Rejected); }
+        catch (ArgumentException) { return new(null, new MainMessage("Main_EditBeforeOpen"), Outcome: DiagnosticStatus.Rejected); }
 
         var choice = installation.ManualPath();
         using var image = await Task.Run(() => installation.Resolve(choice), cancellation);
         cancellation.ThrowIfCancellationRequested();
         if (image is null) return new(null, choice == ViewerInstallation.ManagedSelection
-            ? "Managed TigerVNC Viewer missing or failed integrity verification. Open Settings to remove and download again or select another Viewer."
+            ? new MainMessage("Main_ManagedMissing")
             : Missing);
 
         var info = new ProcessStartInfo(image.FileName)
@@ -52,9 +53,9 @@ internal sealed class ViewerLauncher(ViewerInstallation installation, ICredentia
         const string password = "VNC_PASSWORD", username = "VNC_USERNAME";
         info.Environment.Remove(password);
         info.Environment.Remove(username);
-        var notice = profile.RememberPassword ? ICredentialStore.ManualFallback : null;
+        var notice = profile.RememberPassword ? new MainMessage("Main_Fallback") : null;
         if (profile.RememberPassword && automaticSecurityTypes is null)
-            notice = "Automatic sign-in is unavailable with this Viewer or security configuration. Enter the credentials in TigerVNC.";
+            notice = new MainMessage("Main_AutomaticUnavailable");
         try
         {
             if (profile.RememberPassword && automaticSecurityTypes is not null)

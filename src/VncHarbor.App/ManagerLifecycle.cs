@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Windows;
 using System.Windows.Threading;
 using VncHarbor.Core;
+using VncHarbor.App.Localization;
 using Forms = System.Windows.Forms;
 using Drawing = System.Drawing;
 
@@ -12,7 +13,7 @@ internal sealed class ManagerLifecycle : IDisposable
 {
     private readonly Window window;
     private readonly ApplicationPreferenceState preferences;
-    private readonly Action<string> notice;
+    private readonly Action<MainMessage> notice;
     private Forms.NotifyIcon? tray;
     private Forms.ContextMenuStrip? menu;
     private Drawing.Icon? icon;
@@ -23,13 +24,14 @@ internal sealed class ManagerLifecycle : IDisposable
     internal bool TrayVisible => tray?.Visible == true;
     internal Drawing.Icon? TrayIcon => tray?.Icon;
 
-    public ManagerLifecycle(Window window, ApplicationPreferenceState preferences, Action<string> notice)
+    public ManagerLifecycle(Window window, ApplicationPreferenceState preferences, Action<MainMessage> notice)
     {
         this.window = window;
         this.preferences = preferences;
         this.notice = notice;
         window.Closing += Closing;
         window.Closed += Closed;
+        Loc.LanguageChanged += LanguageChanged;
     }
 
     private void EnsureTray()
@@ -40,9 +42,9 @@ internal sealed class ManagerLifecycle : IDisposable
             icon = Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!) ??
                 (Drawing.Icon)Drawing.SystemIcons.Application.Clone();
             menu = new Forms.ContextMenuStrip();
-            menu.Items.Add("Open VncHarbor", null, (_, _) => Restore());
+            menu.Items.Add(Loc.Get("Main_TrayOpen"), null, (_, _) => Restore());
             menu.Items.Add(new Forms.ToolStripSeparator());
-            menu.Items.Add("Exit", null, (_, _) => Exit());
+            menu.Items.Add(Loc.Get("Main_TrayExit"), null, (_, _) => Exit());
             tray = new Forms.NotifyIcon { Icon = icon, Text = "VncHarbor", ContextMenuStrip = menu };
             tray.MouseDoubleClick += (_, e) =>
             {
@@ -74,7 +76,7 @@ internal sealed class ManagerLifecycle : IDisposable
         {
             ReleaseTray();
             if (!window.IsVisible) window.Show();
-            notice("Could not minimize to the system tray. The manager is still open. Try again or change Settings → General.");
+            notice(new MainMessage("Main_TrayFailed"));
         }
     }
 
@@ -102,6 +104,13 @@ internal sealed class ManagerLifecycle : IDisposable
 
     public void AllowSessionEnding() => exiting = true;
 
+    private void LanguageChanged(object? sender, EventArgs e)
+    {
+        if (menu is null) return;
+        menu.Items[0].Text = Loc.Get("Main_TrayOpen");
+        menu.Items[2].Text = Loc.Get("Main_TrayExit");
+    }
+
     private void Closed(object? sender, EventArgs e) => Dispose();
 
     private void ReleaseTray()
@@ -124,6 +133,7 @@ internal sealed class ManagerLifecycle : IDisposable
         disposed = true;
         window.Closing -= Closing;
         window.Closed -= Closed;
+        Loc.LanguageChanged -= LanguageChanged;
         ReleaseTray();
     }
 }

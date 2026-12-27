@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Windows;
 using VncHarbor.Core;
+using VncHarbor.App.Localization;
 
 namespace VncHarbor.App;
 
@@ -9,6 +10,8 @@ public partial class ConnectionDialog : Window
     private readonly ShellViewModel model;
     private readonly ConnectionProfile draft;
     private readonly ConnectionGroup[] groups;
+    private readonly string titleKey;
+    private MainMessage? feedback;
 
     internal ConnectionDialog(ShellViewModel model, ConnectionProfile? source = null, bool copy = false)
     {
@@ -16,20 +19,21 @@ public partial class ConnectionDialog : Window
         NativeWindowTheme.Attach(this);
         MaxHeight = Math.Max(MinHeight, SystemParameters.WorkArea.Height - 24);
         this.model = model;
-        Title = source is null ? "New connection" : copy ? "Copy connection" : "Edit connection";
+        titleKey = source is null ? "Main_NewConnection" : copy ? "Main_TitleCopy" : "Main_TitleEdit";
+        Title = Loc.Get(titleKey);
         draft = source is null ? new ConnectionProfile(Guid.NewGuid(), "", "", GroupId: model.CurrentGroup)
-            : copy ? source.Duplicate() : source;
+            : copy ? source.Duplicate() with { Name = Loc.Format("Main_CopyName", source.Name) } : source;
         NameBox.Text = draft.Name;
         HostBox.Text = draft.Host;
         PortBox.Text = draft.Port.ToString(CultureInfo.InvariantCulture);
         UserBox.Text = draft.Username ?? "";
         groups = model.Groups.OrderBy(g => g.Name, StringComparer.OrdinalIgnoreCase).ToArray();
-        GroupBox.ItemsSource = groups.Select(g => g.Name).Prepend(Catalogue.Ungrouped).ToArray();
+        GroupBox.ItemsSource = groups.Select(g => g.Name).Prepend(Loc.Get("Main_Ungrouped")).ToArray();
         GroupBox.SelectedIndex = Array.FindIndex(groups, g => g.Id == draft.GroupId) + 1;
-        string[] levels = ["Viewer default", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
+        string[] levels = [Loc.Get("Main_Default"), "0", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
         Quality.ItemsSource = levels;
         Compression.ItemsSource = levels;
-        ViewOnly.ItemsSource = new[] { "Viewer default", "On", "Off" };
+        ViewOnly.ItemsSource = new[] { Loc.Get("Main_Default"), Loc.Get("Main_On"), Loc.Get("Main_Off") };
         Quality.SelectedIndex = draft.Quality + 1 ?? 0;
         Compression.SelectedIndex = draft.Compression + 1 ?? 0;
         ViewOnly.SelectedIndex = draft.ViewOnly switch { true => 1, false => 2, null => 0 };
@@ -40,7 +44,8 @@ public partial class ConnectionDialog : Window
         HostBox.TextChanged += EndpointChanged;
         PortBox.TextChanged += EndpointChanged;
         UserBox.TextChanged += EndpointChanged;
-        Closed += (_, _) => SecretBox.Clear();
+        Loc.LanguageChanged += OnLanguageChanged;
+        Closed += (_, _) => { Loc.LanguageChanged -= OnLanguageChanged; SecretBox.Clear(); };
         UpdatePasswordHint();
         Loaded += (_, _) => { NameBox.Focus(); NameBox.SelectAll(); };
     }
@@ -54,22 +59,49 @@ public partial class ConnectionDialog : Window
         UpdatePasswordHint();
     }
 
+    private void OnLanguageChanged(object? sender, EventArgs e)
+    {
+        Title = Loc.Get(titleKey);
+        ReplaceChoices(GroupBox, groups.Select(g => g.Name).Prepend(Loc.Get("Main_Ungrouped")).ToArray());
+        string[] levels = [Loc.Get("Main_Default"), "0", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
+        ReplaceChoices(Quality, levels);
+        ReplaceChoices(Compression, levels);
+        ReplaceChoices(ViewOnly, [Loc.Get("Main_Default"), Loc.Get("Main_On"), Loc.Get("Main_Off")]);
+        RenderPasswordHint();
+        Feedback.Text = feedback?.Render() ?? "";
+    }
+
+    private static void ReplaceChoices(System.Windows.Controls.ComboBox box, string[] items)
+    {
+        var index = box.SelectedIndex;
+        box.ItemsSource = items;
+        box.SelectedIndex = index;
+    }
+
+    private void SetFeedback(MainMessage? message) { feedback = message; Feedback.Text = message?.Render() ?? ""; }
+
     private void UpdatePasswordHint()
     {
-        Feedback.Text = "";
+        SetFeedback(null);
         var remember = Remember.IsChecked == true;
         SecretBox.IsEnabled = Remember.IsEnabled && remember;
         if (!SecretBox.IsEnabled) SecretBox.Clear();
+        RenderPasswordHint();
+    }
+
+    private void RenderPasswordHint()
+    {
+        var remember = Remember.IsChecked == true;
         bool changed = draft.RememberPassword && (HostBox.Text.Trim() != draft.Host ||
             !int.TryParse(PortBox.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var port) ||
             port != draft.Port || Username != draft.Username);
-        PasswordHint.Text = !Remember.IsEnabled ? "Password storage is unavailable here."
-            : changed && remember ? "Address or username changed. Re-enter the password or uncheck to remove it."
-            : changed ? "Address or username changed. Save to remove the old password."
-            : !remember && draft.RememberPassword ? "Save to remove the saved password."
-            : !remember ? "Enter the password in TigerVNC when connecting."
-            : draft.RememberPassword ? "Password saved. Leave blank to keep it or type a replacement."
-            : "Save in Windows Credential Manager on this PC.";
+        PasswordHint.Text = !Remember.IsEnabled ? Loc.Get("Main_PasswordUnavailableHere")
+            : changed && remember ? Loc.Get("Main_PasswordChangedReplace")
+            : changed ? Loc.Get("Main_PasswordChangedRemove")
+            : !remember && draft.RememberPassword ? Loc.Get("Main_PasswordRemove")
+            : !remember ? Loc.Get("Main_PasswordManual")
+            : draft.RememberPassword ? Loc.Get("Main_PasswordKeep")
+            : Loc.Get("Main_PasswordStore");
     }
 
     private void Save(object sender, RoutedEventArgs e)
@@ -77,14 +109,14 @@ public partial class ConnectionDialog : Window
         var name = NameBox.Text.Trim();
         if (name.Length == 0 || name.Any(char.IsControl) || model.NameInUse(name, draft.Id))
         {
-            Feedback.Text = name.Length == 0 || name.Any(char.IsControl) ? "Enter a connection name." : "That connection name is already in use.";
+            SetFeedback(new MainMessage(name.Length == 0 || name.Any(char.IsControl) ? "Main_EnterName" : "Main_NameInUse"));
             NameBox.Focus();
             return;
         }
         if (!int.TryParse(PortBox.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int port)
             || port is < 1 or > 65535)
         {
-            Feedback.Text = "Enter a TCP port from 1 to 65535.";
+            SetFeedback(new MainMessage("Main_InvalidPort"));
             PortBox.Focus();
             return;
         }
@@ -92,7 +124,7 @@ public partial class ConnectionDialog : Window
         try { TigerVncArguments.Endpoint(HostBox.Text.Trim(), port); }
         catch (ArgumentException)
         {
-            Feedback.Text = "Enter a valid host without a port. The full TigerVNC address must fit in 255 bytes.";
+            SetFeedback(new MainMessage("Main_InvalidHost"));
             HostBox.Focus();
             return;
         }
@@ -112,7 +144,7 @@ public partial class ConnectionDialog : Window
         using var password = entry.RememberPassword ? SecretBox.SecurePassword : null;
         if (model.SaveConnection(entry, password) is { } error)
         {
-            Feedback.Text = error;
+            SetFeedback(error);
             if (password is { Length: 0 }) SecretBox.Focus();
         }
         else DialogResult = true;

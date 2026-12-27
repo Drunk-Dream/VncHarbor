@@ -13,7 +13,7 @@ $exe = Join-Path $destination 'VncHarbor.exe'
 $data = Join-Path $destination 'data'
 $stderr = Join-Path $isolated.FullName 'stderr.txt'
 
-function Start-Manager([int] $ExpectedExit, [string] $RequiredError = '') {
+function Start-Manager([int] $ExpectedExit, [string[]] $RequiredErrors = @()) {
     $process = Start-Process -FilePath $exe -WorkingDirectory $cwd -RedirectStandardError $stderr -PassThru
     try {
         $deadline = [DateTime]::UtcNow.AddSeconds(15)
@@ -32,7 +32,7 @@ function Start-Manager([int] $ExpectedExit, [string] $RequiredError = '') {
             }
         } else {
             $errorText = Get-Content -LiteralPath $stderr -Raw
-            if (!$errorText -or !$errorText.Contains($RequiredError) -or !$errorText.Contains($data)) {
+            if (!$errorText -or !($RequiredErrors | Where-Object { $errorText.Contains($_) }) -or !$errorText.Contains($data)) {
                 throw "Missing actionable portable data error."
             }
         }
@@ -79,8 +79,8 @@ try {
     $preferencesPath = Join-Path $data 'application.json'
     if (Test-Path -LiteralPath $preferencesPath) {
         $preferences = Get-Content -LiteralPath $preferencesPath -Raw | ConvertFrom-Json
-        if ($preferences.theme -cne 'System' -or $preferences.minimizeToTray -isnot [bool] -or $preferences.minimizeToTray) {
-            throw "Fresh startup changed default theme or close behavior."
+        if ($preferences.theme -cne 'System' -or ($preferences.PSObject.Properties['language'] -and $preferences.language -cne 'System') -or $preferences.minimizeToTray -isnot [bool] -or $preferences.minimizeToTray) {
+            throw "Fresh startup changed default language, theme or close behavior."
         }
     }
     foreach ($relative in @('viewer.txt','viewer-managed','connections.json')) {
@@ -124,7 +124,7 @@ try {
     Move-Item -LiteralPath $data -Destination (Join-Path $isolated.FullName 'preserved-data')
     'Existing file' | Set-Content -LiteralPath $data -Encoding ascii
     $blockedHash = (Get-FileHash -LiteralPath $data).Hash
-    Start-Manager 1 'Cannot write to the portable data directory'
+    Start-Manager 1 @('Cannot write to the portable data directory','无法写入便携数据目录')
     if ((Get-FileHash -LiteralPath $data).Hash -ne $blockedHash) { throw "Startup overwrote blocked data path." }
     Write-Host "Portable startup smoke: default settings, no automatic Viewer/catalogue creation, actual clean launch from unrelated working directory, safe lifecycle log, package re-extraction preserves data, blocked data path error and normal shutdown passed."
 } catch {

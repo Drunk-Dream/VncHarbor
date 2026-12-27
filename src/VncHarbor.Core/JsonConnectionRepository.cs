@@ -4,6 +4,8 @@ using System.Text.Json.Serialization;
 
 namespace VncHarbor.Core;
 
+public enum CatalogueRecovery { DamagedWithBackup, DamagedWithoutBackup, MissingWithBackup }
+
 /// <summary>One instance per open catalogue. A stale editor must reload before writing.</summary>
 public sealed class JsonConnectionRepository(string directory, ICredentialStore? credentials = null) : IConnectionRepository
 {
@@ -22,13 +24,13 @@ public sealed class JsonConnectionRepository(string directory, ICredentialStore?
     private string Pending => path + ".credential-pending";
     private Catalogue? loaded;
     public bool CleanupPending { get; private set; }
-    public string? RecoveryNotice { get; private set; }
+    public CatalogueRecovery? Recovery { get; private set; }
 
     public Catalogue Load()
     {
         loaded = null;
         CleanupPending = false;
-        RecoveryNotice = null;
+        Recovery = null;
         original = Read(path);
         Catalogue result;
         try
@@ -41,19 +43,19 @@ public sealed class JsonConnectionRepository(string directory, ICredentialStore?
             try
             {
                 result = backup is null ? throw new JsonException() : Parse(backup);
-                RecoveryNotice = "Damaged catalogue. Showing the last backup. Saving will archive the damaged file.";
+                Recovery = CatalogueRecovery.DamagedWithBackup;
             }
             catch (JsonException)
             {
                 result = Catalogue.Empty;
-                RecoveryNotice = "No readable catalogue. Starting empty. Saving will archive the damaged file.";
+                Recovery = CatalogueRecovery.DamagedWithoutBackup;
             }
         }
         // Never reap against a stale snapshot or automatically accept a damaged catalogue.
         if (File.Exists(Pending))
         {
             CleanupPending = true;
-            if (RecoveryNotice is null)
+            if (Recovery is null)
             {
                 using var lease = Lock();
                 CheckUnchanged();
@@ -72,7 +74,7 @@ public sealed class JsonConnectionRepository(string directory, ICredentialStore?
         try
         {
             var result = Parse(backup);
-            RecoveryNotice = "Catalogue missing. Showing the last backup. Saving will recreate the catalogue and preserve the backup.";
+            Recovery = CatalogueRecovery.MissingWithBackup;
             return result;
         }
         catch (JsonException ex)
@@ -99,14 +101,14 @@ public sealed class JsonConnectionRepository(string directory, ICredentialStore?
             throw new NotSupportedException("Unsupported catalogue version.");
 
         var result = doc.Deserialize<Catalogue>(Options);
-        if (result is null || result.ValidationError() is not null) throw new JsonException();
+        if (result is null || result.ValidationIssue() is not null) throw new JsonException();
         return result;
     }
 
     public void Save(Catalogue catalogue, SecureString? replacement = null)
     {
         if (loaded is null) throw new InvalidOperationException("Load the catalogue before saving.");
-        if (catalogue.Version != Catalogue.Empty.Version || catalogue.ValidationError() is not null)
+        if (catalogue.Version != Catalogue.Empty.Version || catalogue.ValidationIssue() is not null)
             throw new InvalidDataException("Invalid catalogue.");
 
         var change = CredentialChange.Find(loaded, catalogue);
@@ -135,7 +137,7 @@ public sealed class JsonConnectionRepository(string directory, ICredentialStore?
                 catch (Exception) { throw new CredentialSaveException(); }
             }
             Publish(path, data, original is not null,
-                RecoveryNotice is null ? Backup : path + ".damaged-" + Guid.NewGuid().ToString("N"));
+                Recovery is null ? Backup : path + ".damaged-" + Guid.NewGuid().ToString("N"));
         }
         catch
         {
@@ -170,7 +172,7 @@ public sealed class JsonConnectionRepository(string directory, ICredentialStore?
 
         loaded = catalogue;
         original = data;
-        RecoveryNotice = null;
+        Recovery = null;
         if (change is not null)
         {
             try { File.Delete(Pending); }
