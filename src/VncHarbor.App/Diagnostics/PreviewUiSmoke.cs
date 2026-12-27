@@ -137,6 +137,36 @@ internal static class PreviewUiSmoke
             Require(model.RemoveAsync(recovered.Profile).IsCompletedSuccessfully &&
                 store.Load(replacement) is null && model.Items.All(t => t.Profile.Id != b.Id),
                 "Deleting a restored connection left its preview behind");
+            // A single-row Delete commits the catalogue before discarding its
+            // last valid preview. A stale writer must leave both profile and
+            // image bytes untouched; the same actual menu can retry.
+            Require(store.Save(a,first)==PreviewStatus.Saved && store.Save(c,second)==PreviewStatus.Saved,
+                "Deletion regression preview fixtures failed.");
+            Sync();
+            var primary=Path.Combine(folder.FullName,"connections.json");
+            var prior=File.ReadAllBytes(primary);
+            File.AppendAllText(primary," ");
+            var obstructed=File.ReadAllBytes(primary);
+            var priorConfirm=window.ConfirmOverride;
+            window.ConfirmOverride=_=>true;
+            try
+            {
+                using(var remove=ConnectionMenuSmoke.Open(window,Tile(model,a.Id)))
+                    remove.Invoke("DeleteItem");
+                Require(File.ReadAllBytes(primary).SequenceEqual(obstructed) &&
+                    model.Items.Any(t=>t.Profile.Id==a.Id) && model.Items.Any(t=>t.Profile.Id==c.Id) &&
+                    store.Load(a) is { } savedA && savedA.Png.SequenceEqual(first.Png) &&
+                    store.Load(c) is { } savedC && savedC.Png.SequenceEqual(second.Png),
+                    "Failed single deletion changed catalogue or valid preview bytes.");
+                File.WriteAllBytes(primary,prior);
+                using(var retry=ConnectionMenuSmoke.Open(window,Tile(model,a.Id)))
+                    retry.Invoke("DeleteItem");
+                Require(model.Items.All(t=>t.Profile.Id!=a.Id) && model.Items.Any(t=>t.Profile.Id==c.Id) &&
+                    store.Load(a) is null && store.Load(c) is { } unrelated && unrelated.Png.SequenceEqual(second.Png) &&
+                    new JsonConnectionRepository(folder.FullName).Load().Connections.All(p=>p.Id!=a.Id),
+                    "Retried single deletion failed or touched unrelated preview.");
+            }
+            finally { window.ConfirmOverride=priorConfirm; }
             Console.WriteLine("Preview UI checks passed: live frame binding, selection, aspect ratio, last valid frame, reload, clear, endpoint edit, backup privacy and deletion.");
         }
         finally

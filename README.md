@@ -39,11 +39,11 @@ VncHarbor 将常用远程桌面连接集中在一个界面中，使用独立的 
 
 通过 **Settings → About** 查看当前版本、项目链接、许可证及第三方声明，并打开本地日志目录。应用仅保存有容量上限的本地运行日志，不自动上传，不记录连接秘密或屏幕内容。
 
-更多操作及安全细节见 [使用指南](https://github.com/Drunk-Dream/VncHarbor/blob/main/docs/USAGE.md)。
+更多操作及安全细节见 [使用指南](https://github.com/Drunk-Dream/VncHarbor/blob/main/docs/USAGE.md)。与当前发行版对应的完整文档见随包 `SOURCE.txt` 指定的源码版本。
 
 ## 从源码构建
 
-项目使用 C# / WPF，目标为 .NET 10；构建 SDK 由 `global.json` 指定。在 Windows 中执行：
+项目使用 C# / WPF，目标为 .NET 10；构建 SDK 由 `global.json` 指定。以下打包命令需要干净、已提交的 Git 工作树；从源码压缩包直接构建或发布的方式见贡献指南。在 Windows 中执行：
 
 ```powershell
 dotnet restore VncHarbor.slnx

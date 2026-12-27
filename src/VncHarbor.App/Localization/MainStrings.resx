@@ -107,7 +107,6 @@
   <data name="Main_PreviewCleared" xml:space="preserve"><value>Preview cleared.</value></data>
   <data name="Main_PreviewClearFailed" xml:space="preserve"><value>Could not clear the local preview. Check file permissions and retry.</value></data>
   <data name="Main_CloseToDelete" xml:space="preserve"><value>Close the TigerVNC Viewer before deleting this connection.</value></data>
-  <data name="Main_RemovePreviewFailed" xml:space="preserve"><value>Could not remove the local preview. Connection kept. Retry deletion.</value></data>
   <data name="Main_ConnectionKept" xml:space="preserve"><value>Connection kept. {0} Retry deletion.</value></data>
   <data name="Main_PreviewMode" xml:space="preserve"><value>Viewer launch is disabled in preview mode.</value></data>
   <data name="Main_LastUsedFailed" xml:space="preserve"><value>Viewer opened. Could not save the last used time.</value></data>
@@ -184,5 +183,5 @@
   <data name="Main_BatchChanged" xml:space="preserve"><value>The selected connections changed. Open Batch actions again.</value></data>
   <data name="Main_BatchGroupUnavailable" xml:space="preserve"><value>The destination group is no longer available.</value></data>
   <data name="Main_BatchCloseToDelete" xml:space="preserve"><value>Close all selected Viewer windows before deleting.</value></data>
-  <data name="Main_BatchPreviewCleanupFailed" xml:space="preserve"><value>Connections were deleted, but some local previews could not be removed.</value></data>
+  <data name="Main_DeletedPreviewCleanupFailed" xml:space="preserve"><value>Deletion completed, but some local previews could not be removed.</value></data>
 </root>

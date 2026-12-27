@@ -3,7 +3,6 @@ using System.ComponentModel;
 using System.IO;
 using System.Security;
 using System.Windows;
-using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using VncHarbor.Core;
 using VncHarbor.App.Localization;
@@ -277,27 +276,44 @@ internal sealed partial class ShellViewModel : INotifyPropertyChanged
     public async Task RemoveAsync(ConnectionProfile profile)
     {
         if (!CheckDeletionAllowed(profile)) return;
-        if (!catalogue.Connections.Any(c => c.Id == profile.Id) || !deleting.Add(profile.Id)) return;
+        if (!catalogue.Connections.Any(c => c.Id == profile.Id) || deleting.Contains(profile.Id)) return;
+        if (await RemoveConnectionsAsync(new HashSet<Guid> { profile.Id }, batch: false) is { } error)
+            ShowNotice(readOnly ? error : new MainMessage("Main_ConnectionKept", error));
+    }
+
+    // Callers revalidate the intended live target(s) before entering. There is
+    // no await or dispatcher pump between those guards and catalogue commit.
+    private async Task<MainMessage?> RemoveConnectionsAsync(HashSet<Guid> intended, bool batch)
+    {
+        var removed = catalogue.Connections.Where(c => intended.Contains(c.Id)).ToArray();
+        deleting.UnionWith(intended);
         try
         {
-            // Preview cleanup is idempotent. Credential removal runs with the
-            // catalogue commit so a stale window cannot erase a newer password.
-            try
-            {
-                if (previews is not null) await previews.DeletePreviewAsync(profile.Id);
-                else if (profile.ThumbnailTime.HasValue) throw new InvalidOperationException();
-            }
-            catch (Exception)
-            {
-                ShowNotice(new MainMessage("Main_RemovePreviewFailed"));
-                return;
-            }
+            var next = catalogue with { Connections = catalogue.Connections.Where(c => !intended.Contains(c.Id)).ToArray() };
+            // Ordinary removal retains the existing single-credential rollback;
+            // batch removal uses durable post-commit retirement of revisions.
+            if (Commit(next, removed: batch ? intended : null) is { } failure) return failure;
 
-            var next = catalogue with { Connections = catalogue.Connections.Where(c => c.Id != profile.Id).ToArray() };
-            if (Commit(next) is { } error)
-                ShowNotice(readOnly ? error : new MainMessage("Main_ConnectionKept", error));
+            // A failed publication or rollback must leave original previews intact.
+            // After successful publication, cleanup is scoped to the deleted IDs.
+            bool previewFailed = false;
+            foreach (var profile in removed)
+            {
+                try
+                {
+                    if (previews is not null) await previews.DeletePreviewAsync(profile.Id);
+                    else if (profile.ThumbnailTime.HasValue) throw new InvalidOperationException();
+                }
+                catch (Exception) { previewFailed = true; }
+            }
+            if (previewFailed) AppendNotice(new MainMessage("Main_DeletedPreviewCleanupFailed"));
+            return null;
         }
-        finally { deleting.Remove(profile.Id); }
+        finally
+        {
+            deleting.ExceptWith(intended);
+            RefreshBatchState();
+        }
     }
 
     public Task OpenAsync(ConnectionProfile entry, bool manual = false)
@@ -353,24 +369,28 @@ internal sealed partial class ShellViewModel : INotifyPropertyChanged
     private static MainMessage CleanupWarning => new MainMessage("Main_Cleanup");
 
     private MainMessage? Commit(Catalogue next, string? newSection = null, SecureString? replacement = null,
-        IReadOnlyCollection<Guid>? removed = null)
-    {
-        if (readOnly) return new MainMessage("Main_ReadOnly");
-        if (next.ValidationIssue() is { } error) return MainMessage.Validation(error);
-        try
+        IReadOnlyCollection<Guid>? removed = null) =>
+        CommitCatalogue(next, () =>
         {
             if (removed is null) repository?.Save(next, replacement);
             else repository?.DeleteConnections(next, removed);
-        }
+        }, newSection);
+
+    private MainMessage? CommitCatalogue(Catalogue next, Action persist, string? newSection = null, bool importing = false)
+    {
+        if (readOnly) return new MainMessage("Main_ReadOnly");
+        if (next.ValidationIssue() is { } error) return MainMessage.Validation(error);
+        try { persist(); }
         catch (CredentialSaveException ex)
         {
             diagnostics?.WriteOutcome(DiagnosticLevel.Warning, DiagnosticEvent.ConnectionWrite, DiagnosticStatus.Failed, ex);
             readOnly = ex.ReloadRequired;
             RefreshBatchState();
             return repository is JsonConnectionRepository { CleanupPending: true } && !readOnly
-                ? CleanupWarning : new MainMessage(ex.ReloadRequired ? "Main_SaveUnconfirmed" : "Main_CredentialUpdateFailed");
+                ? (importing ? new MainMessage("Main_SaveCleanup", CleanupWarning) : CleanupWarning)
+                : new MainMessage(ex.ReloadRequired ? "Main_SaveUnconfirmed" : "Main_CredentialUpdateFailed");
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException || !importing && ex is InvalidDataException)
         {
             diagnostics?.WriteOutcome(DiagnosticLevel.Warning, DiagnosticEvent.ConnectionWrite, DiagnosticStatus.Failed, ex);
             if (repository is JsonConnectionRepository { CleanupPending: true }) return new MainMessage("Main_SaveCleanup", CleanupWarning);
@@ -459,96 +479,4 @@ internal sealed partial class ShellViewModel : INotifyPropertyChanged
         public void Execute(object? p) => act(p);
         public event EventHandler? CanExecuteChanged { add { } remove { } }
     }
-}
-
-internal sealed class NavEntry(string name, string icon, Guid? groupId = null) : INotifyPropertyChanged
-{
-    private int count;
-    private bool isCurrent;
-    public string Name => name;
-    public string Label => GroupId is not null ? name : name == Catalogue.All ? Loc.Get("Main_All") : Loc.Get("Main_Favorites");
-    public void RefreshLanguage() => PropertyChanged?.Invoke(this, new(nameof(Label)));
-    public string Icon { get; } = icon;
-    public Guid? GroupId { get; } = groupId;
-    public int Count => count;
-    public bool IsCurrent => isCurrent;
-    public event PropertyChangedEventHandler? PropertyChanged;
-
-    public void Update(string nextName, int nextCount, bool current)
-    {
-        if (name != nextName) { UpdateValue(ref name,nextName,nameof(Name)); RefreshLanguage(); }
-        UpdateValue(ref count,nextCount,nameof(Count));
-        UpdateValue(ref isCurrent,current,nameof(IsCurrent));
-    }
-
-    private void UpdateValue<T>(ref T field, T value, string property)
-    {
-        if (EqualityComparer<T>.Default.Equals(field,value)) return;
-        field = value;
-        PropertyChanged?.Invoke(this,new(property));
-    }
-}
-internal sealed class ConnectionTile(ConnectionProfile initial, string group, int art = -1, bool initiallyOpen = false)
-    : INotifyPropertyChanged
-{
-    public string Group { get; } = group;
-    public string GroupLabel => Profile.GroupId is null ? Loc.Get("Main_Ungrouped") : Group;
-    public int Art { get; } = art;
-    public BitmapSource? PreviewImage { get; private set; }
-    public DateTimeOffset? PreviewTime { get; private set; }
-    public ConnectionProfile Profile { get; private set; } = initial;
-    public ViewerState Session { get; private set; } = initiallyOpen ? ViewerState.Open : ViewerState.Closed;
-    public string State => Loc.Get(Session switch { ViewerState.Open => "Main_Open", ViewerState.Starting => "Main_Starting", _ => "Main_Closed" });
-    public bool IsOpen => Session == ViewerState.Open;
-    private bool isInBatch;
-    internal Action<bool>? BatchSelectionRequested { get; set; }
-    public bool IsInBatch { get => isInBatch; set => BatchSelectionRequested?.Invoke(value); }
-    internal void SetBatchSelected(bool value)
-    {
-        if (isInBatch == value) return;
-        isInBatch = value;
-        PropertyChanged?.Invoke(this, new(nameof(IsInBatch)));
-    }
-    public event PropertyChangedEventHandler? PropertyChanged;
-    public void SetState(ViewerState state)
-    {
-        if (Session == state) return;
-        Session = state;
-        foreach (var name in new[] { nameof(State), nameof(IsOpen), nameof(Details), nameof(AccessibleName) })
-            PropertyChanged?.Invoke(this, new(name));
-    }
-    public void SetPreview(BitmapSource? image, DateTimeOffset? captured)
-    {
-        PreviewImage = image;
-        PreviewTime = image is not null ? captured : null;
-        foreach (var name in new[] { nameof(PreviewImage), nameof(PreviewTime), nameof(Details), nameof(AccessibleName) })
-            PropertyChanged?.Invoke(this,new(name));
-    }
-    public void MarkUsed(ConnectionProfile profile)
-    {
-        Profile = profile;
-        PropertyChanged?.Invoke(this, new(nameof(LastUsed)));
-    }
-    public string Name => Profile.Name;
-    public string Address => Profile.Address;
-    public bool IsFavorite => Profile.IsFavorite;
-    public string LastUsed => Profile.LastConnected?.ToLocalTime().ToString("d", Loc.CurrentCulture) ?? Loc.Get("Main_Never");
-    public string Details => Loc.Format("Main_DetailsFormat", Name, Address, GroupLabel, State,
-        Profile.LastConnected?.ToLocalTime().ToString("G", Loc.CurrentCulture) ?? Loc.Get("Main_Never"),
-        PreviewTime?.ToLocalTime().ToString("G", Loc.CurrentCulture) ?? Loc.Get("Main_None"));
-    public string AccessibleName => Loc.Format("Main_AccessibleTile", Name, Address, GroupLabel, State) +
-        (IsFavorite ? Loc.Get("Main_AccessibleFavorite") : "") +
-        (PreviewImage is not null ? Loc.Get("Main_AccessiblePreview") : "");
-    public void RefreshLanguage()
-    {
-        foreach (var name in new[] { nameof(GroupLabel), nameof(State), nameof(LastUsed), nameof(Details), nameof(AccessibleName) })
-            PropertyChanged?.Invoke(this, new(name));
-    }
-}
-
-internal static class Icons
-{
-    public const string Collection = "M2,2 H7 V7 H2 Z M10,2 H15 V7 H10 Z M2,10 H7 V15 H2 Z M10,10 H15 V15 H10 Z";
-    public const string Star = "M8.5,1.5 L10.6,6 L15.5,6.7 L11.9,10.2 L12.8,15.2 L8.5,12.8 L4.2,15.2 L5.1,10.2 L1.5,6.7 L6.4,6 Z";
-    public const string Folder = "M1.5,4 Q1.5,2.8 3,2.8 H6.7 L8.1,4.6 H14 Q15.5,4.6 15.5,6 V13.5 Q15.5,14.5 14,14.5 H3 Q1.5,14.5 1.5,13.5 Z";
 }

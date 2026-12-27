@@ -84,42 +84,9 @@ internal static class KeyboardShortcutSmoke
         }
         void Modal<T>(Action open, Action<T> inspect) where T:Window
         {
-            bool visited=false;
-            Exception? error=null;
-            Console.WriteLine("Keyboard shortcut smoke: opening "+typeof(T).Name+".");
-            // A periodic dispatcher callback, rather than a one-shot idle
-            // callback, survives any pre-modal layout pump. Bound a wrong or
-            // unexpectedly delayed owned dialog so it cannot hang the suite.
-            var watch=Stopwatch.StartNew();
-            var timer=new DispatcherTimer(DispatcherPriority.ContextIdle,window.Dispatcher)
-                { Interval=TimeSpan.FromMilliseconds(25) };
-            timer.Tick+=(_,_) =>
-            {
-                var visible=window.OwnedWindows.Cast<Window>().Where(d=>d.IsVisible).ToArray();
-                var dialog=visible.OfType<T>().FirstOrDefault();
-                if(dialog is null && visible.Length==0 && watch.Elapsed.TotalSeconds<5) return;
-                timer.Stop();
-                try
-                {
-                    Require(dialog is not null && visible.Length==1,"Shortcut did not open exactly its expected modal dialog.");
-                    visited=true;
-                    inspect(dialog!);
-                }
-                catch(Exception ex){error=ex;}
-                finally
-                {
-                    foreach(var child in visible)
-                        if(child.IsVisible) child.Close();
-                }
-            };
-            timer.Start();
-            try { open(); Sync(); }
-            finally {timer.Stop();}
-            if(error is not null) throw new InvalidOperationException("Shortcut modal smoke failed.",error);
-            Require(visited,"Shortcut modal was not visited.");
+            SmokeModal.Run(window, open, inspect, Sync, "Keyboard shortcut smoke");
             window.Activate();
             Require(WaitFor(()=>window.IsActive),"Main manager did not regain active status after modal.");
-            Console.WriteLine("Keyboard shortcut smoke: completed "+typeof(T).Name+".");
         }
         void NoModal(Action action, string message)
         {

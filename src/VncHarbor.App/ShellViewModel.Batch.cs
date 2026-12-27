@@ -24,15 +24,19 @@ internal sealed partial class ShellViewModel
 
     // Commands retain the visible stable-ID snapshot from menu opening and
     // confirmation. Never silently substitute the current selection.
+    internal bool IsCurrentBatchTarget(IReadOnlyCollection<Guid> ids)
+    {
+        var intended = ids.ToHashSet();
+        return batchMode && intended.Count > 0 && intended.Count == ids.Count &&
+            batchIds.SetEquals(intended) && intended.SetEquals(BatchIds) &&
+            intended.IsSubsetOf(catalogue.Connections.Select(c => c.Id));
+    }
+
     private MainMessage? CheckBatchTarget(IReadOnlyCollection<Guid> ids)
     {
         if (readOnly) return new MainMessage("Main_ReadOnly");
-        var intended = ids.ToHashSet();
-        if (!batchMode || intended.Count == 0 || intended.Count != ids.Count ||
-            !batchIds.SetEquals(intended) || !intended.SetEquals(BatchIds) ||
-            !intended.IsSubsetOf(catalogue.Connections.Select(c => c.Id)))
-            return new MainMessage("Main_BatchChanged");
-        if (intended.Overlaps(deleting)) return new MainMessage("Main_Deleting");
+        if (!IsCurrentBatchTarget(ids)) return new MainMessage("Main_BatchChanged");
+        if (ids.Any(deleting.Contains)) return new MainMessage("Main_Deleting");
         return null;
     }
 
@@ -68,37 +72,7 @@ internal sealed partial class ShellViewModel
     internal async Task<MainMessage?> DeleteBatchAsync(IReadOnlyCollection<Guid> ids)
     {
         if (CheckBatchDelete(ids) is { } error) return error;
-        var intended = ids.ToHashSet();
-        var removed = catalogue.Connections.Where(c => intended.Contains(c.Id)).ToArray();
-
-        // No await or UI pump between final guard and entire catalogue commit.
-        // Reserve every ID before persisting to block competing local opens/edits.
-        deleting.UnionWith(intended);
-        try
-        {
-            var next = catalogue with { Connections = catalogue.Connections.Where(c => !intended.Contains(c.Id)).ToArray() };
-            if (Commit(next, removed: intended) is { } failure) return failure;
-
-            // A failed publication must leave the original previews intact.
-            // Only after successful publication, clear precisely the deleted IDs.
-            bool previewFailed = false;
-            foreach (var profile in removed)
-            {
-                try
-                {
-                    if (previews is not null) await previews.DeletePreviewAsync(profile.Id);
-                    else if (profile.ThumbnailTime.HasValue) throw new InvalidOperationException();
-                }
-                catch (Exception) { previewFailed = true; }
-            }
-            if (previewFailed) AppendNotice(new MainMessage("Main_BatchPreviewCleanupFailed"));
-            return null;
-        }
-        finally
-        {
-            deleting.ExceptWith(intended);
-            RefreshBatchState();
-        }
+        return await RemoveConnectionsAsync(ids.ToHashSet(), batch: true);
     }
 
     internal void BeginBatch()

@@ -53,7 +53,7 @@ public partial class MainWindow
                 model.ShowNotice(new MainMessage("Main_ExportProtectedLocation"));
                 return;
             }
-            if (requireBatchTarget && (!ReferenceEquals(Model, model) || !IsCurrentBatch(model, ids)))
+            if (requireBatchTarget && (!ReferenceEquals(Model, model) || !model.IsCurrentBatchTarget(ids)))
             {
                 model.ShowNotice(new MainMessage("Main_BatchChanged"));
                 return;
