@@ -181,9 +181,10 @@ internal static class BatchSelectionSmoke
                 !MainWindow.IsExchangeDestinationAllowed(Path.Combine(ownedInstall,"VncHarbor.runtimeconfig.json"), ownedData, ownedInstall) &&
                 !MainWindow.IsExchangeDestinationAllowed(Path.Combine(folder.FullName,"anything.exe"), ownedData, ownedInstall) &&
                 MainWindow.IsExchangeDestinationAllowed(allPath, ownedData, ownedInstall) &&
+                MainWindow.IsExchangeDestinationAllowed(Path.Combine(ownedInstall,"backup.json"), ownedData, ownedInstall) &&
                 File.ReadAllText(cataloguePath) == "synthetic original", "Export destination guard did not preserve application files.");
             var protectedMenu = OpenMore();
-            string actualProtected = Path.Combine(AppContext.BaseDirectory,"synthetic-protected-" + Guid.NewGuid().ToString("N") + ".json");
+            string actualProtected = Path.Combine(AppContext.BaseDirectory,"synthetic-protected-" + Guid.NewGuid().ToString("N") + ".runtimeconfig.json");
             byte[] existing = "synthetic application JSON"u8.ToArray();
             File.WriteAllBytes(actualProtected,existing);
             try

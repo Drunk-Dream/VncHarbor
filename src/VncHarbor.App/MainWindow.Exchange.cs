@@ -147,17 +147,22 @@ public partial class MainWindow
     }
 
     // The exchange schema is deliberately incompatible with the live catalogue.
-    // Refuse export destinations inside the installation or data roots, including
-    // directory junctions and supported symbolic links. A non-resolvable path
-    // is rejected before any bytes or credentials are read for export.
+    // Protect the live data root and runtime metadata in the install root,
+    // including directory junctions and supported symbolic links. Ordinary
+    // user-chosen backups alongside a portable installation remain valid.
     internal static bool IsExchangeDestinationAllowed(string path, string dataRoot, string installRoot)
     {
         try
         {
             if (!string.Equals(Path.GetExtension(path), ".json", StringComparison.OrdinalIgnoreCase)) return false;
             var destination = ResolveExistingLinks(path);
-            return !Within(destination, ResolveExistingLinks(dataRoot)) &&
-                !Within(destination, ResolveExistingLinks(installRoot));
+            if (!string.Equals(Path.GetExtension(destination), ".json", StringComparison.OrdinalIgnoreCase) ||
+                Within(destination, ResolveExistingLinks(dataRoot))) return false;
+            var basename = Path.GetFileName(destination);
+            bool runtimeMetadata = basename.EndsWith(".deps.json", StringComparison.OrdinalIgnoreCase) ||
+                basename.EndsWith(".runtimeconfig.json", StringComparison.OrdinalIgnoreCase) ||
+                basename.EndsWith(".runtimeconfig.dev.json", StringComparison.OrdinalIgnoreCase);
+            return !runtimeMetadata || !Within(destination, ResolveExistingLinks(installRoot));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         { return false; }
