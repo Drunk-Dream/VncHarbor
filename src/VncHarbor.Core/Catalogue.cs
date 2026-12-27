@@ -74,23 +74,6 @@ public sealed record Catalogue(int Version, IReadOnlyList<ConnectionGroup> Group
         Connections = Connections.Select(c => c.GroupId == id ? c with { GroupId = null } : c).ToArray()
     };
 
-    public string? ValidationError() => ValidationIssue() switch
-    {
-        CatalogueValidationIssue.MissingData => "Missing catalogue data.",
-        CatalogueValidationIssue.InvalidGroupId => "Invalid group ID.",
-        CatalogueValidationIssue.GroupNameRequired => "Enter a group name.",
-        CatalogueValidationIssue.GroupNameReservedOrInUse => "That group name is reserved or already in use.",
-        CatalogueValidationIssue.InvalidConnectionId => "Invalid connection ID.",
-        CatalogueValidationIssue.ConnectionNameRequired => "Enter a connection name.",
-        CatalogueValidationIssue.ConnectionNameInUse => "That connection name is already in use.",
-        CatalogueValidationIssue.InvalidHost => "Enter a hostname, IPv4 or bare IPv6 address without a port.",
-        CatalogueValidationIssue.InvalidPort => "Enter a port from 1 to 65535.",
-        CatalogueValidationIssue.UnknownGroup => "Unknown group.",
-        CatalogueValidationIssue.InvalidAdvancedSettings => "Invalid advanced settings.",
-        CatalogueValidationIssue.InvalidCredentialReference => "Invalid credential reference.",
-        _ => null
-    };
-
     public CatalogueValidationIssue? ValidationIssue()
     {
         if (Groups is null || Connections is null) return CatalogueValidationIssue.MissingData;

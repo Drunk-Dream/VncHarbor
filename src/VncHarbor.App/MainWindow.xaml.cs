@@ -106,9 +106,9 @@ public partial class MainWindow : Window
     private void ConfigureSettings(object sender, RoutedEventArgs e)
     {
         if (Model is not { } model) return;
-        var priorWarning = model.Preferences.LoadWarning;
+        var priorWarning = model.Preferences.HasLoadWarning;
         new SettingsWindow(model.Preferences, model.Installation, DataDirectory) { Owner = this }.ShowDialog();
-        if (priorWarning != null && model.Preferences.LoadWarning == null)
+        if (priorWarning && !model.Preferences.HasLoadWarning)
             model.SetPreferenceLoadWarning(false);
         AppearanceButton.Focus();
     }

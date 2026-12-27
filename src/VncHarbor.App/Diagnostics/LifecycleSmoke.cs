@@ -30,7 +30,7 @@ internal static class LifecycleSmoke
         File.WriteAllText(preference, malformed);
         var diagnostics = new LocalDiagnostics(folder.Path);
         var state = new ApplicationPreferenceState(settings, diagnostics);
-        Require(state.Current == new ApplicationPreferences() && state.LoadWarning != null &&
+        Require(state.Current == new ApplicationPreferences() && state.HasLoadWarning &&
             File.ReadAllText(preference) == malformed, "Invalid settings should retain file and use safe defaults.");
         var previousModel = window.DataContext;
         window.DataContext = new ShellViewModel(installation: new ViewerInstallation(folder.Path), preferences: state);
@@ -148,7 +148,7 @@ internal static class LifecycleSmoke
                     Require(state.Current.Language == LanguagePreference.SimplifiedChinese &&
                         Loc.CurrentCulture.Name == "zh-CN" &&
                         ((d.LanguageBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() == LanguagePreference.SimplifiedChinese.ToString()) &&
-                        d.LanguageFeedback.IsVisible && menu.Items[0].Text == Loc.Get("Main_TrayOpen"),
+                        d.LanguageFeedback.IsVisible && Directory.Exists(preference) && menu.Items[0].Text == Loc.Get("Main_TrayOpen"),
                         "Failed language persistence changed the live language or selection.");
                 }
                 finally { Directory.Delete(preference); }
@@ -162,6 +162,8 @@ internal static class LifecycleSmoke
                 SelectLanguage(d, LanguagePreference.System);
                 Sync();
                 Require(settings.Read().Language == LanguagePreference.System, "System language preference was not saved.");
+                // Remaining baseline lifecycle assertions use English independent of the runner UI language.
+                Loc.Apply(LanguagePreference.English); Sync();
             });
 
             // Exit menu closes a real WPF window even with hide mode selected.
@@ -231,7 +233,7 @@ internal static class LifecycleSmoke
             records.All(line => !line.Contains(folder.Path, StringComparison.OrdinalIgnoreCase)),
             "Preference persistence failure/recovery diagnostics missing or disclosed data path.");
         CheckProcesses(folder.Path);
-        Console.WriteLine("Lifecycle smoke: unified gear settings, theme/close immediate application/rollback/restart, real window close/hide/restore, native tray menu callbacks, duplicate launch and release passed.");
+        Console.WriteLine("Lifecycle smoke: unified gear settings, language/theme/close immediate application/rollback/restart, real window close/hide/restore, native tray menu callbacks, duplicate launch and release passed.");
     }
 
     private static void CheckProcesses(string directory)

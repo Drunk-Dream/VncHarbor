@@ -117,7 +117,7 @@ public partial class App : Application
         if (preview) model.SetPreview(PreviewFixtures.Create());
         preferences = model.Preferences;
         if (!smokeTest) Loc.Apply(preferences.Current.Language);
-        model.SetPreferenceLoadWarning(preferences.LoadWarning is not null);
+        model.SetPreferenceLoadWarning(preferences.HasLoadWarning);
         var window = new MainWindow { DataContext = model, DataDirectory = directoryPath };
         preferences.ApplyTheme();
         SystemEvents.UserPreferenceChanged += SystemPreferenceChanged;

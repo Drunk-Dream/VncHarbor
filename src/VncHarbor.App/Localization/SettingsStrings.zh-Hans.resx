@@ -49,7 +49,7 @@
   <data name="Settings_LicenseName" xml:space="preserve"><value>打开 GPL-3.0 许可证</value></data>
   <data name="Settings_Licenses" xml:space="preserve"><value>许可证</value></data>
   <data name="Settings_LinkFailed" xml:space="preserve"><value>无法打开链接。请检查默认浏览器后重试。</value></data>
-  <data name="Settings_LoadFailed" xml:space="preserve"><value>无法读取应用设置。成功更改设置前，将使用系统语言和主题，并在关闭窗口时直接退出。</value></data>
+
   <data name="Settings_LocalLogs" xml:space="preserve"><value>本地日志</value></data>
   <data name="Settings_LogsFailed" xml:space="preserve"><value>无法打开日志目录。请检查文件夹权限后重试。</value></data>
   <data name="Settings_LogsHelp" xml:space="preserve"><value>日志仅保存在此电脑上。</value></data>

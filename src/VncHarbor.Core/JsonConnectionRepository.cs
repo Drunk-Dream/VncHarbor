@@ -25,13 +25,6 @@ public sealed class JsonConnectionRepository(string directory, ICredentialStore?
     private Catalogue? loaded;
     public bool CleanupPending { get; private set; }
     public CatalogueRecovery? Recovery { get; private set; }
-    public string? RecoveryNotice => Recovery switch
-    {
-        CatalogueRecovery.DamagedWithBackup => "Damaged catalogue. Showing the last backup. Saving will archive the damaged file.",
-        CatalogueRecovery.DamagedWithoutBackup => "No readable catalogue. Starting empty. Saving will archive the damaged file.",
-        CatalogueRecovery.MissingWithBackup => "Catalogue missing. Showing the last backup. Saving will recreate the catalogue and preserve the backup.",
-        _ => null
-    };
 
     public Catalogue Load()
     {
@@ -108,14 +101,14 @@ public sealed class JsonConnectionRepository(string directory, ICredentialStore?
             throw new NotSupportedException("Unsupported catalogue version.");
 
         var result = doc.Deserialize<Catalogue>(Options);
-        if (result is null || result.ValidationError() is not null) throw new JsonException();
+        if (result is null || result.ValidationIssue() is not null) throw new JsonException();
         return result;
     }
 
     public void Save(Catalogue catalogue, SecureString? replacement = null)
     {
         if (loaded is null) throw new InvalidOperationException("Load the catalogue before saving.");
-        if (catalogue.Version != Catalogue.Empty.Version || catalogue.ValidationError() is not null)
+        if (catalogue.Version != Catalogue.Empty.Version || catalogue.ValidationIssue() is not null)
             throw new InvalidDataException("Invalid catalogue.");
 
         var change = CredentialChange.Find(loaded, catalogue);

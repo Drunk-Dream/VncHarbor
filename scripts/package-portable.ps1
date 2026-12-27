@@ -39,8 +39,14 @@ try {
             throw "Missing framework-dependent desktop runtime declaration."
         }
         $allowed = $required + @('VncHarbor.pdb','VncHarbor.Core.pdb')
-        $unexpected = @(Get-ChildItem -LiteralPath $stage.FullName -Force | Where-Object {
-            $_.PSIsContainer -or $_.Name -notin $allowed
+        # The resource satellite is application code, not a runtime pack.
+        # Allow exactly its one culture directory and listed assembly; retain
+        # strict rejection of other directories/files or reparse points.
+        $unexpected = @(Get-ChildItem -LiteralPath $stage.FullName -Force -Recurse | Where-Object {
+            $relative = [IO.Path]::GetRelativePath($stage.FullName, $_.FullName).Replace('\','/')
+            ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+            ($_.PSIsContainer -and $relative -cne 'zh-Hans') -or
+            (!$_.PSIsContainer -and $relative -cnotin $allowed)
         })
         if ($unexpected.Count) {
             throw "Unexpected published entries: $($unexpected.Name -join ', ')."

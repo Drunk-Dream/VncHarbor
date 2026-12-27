@@ -1,4 +1,5 @@
 using System.IO;
+using System.Globalization;
 using System.Security;
 using System.Windows;
 using System.Windows.Automation;
@@ -177,10 +178,14 @@ internal static class ShellSmoke
         Query("");
         // Language changes must not affect catalogue data or command identities.
         var beforeLanguage = model.Items.Select(t => t.Profile).ToArray();
+        var originalNumericCulture = CultureInfo.CurrentCulture;
+        var usedTile = model.Items.First(t => t.Profile.LastConnected.HasValue);
         model.Preferences.Save(model.Preferences.Current with { Language = LanguagePreference.SimplifiedChinese }); Sync();
         Require(model.Items.Select(t => t.Profile).SequenceEqual(beforeLanguage) &&
             window.SectionTitle.Text == Loc.Get("Main_All") &&
-            window.Language.IetfLanguageTag == "zh-CN", "Language changed catalogue identity or failed to update heading.");
+            window.Language.IetfLanguageTag == "zh-CN" && CultureInfo.CurrentCulture.Equals(originalNumericCulture) &&
+            usedTile.LastUsed == usedTile.Profile.LastConnected!.Value.ToLocalTime().ToString("d", CultureInfo.GetCultureInfo("zh-CN")),
+            "Language changed catalogue/numeric identity or failed to update heading and display dates.");
         foreach (var theme in new[] { ShellViewModel.LightTheme, ShellViewModel.DarkTheme })
         {
             model.Preferences.SetTheme(theme); Sync();
@@ -636,7 +641,7 @@ internal static class ShellSmoke
 
     private static void CheckNewButton(MainWindow window, bool compact)
     {
-        Require(!string.IsNullOrWhiteSpace(window.NewButtonLabel.Text) &&
+        Require(window.NewButtonLabel.Text == Loc.Get("Main_New") &&
                 window.NewButtonLabel.Visibility == (compact ? Visibility.Collapsed : Visibility.Visible) &&
                 window.NewButtonIcon.Visibility == Visibility.Visible &&
                 AutomationProperties.GetName(window.NewButton) == Loc.Get("Main_NewConnection") &&

@@ -15,7 +15,7 @@ internal sealed class ApplicationPreferenceState
     private readonly LocalDiagnostics? diagnostics;
     public ApplicationPreferences Current { get; private set; } = new();
     private bool loadFailed;
-    public string? LoadWarning => loadFailed ? Loc.Get("Settings_LoadFailed") : null;
+    public bool HasLoadWarning => loadFailed;
 
     public ApplicationPreferenceState(ApplicationSettings? store = null, LocalDiagnostics? diagnostics = null)
     {
