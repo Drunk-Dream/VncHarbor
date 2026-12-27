@@ -276,7 +276,7 @@ internal sealed class ManagedViewer(string directory, HttpClient? transport = nu
                 using var sha1 = release.Algorithm == "SHA1" ? IncrementalHash.CreateHash(HashAlgorithmName.SHA1) : null;
                 byte[] buffer = new byte[65536];
                 long total = 0;
-                int read;
+                int read, reported = -1;
                 while ((read = await input.ReadAsync(buffer, token)) != 0)
                 {
                     total += read;
@@ -284,7 +284,11 @@ internal sealed class ManagedViewer(string directory, HttpClient? transport = nu
                     hash.AppendData(buffer,0,read);
                     sha1?.AppendData(buffer,0,read);
                     await output.WriteAsync(buffer.AsMemory(0,read), token);
-                    if (length > 0) progress?.Report(Math.Min(0.99, (double)total / length.Value));
+                    if (length > 0)
+                    {
+                        int percent = Math.Min(99, (int)(100.0 * total / length.Value));
+                        if (percent != reported) { reported = percent; progress?.Report(percent / 100.0); }
+                    }
                 }
                 output.Flush(true);
                 localSha256 = Convert.ToHexString(hash.GetHashAndReset());

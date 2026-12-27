@@ -202,7 +202,7 @@ public partial class ViewerSettingsPage : UserControl
         await RunManagedOperation(false, async token =>
         {
             release = null;
-            var latest = await installation.Managed.CheckAsync(token);
+            var latest = await Task.Run(() => installation.Managed.CheckAsync(token), token);
             token.ThrowIfCancellationRequested();
             release = latest;
             ReleaseStatus.Text = $"Version {latest.Version}" +
@@ -226,11 +226,16 @@ public partial class ViewerSettingsPage : UserControl
                 DownloadProgress.Value = Math.Clamp(value,0,1);
                 OperationStatus.Text = value >= 1 ? "Verifying download…" : $"Downloading… {value:P0}";
             });
-            await installation.Managed.InstallAsync(available,progress,token);
-            token.ThrowIfCancellationRequested();
-            // Persist the verified installed version independently of selection.
-            // When managed is active, this explicit Update and use is the switch.
-            installation.Managed.Activate(available);
+            // The transfer, file writes and integrity checks can be lengthy;
+            // keep them off the dispatcher while Progress reports to the UI.
+            await Task.Run(async () =>
+            {
+                await installation.Managed.InstallAsync(available, progress, token);
+                token.ThrowIfCancellationRequested();
+                // Persist the verified installed version independently of selection.
+                // When managed is active, this explicit Update and use is the switch.
+                installation.Managed.Activate(available);
+            }, token);
             if (updatingActive)
             {
                 SetError(Feedback, "");

@@ -118,7 +118,11 @@ internal static class ManagedViewerUiSmoke
         void Download(ViewerSettingsPage dialog)
         {
             Press(dialog.DownloadButton);
-            Wait(() => dialog.CheckReleaseButton.IsEnabled && !dialog.OperationRunning, "Managed Viewer transfer did not finish");
+            try { Wait(() => dialog.CheckReleaseButton.IsEnabled && !dialog.OperationRunning, "Managed Viewer transfer did not finish"); }
+            catch (InvalidOperationException ex)
+            {
+                throw new InvalidOperationException($"Transfer status: {dialog.OperationStatus.Text}; managed: {dialog.ManagedStatus.Text}; held={gate.Hold}; requests={transport.Requests}", ex);
+            }
         }
 
         void Select(ViewerSettingsPage dialog, string path)
