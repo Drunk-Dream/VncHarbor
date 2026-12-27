@@ -98,22 +98,35 @@ internal static class BatchSelectionSmoke
         {
             Exception? failure = null;
             bool visited = false;
-            window.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(() =>
+            Console.WriteLine("Batch smoke: opening " + typeof(T).Name + ".");
+            var watch=System.Diagnostics.Stopwatch.StartNew();
+            var timer=new DispatcherTimer(DispatcherPriority.ContextIdle,window.Dispatcher)
+                { Interval=TimeSpan.FromMilliseconds(25) };
+            timer.Tick+=(_,_) =>
             {
-                var dialog = window.OwnedWindows.OfType<T>().SingleOrDefault(d => d.IsVisible);
+                var visible=window.OwnedWindows.Cast<Window>().Where(d=>d.IsVisible).ToArray();
+                var dialog=visible.OfType<T>().FirstOrDefault();
+                if(dialog is null && visible.Length==0 && watch.Elapsed.TotalSeconds<5) return;
+                timer.Stop();
                 try
                 {
-                    Require(dialog is not null, "Exchange command did not open its actual modal window.");
-                    visited = true;
+                    Require(dialog is not null && visible.Length==1, "Exchange command did not open exactly its expected modal dialog.");
+                    visited=true;
                     interact(dialog!);
                 }
-                catch (Exception ex) { failure = ex; }
-                finally { if (dialog?.IsVisible == true) dialog.Close(); }
-            }));
-            invoke();
-            Sync();
+                catch(Exception ex){failure=ex;}
+                finally
+                {
+                    foreach(var child in visible)
+                        if(child.IsVisible) child.Close();
+                }
+            };
+            timer.Start();
+            try { invoke(); Sync(); }
+            finally { timer.Stop(); }
             if (failure is not null) throw new InvalidOperationException("Exchange modal smoke failed.",failure);
             Require(visited, "Exchange modal window was not visited.");
+            Console.WriteLine("Batch smoke: completed " + typeof(T).Name + ".");
         }
         void ChooseMore(ContextMenu menu,string tag)
         {
@@ -329,7 +342,8 @@ internal static class BatchSelectionSmoke
             screenshots.Capture(window.Shell,"exchange-batch-en-light-list.png");
             string selectedPath = Path.Combine(folder.FullName,"selected-exchange.json");
             window.ExchangeFilePickerOverride = exporting => exporting ? selectedPath : throw new InvalidOperationException("Unexpected import picker.");
-            Modal<ExchangePasswordDialog>(() => ChooseBatch(OpenBatchToolbar(),"BatchExportItem"), ConfirmPlainExport);
+            var exportMenu=OpenBatchToolbar();
+            Modal<ExchangePasswordDialog>(() => ChooseBatch(exportMenu,"BatchExportItem"), ConfirmPlainExport);
             Require(File.Exists(selectedPath), "Selected export did not create its exchange file.");
             using (var selected = ConnectionExchange.Read(File.ReadAllBytes(selectedPath)))
                 Require(!selected.IsEncrypted && selected.Connections.Select(c => c.Name).ToHashSet(StringComparer.OrdinalIgnoreCase)
