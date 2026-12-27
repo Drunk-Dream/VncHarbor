@@ -262,7 +262,7 @@ public partial class MainWindow : Window
 
     private ConnectionTile? ActionTarget(object sender)
     {
-        if (sender is not MenuItem) return Model?.Selected;
+        if (sender is not MenuItem) return null;
         // WPF may close a leaf popup before delivering its Click. Keep the
         // exact presented tile until the action is consumed, but invalidate
         // it immediately if selection is replaced. Never retarget a click.

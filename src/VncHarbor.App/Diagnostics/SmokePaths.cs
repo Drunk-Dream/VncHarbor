@@ -36,29 +36,15 @@ internal static class SmokePaths
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
     }
 
-    private static bool NewPng(string path)
+    internal static bool TryScreenshotOptions(string[] args, out string? directory, out string? selection)
     {
-        try
-        {
-            if (!Path.IsPathFullyQualified(path) || !Paths.Equals(Path.GetFullPath(path), path) ||
-                !System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(path),
-                    @"\A[a-z0-9][a-z0-9-]*\.png\z", System.Text.RegularExpressions.RegexOptions.CultureInvariant)) return false;
-            return EmptyDirectory(Path.GetDirectoryName(path)) && !File.Exists(path) && !Directory.Exists(path);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
-        { return false; }
-    }
-
-    internal static bool TryScreenshotOptions(string[] args, out string? single, out string? directory, out string? selection)
-    {
-        single = directory = selection = null;
+        directory = selection = null;
         var used = new HashSet<string>(StringComparer.Ordinal);
         for (int i = 1; i < args.Length; i += 2)
         {
             if (i + 1 >= args.Length || !used.Add(args[i])) return false;
             string value = args[i + 1];
-            if (args[i] == "--screenshot" && NewPng(value)) single = value;
-            else if (args[i] == "--screenshot-dir" && EmptyDirectory(value)) directory = value;
+            if (args[i] == "--screenshot-dir" && EmptyDirectory(value)) directory = value;
             else if (args[i] == "--screenshot-select") selection = value;
             else return false;
         }
@@ -159,6 +145,14 @@ internal static class SmokePaths
                 ["--smoke-test", "--screenshot-select", "all"],
                 ["--preview-data", "--screenshot", Path.Combine(root.FullName, "rejected.png")]
             }) Reject(args);
+            var validShots = Directory.CreateTempSubdirectory(Screenshots);
+            try
+            {
+                Reject(["--smoke-test", "--screenshot", Path.Combine(validShots.FullName, "legacy.png")]);
+                if (Directory.EnumerateFileSystemEntries(validShots.FullName).Any())
+                    throw new InvalidOperationException("Obsolete screenshot option wrote a file.");
+            }
+            finally { validShots.Delete(true); }
             var fixtureRoot = Directory.CreateTempSubdirectory(Fixtures);
             try
             {

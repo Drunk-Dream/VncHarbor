@@ -19,7 +19,7 @@ namespace VncHarbor.App;
 /// <summary>Opt-in Windows UI smoke coverage. All catalogue data and pictures are synthetic.</summary>
 internal static class ShellSmoke
 {
-    public static void Run(MainWindow window, ShellViewModel model, string? single, SmokeScreenshots screenshots)
+    public static void Run(MainWindow window, ShellViewModel model, SmokeScreenshots screenshots)
     {
         Require(window.IsVisible && window.ActualWidth > 0 && window.ActualHeight > 0, "Window not rendered");
         Require(Path.IsPathFullyQualified(AppPaths.DataDirectory), "Invalid data directory");
@@ -112,7 +112,6 @@ internal static class ShellSmoke
         scroll.SetScrollPercent(ScrollPatternIdentifiers.NoScroll, 0); Sync();
         Require(viewer.VerticalOffset < 1, "Accessible scroll did not return to the top");
         Capture("01-light-cards.png");
-        if (single is not null) Save(root,single);
 
         model.Preferences.SetTheme(ShellViewModel.DarkTheme); Sync();
         Require(Equals(Application.Current.Resources["ThemeName"],ShellViewModel.DarkTheme), "Dark theme");
@@ -236,27 +235,8 @@ internal static class ShellSmoke
             var menu = ConnectionMenuSmoke.Open(window, target);
             return () => { using (menu) menu.Invoke(tag); };
         }
-        void Modal<T>(Action open, Action<T> inspect) where T : Window
-        {
-            Exception? failure = null;
-            bool visited = false;
-            window.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(() =>
-            {
-                var dialog = window.OwnedWindows.OfType<T>().SingleOrDefault();
-                try
-                {
-                    Require(dialog is { IsVisible: true }, "Command did not open the requested editor");
-                    visited = true;
-                    inspect(dialog!);
-                }
-                catch (Exception ex) { failure = ex; }
-                finally { if (dialog?.IsVisible == true) dialog.Close(); }
-            }));
-            open();
-            if (failure is not null) throw new InvalidOperationException("Dialog smoke failed", failure);
-            Require(visited, "Dialog command was not modal");
-            window.UpdateLayout();
-        }
+        void Modal<T>(Action open, Action<T> inspect) where T : Window =>
+            SmokeModal.Run(window, open, inspect, window.UpdateLayout, "Editor smoke");
         static bool Blank(PasswordBox box)
         {
             using var value = box.SecurePassword;
@@ -465,11 +445,11 @@ internal static class ShellSmoke
             model.RemoveGroup(first.GroupId!.Value);
             Require(model.Groups.Count == 0 && model.Items.Count == 2 && model.Items.All(t => t.Profile.GroupId is null),
                 "Group removal must preserve profiles");
-            // Failed vault deletion rolls the catalogue back. Retry both providers on reload.
+            // Failed vault deletion rolls the catalogue back without touching its preview. Retry after reload.
             services.FailCredential = true;
             Require(model.RemoveAsync(edited).IsCompletedSuccessfully &&
                 services.CredentialCalls.SequenceEqual(new[]{second.Id}) &&
-                services.PreviewCalls.SequenceEqual(new[]{second.Id}) && model.Notice.Contains("Connection kept") &&
+                services.PreviewCalls.Count == 0 && model.Notice.Contains("Connection kept") &&
                 model.Items.Any(t => t.Profile.Id == second.Id), "Cleanup isolation or preservation");
             model = Restart();
             var preserved = model.Items.Single(t => t.Profile.Id == second.Id).Profile;
@@ -477,9 +457,23 @@ internal static class ShellSmoke
             services.FailCredential = false;
             Require(model.RemoveAsync(preserved).IsCompletedSuccessfully &&
                 services.CredentialCalls.SequenceEqual(new[]{second.Id, second.Id}) &&
-                services.PreviewCalls.SequenceEqual(new[]{second.Id, second.Id}), "Cleanup retry used wrong ID or call count");
+                services.PreviewCalls.SequenceEqual(new[]{second.Id}), "Cleanup retry used wrong ID or call count");
             model = Restart();
             Require(model.Items.Single().Profile.Id == first.Id && model.Groups.Count == 0, "Deletion did not survive reload");
+            var cleanupProbe=new ConnectionProfile(Guid.NewGuid(),"Cleanup probe","cleanup.invalid");
+            Require(model.SaveConnection(cleanupProbe) is null,"Postcommit cleanup fixture failed.");
+            services.FailPreview=true;
+            try
+            {
+                Require(model.RemoveAsync(cleanupProbe).IsCompletedSuccessfully &&
+                    model.Items.Single().Profile.Id==first.Id &&
+                    new JsonConnectionRepository(folder.FullName,services).Load().Connections.Single().Id==first.Id &&
+                    services.PreviewCalls.SequenceEqual(new[]{second.Id,cleanupProbe.Id}) &&
+                    model.Notice==Loc.Get("Main_DeletedPreviewCleanupFailed"),
+                    "Preview cleanup failure silently changed or resurrected catalogue data.");
+            }
+            finally { services.FailPreview=false; }
+            model = Restart();
             window.ConnectionList.SelectedItem = model.Items.Single(t => t.Profile.Id == first.Id);
             Modal<ConnectionDialog>(Choose("EditItem"), d =>
             {
@@ -573,7 +567,7 @@ internal static class ShellSmoke
 
     private sealed class Probe : ICredentialStore, IPreviewCleanup
     {
-        public bool FailCredential, FailWrite;
+        public bool FailCredential, FailWrite, FailPreview;
         public int Reads, Writes;
         public List<Guid> CredentialCalls { get; } = [];
         public List<Guid> PreviewCalls { get; } = [];
@@ -595,6 +589,7 @@ internal static class ShellSmoke
         public Task DeletePreviewAsync(Guid id, CancellationToken cancellationToken = default)
         {
             PreviewCalls.Add(id);
+            if (FailPreview) throw new IOException();
             return Task.CompletedTask;
         }
     }

@@ -39,11 +39,11 @@ public partial class App : Application
         var smokeTest = first == "--smoke-test";
         // Stable English baseline for tests; localization smoke switches both live cultures.
         if (smokeTest) Loc.Apply(LanguagePreference.English);
-        string? screenshot = null, directory = null, selection = null;
+        string? directory = null, selection = null;
         SmokeScreenshots? screenshots = null;
         if (smokeTest)
         {
-            if (!SmokePaths.WaitForJobGate() || !SmokePaths.TryScreenshotOptions(e.Args, out screenshot, out directory, out selection) ||
+            if (!SmokePaths.WaitForJobGate() || !SmokePaths.TryScreenshotOptions(e.Args, out directory, out selection) ||
                 !SmokePaths.FixturesValid())
             { RejectSmoke(); return; }
             try { screenshots = new SmokeScreenshots(directory, selection); }
@@ -146,7 +146,7 @@ public partial class App : Application
                         RunSuite("TestPaths", SmokePaths.Run);
                         RunSuite("Icon", () => IconSmoke.Run(window));
                         RunSuite("SettingsTheme", () => SettingsThemeSmoke.Run(window, model, screenshots!));
-                        RunSuite("Shell", () => ShellSmoke.Run(window, model, screenshot, screenshots!));
+                        RunSuite("Shell", () => ShellSmoke.Run(window, model, screenshots!));
                         RunSuite("Viewer", () => ViewerSmoke.Run(window, model, screenshots!));
                         RunSuite("PreviewStorageCapture", PreviewSmoke.Run);
                         RunSuite("LocalDiagnostics", LocalDiagnosticsSmoke.Run);

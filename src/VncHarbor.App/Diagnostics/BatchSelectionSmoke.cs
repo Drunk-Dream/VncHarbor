@@ -94,40 +94,8 @@ internal static class BatchSelectionSmoke
             Require(box.IsChecked == expected && provider.ToggleState == (expected ? ToggleState.On : ToggleState.Off),
                 "Accessible checkbox toggle did not reach the batch state.");
         }
-        void Modal<T>(Action invoke, Action<T> interact) where T : Window
-        {
-            Exception? failure = null;
-            bool visited = false;
-            Console.WriteLine("Batch smoke: opening " + typeof(T).Name + ".");
-            var watch=System.Diagnostics.Stopwatch.StartNew();
-            var timer=new DispatcherTimer(DispatcherPriority.ContextIdle,window.Dispatcher)
-                { Interval=TimeSpan.FromMilliseconds(25) };
-            timer.Tick+=(_,_) =>
-            {
-                var visible=window.OwnedWindows.Cast<Window>().Where(d=>d.IsVisible).ToArray();
-                var dialog=visible.OfType<T>().FirstOrDefault();
-                if(dialog is null && visible.Length==0 && watch.Elapsed.TotalSeconds<5) return;
-                timer.Stop();
-                try
-                {
-                    Require(dialog is not null && visible.Length==1, "Exchange command did not open exactly its expected modal dialog.");
-                    visited=true;
-                    interact(dialog!);
-                }
-                catch(Exception ex){failure=ex;}
-                finally
-                {
-                    foreach(var child in visible)
-                        if(child.IsVisible) child.Close();
-                }
-            };
-            timer.Start();
-            try { invoke(); Sync(); }
-            finally { timer.Stop(); }
-            if (failure is not null) throw new InvalidOperationException("Exchange modal smoke failed.",failure);
-            Require(visited, "Exchange modal window was not visited.");
-            Console.WriteLine("Batch smoke: completed " + typeof(T).Name + ".");
-        }
+        void Modal<T>(Action invoke, Action<T> interact) where T : Window =>
+            SmokeModal.Run(window, invoke, interact, Sync, "Batch smoke");
         void ChooseMore(ContextMenu menu,string tag)
         {
             var choice = menu.Items.OfType<MenuItem>().Single(i => Equals(i.Tag,tag));

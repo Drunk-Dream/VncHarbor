@@ -85,15 +85,11 @@ public partial class MainWindow
         batchMenuModel = null;
     }
 
-    private static bool IsCurrentBatch(ShellViewModel model, IReadOnlyCollection<Guid> ids) =>
-        model.IsBatchMode && ids.Count != 0 && model.BatchIds.Count == ids.Count &&
-        ids.ToHashSet().SetEquals(model.BatchIds);
-
     private void BatchMenuModelChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (!BatchMenu.IsOpen || !ReferenceEquals(batchMenuModel, Model) ||
             batchMenuModel is not { } model || presentedBatchIds is not { } ids) return;
-        if (!IsCurrentBatch(model, ids))
+        if (!model.IsCurrentBatchTarget(ids))
         {
             presentedBatchModel = null;
             presentedBatchIds = null;
@@ -149,7 +145,7 @@ public partial class MainWindow
         model = targetModel!;
         ids = targetIds!;
         if (targetModel is not null && targetIds is not null && ReferenceEquals(Model, targetModel) &&
-            IsCurrentBatch(targetModel, targetIds)) return true;
+            targetModel.IsCurrentBatchTarget(targetIds)) return true;
         // Never silently apply a stale menu to a different selection.
         if (Model is { } current) current.ShowNotice(new MainMessage("Main_BatchChanged"));
         return false;
@@ -185,7 +181,7 @@ public partial class MainWindow
         if (!TakeBatchTarget(out var model, out var ids)) return;
         if (model.CheckBatchDelete(ids) is { } blocked) { model.ShowNotice(blocked); return; }
         if (!Confirm(Loc.Format("Main_BatchDeletePrompt", ids.Length))) return;
-        if (!ReferenceEquals(Model, model) || !IsCurrentBatch(model, ids))
+        if (!ReferenceEquals(Model, model) || !model.IsCurrentBatchTarget(ids))
         {
             model.ShowNotice(new MainMessage("Main_BatchChanged"));
             return;

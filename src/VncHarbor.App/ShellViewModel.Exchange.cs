@@ -77,30 +77,8 @@ internal sealed partial class ShellViewModel
         }
         if (count == 0) return null;
         var next = catalogue with { Groups = groups.ToArray(), Connections = profiles.ToArray() };
-        if (next.ValidationIssue() is { } invalid) return MainMessage.Validation(invalid);
-
-        try { json.Import(next, secrets); }
-        catch (CredentialSaveException ex)
-        {
-            diagnostics?.WriteOutcome(DiagnosticLevel.Warning, DiagnosticEvent.ConnectionWrite, DiagnosticStatus.Failed, ex);
-            readOnly = ex.ReloadRequired;
-            RefreshBatchState();
-            return json.CleanupPending && !readOnly
-                ? new MainMessage("Main_SaveCleanup", CleanupWarning)
-                : new MainMessage(ex.ReloadRequired ? "Main_SaveUnconfirmed" : "Main_CredentialUpdateFailed");
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            diagnostics?.WriteOutcome(DiagnosticLevel.Warning, DiagnosticEvent.ConnectionWrite, DiagnosticStatus.Failed, ex);
-            return json.CleanupPending ? new MainMessage("Main_SaveCleanup", CleanupWarning) : new MainMessage("Main_SaveFailed");
-        }
-
-        catalogue = next;
+        if (CommitCatalogue(next, () => json.Import(next, secrets), importing: true) is { } error) return error;
         importedCount = count;
-        diagnostics?.WriteOutcome(json.CleanupPending ? DiagnosticLevel.Warning : DiagnosticLevel.Info,
-            DiagnosticEvent.ConnectionWrite, json.CleanupPending ? DiagnosticStatus.Unavailable : DiagnosticStatus.Succeeded);
-        ShowNotice(json.CleanupPending ? CleanupWarning : null);
-        Rebuild();
         return null;
     }
 

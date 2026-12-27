@@ -107,7 +107,6 @@
   <data name="Main_PreviewCleared" xml:space="preserve"><value>预览已清除。</value></data>
   <data name="Main_PreviewClearFailed" xml:space="preserve"><value>无法清除本地预览，请检查文件权限后重试。</value></data>
   <data name="Main_CloseToDelete" xml:space="preserve"><value>请关闭 TigerVNC Viewer 后再删除此连接。</value></data>
-  <data name="Main_RemovePreviewFailed" xml:space="preserve"><value>无法删除本地预览。连接已保留，请重试删除。</value></data>
   <data name="Main_ConnectionKept" xml:space="preserve"><value>连接已保留。{0} 请重试删除。</value></data>
   <data name="Main_PreviewMode" xml:space="preserve"><value>预览模式下无法启动 Viewer。</value></data>
   <data name="Main_LastUsedFailed" xml:space="preserve"><value>Viewer 已打开，但无法保存最近使用时间。</value></data>
@@ -184,5 +183,5 @@
   <data name="Main_BatchChanged" xml:space="preserve"><value>所选连接已发生变化，请重新打开批量操作。</value></data>
   <data name="Main_BatchGroupUnavailable" xml:space="preserve"><value>目标分组已不可用。</value></data>
   <data name="Main_BatchCloseToDelete" xml:space="preserve"><value>请先关闭所选连接的 Viewer 窗口。</value></data>
-  <data name="Main_BatchPreviewCleanupFailed" xml:space="preserve"><value>连接已删除，但部分本地预览未能清除。</value></data>
+  <data name="Main_DeletedPreviewCleanupFailed" xml:space="preserve"><value>删除已完成，但部分本地预览未能清除。</value></data>
 </root>

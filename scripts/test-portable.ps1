@@ -57,8 +57,9 @@ function Start-Manager([int] $ExpectedExit, [string[]] $RequiredErrors = @()) {
 
 try {
     Expand-Archive -LiteralPath $ZipPath -DestinationPath $destination
+    $appHosts = @(Get-ChildItem -LiteralPath $destination -File -Filter '*.exe')
     if ((Test-Path -LiteralPath $data) -or !(Test-Path -LiteralPath $exe -PathType Leaf) -or
-        (Test-Path -LiteralPath (Join-Path $destination 'VncHarbor.App.exe'))) {
+        $appHosts.Count -ne 1 -or $appHosts[0].Name -cne 'VncHarbor.exe') {
         throw "Unexpected initial portable layout."
     }
     Start-Manager 0
@@ -73,9 +74,8 @@ try {
     }
     # The real, argument-free portable entry point must start in default mode
     # and exit on window close (already checked in Start-Manager 0). If a
-    # preference file exists, assert its effective defaults as in the former
-    # isolated --smoke-lifecycle fresh-start scenario. Absence also means
-    # defaults, covered by ApplicationSettings' unit tests.
+    # preference file exists, assert its effective defaults. Absence also
+    # means defaults, covered by ApplicationSettings' unit tests.
     $preferencesPath = Join-Path $data 'application.json'
     if (Test-Path -LiteralPath $preferencesPath) {
         $preferences = Get-Content -LiteralPath $preferencesPath -Raw | ConvertFrom-Json

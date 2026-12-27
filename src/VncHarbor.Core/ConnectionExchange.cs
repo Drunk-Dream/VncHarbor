@@ -264,7 +264,7 @@ public static class ConnectionExchange
     }
 
     public static bool IsValidName(string? text) => text is not null && WellFormed(text) &&
-        !string.IsNullOrWhiteSpace(text) && text == text.Trim() && !text.Any(char.IsControl);
+        Catalogue.ValidName(text);
 
     private static void ValidateMetadata(string name, string host, int port, string? group,
         string? username, int? quality, int? compression)

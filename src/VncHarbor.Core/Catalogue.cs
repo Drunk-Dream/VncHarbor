@@ -103,6 +103,6 @@ public sealed record Catalogue(int Version, IReadOnlyList<ConnectionGroup> Group
         return null;
     }
 
-    private static bool ValidName(string name) =>
+    internal static bool ValidName(string name) =>
         !string.IsNullOrWhiteSpace(name) && name == name.Trim() && !name.Any(char.IsControl);
 }
