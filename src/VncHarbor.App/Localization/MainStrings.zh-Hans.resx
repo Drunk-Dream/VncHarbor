@@ -28,13 +28,14 @@
   <data name="Main_Connection" xml:space="preserve"><value>连接</value></data>
   <data name="Main_Connections" xml:space="preserve"><value>连接列表</value></data>
   <data name="Main_Open" xml:space="preserve"><value>已打开</value></data>
-  <data name="Main_OpenAction" xml:space="preserve"><value>打开</value></data>
+  <data name="Main_Connect" xml:space="preserve"><value>连接</value></data>
+  <data name="Main_ActivateWindow" xml:space="preserve"><value>切换至窗口</value></data>
   <data name="Main_Manual" xml:space="preserve"><value>手动连接</value></data>
   <data name="Main_ManualTip" xml:space="preserve"><value>不使用已保存的密码打开，保留现有密码设置。</value></data>
-  <data name="Main_EditMenu" xml:space="preserve"><value>编辑或移动…</value></data>
-  <data name="Main_CopyMenu" xml:space="preserve"><value>复制连接…</value></data>
+  <data name="Main_EditMenu" xml:space="preserve"><value>编辑连接…</value></data>
+  <data name="Main_CopyMenu" xml:space="preserve"><value>创建副本…</value></data>
   <data name="Main_Favorite" xml:space="preserve"><value>收藏</value></data>
-  <data name="Main_Details" xml:space="preserve"><value>连接详情</value></data>
+  <data name="Main_Unfavorite" xml:space="preserve"><value>取消收藏</value></data>
   <data name="Main_CopyAddress" xml:space="preserve"><value>复制地址</value></data>
   <data name="Main_ClearPreview" xml:space="preserve"><value>清除预览</value></data>
   <data name="Main_DeleteConnection" xml:space="preserve"><value>删除连接…</value></data>

@@ -96,8 +96,14 @@ internal static class PreviewUiSmoke
 
             tileA = Tile(model,a.Id);
             window.ConnectionList.SelectedItem = tileA;
-            var clear = window.ConnectionList.ContextMenu!.Items.OfType<MenuItem>().Single(i => Equals(i.Tag,"ClearPreviewItem"));
-            clear.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent,clear));
+            using (var clear = ConnectionMenuSmoke.Open(window, tileA))
+            {
+                clear.Check(preview: true);
+                clear.Capture(screenshots, "menu-preview-en-light.png");
+                clear.Invoke("ClearPreviewItem");
+            }
+            using (var cleared = ConnectionMenuSmoke.Open(window, tileA))
+                cleared.Check(preview: false);
             Sync();
             Require(ReferenceEquals(model.Selected,tileA) && tileA.PreviewImage is null && tileA.PreviewTime is null &&
                 store.Load(a) is null && Tile(model,b.Id).PreviewTime == laterTime,

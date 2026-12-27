@@ -225,10 +225,13 @@ internal static class ShellSmoke
         }
 
         static void Press(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, button));
-        void Choose(string tag)
+        Action Choose(string tag)
         {
-            var item = window.ConnectionList.ContextMenu!.Items.OfType<MenuItem>().Single(i => Equals(i.Tag, tag));
-            item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent, item));
+            var target = (window.ConnectionList.SelectedItem as ConnectionTile)
+                ?? throw new InvalidOperationException("No selected context-menu target.");
+            // Open before scheduling Modal's inspection callback.
+            var menu = ConnectionMenuSmoke.Open(window, target);
+            return () => { using (menu) menu.Invoke(tag); };
         }
         void Modal<T>(Action open, Action<T> inspect) where T : Window
         {
@@ -358,7 +361,7 @@ internal static class ShellSmoke
             Require(first.Address == "[2001:db8::42]:6101" && first.Quality == 6, "Created profile");
             shell.Preferences.SetTheme(ShellViewModel.DarkTheme);
             window.ConnectionList.SelectedItem = model.Items.Single(t => t.Profile.Id == first.Id);
-            Modal<ConnectionDialog>(() => Choose("EditItem"), d =>
+            Modal<ConnectionDialog>(Choose("EditItem"), d =>
             {
                 Require(!d.Advanced.IsExpanded && Equals(d.Quality.SelectedItem, "6"), "Saved settings missing");
                 Require(d.Remember.IsChecked == true && Blank(d.SecretBox) && d.PasswordHint.Text.Contains("Leave blank"),
@@ -377,7 +380,7 @@ internal static class ShellSmoke
             });
             Require(model.Items.Single().Profile == first && services.CredentialCalls.Count == 0 && services.Writes == 2,
                 "Cancelled edit changed state");
-            Modal<ConnectionDialog>(() => Choose("EditItem"), d => Press(d.SaveButton));
+            Modal<ConnectionDialog>(Choose("EditItem"), d => Press(d.SaveButton));
             Require(model.Items.Single().Profile == first && services.CredentialCalls.Count == 0 && services.Writes == 2,
                 "Blank edit replaced a password");
             Modal<ConnectionDialog>(() => Press(window.NewButton), d =>
@@ -398,7 +401,7 @@ internal static class ShellSmoke
                     <= d.FormScroll.ActualHeight+1 && d.SaveButton.IsVisible && d.CancelButton.IsVisible,
                     "Small editor must keep advanced fields and actions reachable");
             });
-            Modal<ConnectionDialog>(() => Choose("DuplicateItem"), d =>
+            Modal<ConnectionDialog>(Choose("DuplicateItem"), d =>
             {
                 Require(d.Remember.IsChecked == false && !d.SecretBox.IsEnabled && Blank(d.SecretBox), "Copy retained credentials");
                 d.NameBox.Text = "Orchid";
@@ -415,10 +418,34 @@ internal static class ShellSmoke
             var second = model.Selected!.Profile;
             Require(!second.RememberPassword && second.CredentialId is null, "Copy saved a password");
             Require(second.Name == "Iris" && second.Id != first.Id && second.Host == first.Host, "Independent copy");
-            Choose("FavoriteItem");
+            string? copied = null;
+            window.CopyAddressOverride = value => copied = value;
+            try
+            {
+                using var copy = ConnectionMenuSmoke.Open(window, model.Selected!);
+                copy.Invoke("CopyAddressItem");
+                Require(copied == second.Address && model.Notice.Contains(Loc.Get("Main_Copied")),
+                    "Copy address did not use the selected synthetic endpoint.");
+            }
+            finally { window.CopyAddressOverride = null; }
+            model.DismissNotice.Execute(null);
+            using (var favorite = ConnectionMenuSmoke.Open(window, model.Selected!))
+            {
+                favorite.Check(preview: false);
+                favorite.Invoke("FavoriteItem");
+            }
             Require(model.Selected?.Profile.Id == second.Id && model.Selected.IsFavorite, "Favorite switched same-address selection");
+            using (var unfavorite = ConnectionMenuSmoke.Open(window, model.Selected!))
+            {
+                unfavorite.Check(preview: false);
+                unfavorite.Invoke("FavoriteItem");
+            }
+            Require(model.Selected?.Profile.Id == second.Id && !model.Selected.IsFavorite, "Unfavorite switched same-address selection or failed to persist");
+            // Keep the existing favorite persistence and later edit assertions meaningful.
+            using (var favoriteAgain = ConnectionMenuSmoke.Open(window, model.Selected!))
+                favoriteAgain.Invoke("FavoriteItem");
             shell.Preferences.SetTheme(ShellViewModel.LightTheme);
-            Modal<ConnectionDialog>(() => Choose("EditItem"), d =>
+            Modal<ConnectionDialog>(Choose("EditItem"), d =>
             {
                 d.Advanced.IsExpanded = true;
                 Shot(d, "14-edit-light.png");
@@ -451,7 +478,7 @@ internal static class ShellSmoke
             model = Restart();
             Require(model.Items.Single().Profile.Id == first.Id && model.Groups.Count == 0, "Deletion did not survive reload");
             window.ConnectionList.SelectedItem = model.Items.Single(t => t.Profile.Id == first.Id);
-            Modal<ConnectionDialog>(() => Choose("EditItem"), d =>
+            Modal<ConnectionDialog>(Choose("EditItem"), d =>
             {
                 Shot(d, "15-saved-light.png");
                 d.SecretBox.Password = Guid.NewGuid().ToString("N");
@@ -476,7 +503,7 @@ internal static class ShellSmoke
                 replaced.CredentialId != first.CredentialId && services.CredentialCalls.Last() == first.Id,
                 "Replacement did not retire the old credential");
             shell.Preferences.SetTheme(ShellViewModel.DarkTheme);
-            Modal<ConnectionDialog>(() => Choose("EditItem"), d =>
+            Modal<ConnectionDialog>(Choose("EditItem"), d =>
             {
                 d.PortBox.Text = "6102";
                 d.Remember.IsChecked = false;

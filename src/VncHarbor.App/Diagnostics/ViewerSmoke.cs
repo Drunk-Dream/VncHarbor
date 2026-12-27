@@ -154,19 +154,74 @@ internal static class ViewerSmoke
             window.DataContext = model;
             window.Adapt(window.Shell.ActualWidth);
             Sync();
-            Open(a.Id);
+            var tileA = model.Items.Single(t => t.Profile.Id == a.Id);
+            var tileManual = model.Items.Single(t => t.Profile.Id == manual.Id);
+            window.ConnectionList.SelectedItem = tileManual;
+            Sync();
+            shell.Preferences.SetTheme(ShellViewModel.LightTheme);
+            window.Width = 1070; window.Height = 680; Sync();
+            // The same popup is reused across connection types and should close on a changed target.
+            using (var closed = ConnectionMenuSmoke.Open(window, tileA, rightClick: true))
+            {
+                closed.Check(preview: false);
+                closed.Capture(screenshots, "menu-closed-en-light.png");
+                closed.CaptureCompositedIfAvailable(screenshots, "menu-closed-en-light-native.png");
+                // The actual menu is still open while the viewer changes to Starting.
+                _ = model.OpenAsync(tileA.Profile);
+                closed.Sync();
+                closed.Check(preview: false);
+                closed.Capture(screenshots, "menu-starting-en-light.png");
+            }
             Open(a.Id);
             Require(launches == 1 && model.Selected is { Session: ViewerState.Starting } selectedStarting && selectedStarting.State == Loc.Get("Main_Starting"), "Starting double click was not suppressed");
+            shell.Preferences.SetTheme(ShellViewModel.DarkTheme);
             Shot(window.Shell, "21-starting-dark");
-            var delete = window.ConnectionList.ContextMenu!.Items.OfType<MenuItem>()
-                .Single(i => Equals(i.Tag, "DeleteItem"));
-            delete.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent,delete));
+            shell.Preferences.SetTheme(ShellViewModel.LightTheme);
+            using (var starting = ConnectionMenuSmoke.Open(window, tileA))
+            {
+                starting.Check(preview: false);
+                // Deliberately bypass disabled UI to exercise the underlying deletion guard too.
+                var delete = starting.Item("DeleteItem");
+                delete.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent, delete));
+            }
             Require(model.Items.Any(t => t.Profile.Id == a.Id) && model.Notice.Contains("Close the TigerVNC Viewer") &&
                 services.State(a.Id) == ViewerState.Starting, "Starting connection deletion protection");
             model.DismissNotice.Execute(null);
             gate.SetResult();
             Wait(() => services.State(a.Id) == ViewerState.Open, "Password-only Viewer did not open");
             var first = children.Single();
+            window.Activate();
+            using (var opened = ConnectionMenuSmoke.Open(window, tileA))
+            {
+                opened.Check(preview: false);
+                opened.Capture(screenshots, "menu-open-en-light.png");
+                var delayed = opened.Item("CopyAddressItem");
+                window.ConnectionList.SelectedItem = tileManual;
+                opened.Sync();
+                Require(!opened.IsOpen, "Changing selection left a context menu pointed at an old row.");
+                string? wrongTarget = null;
+                window.CopyAddressOverride = value => wrongTarget = value;
+                try { delayed.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent, delayed)); }
+                finally { window.CopyAddressOverride = null; }
+                Require(wrongTarget is null && ReferenceEquals(model.Selected, tileManual),
+                    "A delayed leaf click was applied to a replacement selection.");
+            }
+            using (var unsaved = ConnectionMenuSmoke.Open(window, tileManual))
+            {
+                unsaved.Check(preview: false);
+            }
+            shell.Preferences.SetTheme(ShellViewModel.DarkTheme);
+            window.Width = 800; window.Height = 570; Sync();
+            Loc.Apply(LanguagePreference.SimplifiedChinese);
+            model.ChangeView.Execute(ShellViewModel.ListMode); Sync();
+            using (var chinese = ConnectionMenuSmoke.Open(window, tileManual, rightClick: true))
+            {
+                chinese.Check(preview: false);
+                chinese.Capture(screenshots, "menu-closed-zh-dark.png");
+            }
+            ConnectionMenuSmoke.CheckDetachedDpi(model, tileManual);
+            Loc.Apply(LanguagePreference.English);
+            model.ChangeView.Execute(ShellViewModel.CardMode); Sync();
             model.RemoveAsync(model.Items.Single(t => t.Profile.Id == a.Id).Profile).GetAwaiter().GetResult();
             Require(model.Items.Any(t => t.Profile.Id == a.Id && t.Profile.CredentialId == a.CredentialId) &&
                 !first.HasExited && model.Notice.Contains("Close the TigerVNC Viewer") &&
@@ -178,7 +233,11 @@ internal static class ViewerSmoke
             ShowWindowAsync(hwnd, 6);
             Wait(() => IsIconic(hwnd), "Minimize failed");
             window.Activate();
-            Open(a.Id);
+            using (var activateMenu = ConnectionMenuSmoke.Open(window, model.Items.Single(t => t.Profile.Id == a.Id)))
+            {
+                activateMenu.Check(preview: false);
+                activateMenu.Invoke("OpenItem");
+            }
             Wait(() => !IsIconic(hwnd), "Existing Viewer was not restored");
             Require(launches == 1, "Restore created a second Viewer");
             var foreground = GetForegroundWindow() == hwnd;
@@ -197,7 +256,11 @@ internal static class ViewerSmoke
             Wait(() => services.State(b.Id) == ViewerState.Closed, "Close did not release session");
             // One-shot manual authentication does not change the saved profile or vault.
             var saved = model.Items.Single(t => t.Profile.Id == b.Id).Profile;
-            model.OpenAsync(saved, manual: true).GetAwaiter().GetResult();
+            using (var manualMenu = ConnectionMenuSmoke.Open(window, model.Items.Single(t => t.Profile.Id == b.Id)))
+            {
+                manualMenu.Check(preview: false);
+                manualMenu.Invoke("ManualConnectItem");
+            }
             Wait(() => services.State(b.Id) == ViewerState.Open, "One-shot manual Viewer did not open");
             var manualChild = children.Last();
             using (var retained = vault.ReadPassword(saved))

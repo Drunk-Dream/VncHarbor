@@ -108,21 +108,40 @@
             <TextBlock Text="{loc:Text Main_Connection}" Style="{StaticResource Caption}"/>
           </DockPanel>
           <ListBox Grid.Row="1" x:Name="ConnectionList" Style="{StaticResource Catalogue}" ItemsSource="{Binding Items}"
-                   SelectedItem="{Binding Selected, Mode=TwoWay}" AutomationProperties.Name="{loc:Text Main_Connections}" ContextMenuOpening="BeforeDetailsMenu" ScrollViewer.ScrollChanged="OnListScrollChanged"
+                   SelectedItem="{Binding Selected, Mode=TwoWay}" AutomationProperties.Name="{loc:Text Main_Connections}" ContextMenuOpening="BeforeConnectionMenu" SelectionChanged="ConnectionSelectionChanged" ScrollViewer.ScrollChanged="OnListScrollChanged"
                    PreviewMouseRightButtonDown="SelectUnderPointer" MouseDoubleClick="OpenRow" PreviewKeyDown="RowKey">
-            <ListBox.ContextMenu><ContextMenu Style="{StaticResource MenuSurface}">
-              <MenuItem x:Name="OpenItem" Header="{loc:Text Main_OpenAction}" Click="OpenSelected" Tag="OpenItem"/>
-              <MenuItem x:Name="ManualConnectItem" Header="{loc:Text Main_Manual}" Click="OpenManual"
-                        ToolTip="{loc:Text Main_ManualTip}"
-                        ToolTipService.ShowOnDisabled="True" Tag="ManualConnectItem"/>
-              <MenuItem x:Name="EditItem" Header="{loc:Text Main_EditMenu}" Click="EditSelected" Tag="EditItem"/>
-              <MenuItem x:Name="DuplicateItem" Header="{loc:Text Main_CopyMenu}" Click="DuplicateSelected" Tag="DuplicateItem"/>
-              <MenuItem Header="{loc:Text Main_Favorite}" x:Name="FavoriteItem" IsCheckable="True" Click="ToggleFavorite" Tag="FavoriteItem"/>
-              <MenuItem x:Name="DetailsItem" Header="{loc:Text Main_Details}" Click="ShowDetails" Tag="DetailsItem"/>
-              <MenuItem x:Name="CopyAddressItem" Header="{loc:Text Main_CopyAddress}" Click="CopyAddress" Tag="CopyAddressItem"/>
-              <MenuItem x:Name="ClearPreviewItem" Header="{loc:Text Main_ClearPreview}" Click="ClearSelectedPreview" Tag="ClearPreviewItem"/>
-              <MenuItem x:Name="DeleteItem" Header="{loc:Text Main_DeleteConnection}" Click="DeleteSelected" Tag="DeleteItem"/>
-            </ContextMenu></ListBox.ContextMenu>
+            <ListBox.ContextMenu>
+              <ContextMenu x:Name="ConnectionMenu" Style="{StaticResource ConnectionMenuSurface}"
+                           Opened="ConnectionMenuOpened" Closed="ConnectionMenuClosed">
+                <MenuItem x:Name="OpenItem" Header="{loc:Text Main_Connect}" Click="OpenSelected" Tag="OpenItem" InputGestureText="Enter">
+                  <MenuItem.Icon><Path Style="{StaticResource LineIcon}" Data="{StaticResource DesktopIcon}"/></MenuItem.Icon>
+                </MenuItem>
+                <MenuItem x:Name="ManualConnectItem" Header="{loc:Text Main_Manual}" Click="OpenManual"
+                          ToolTip="{loc:Text Main_ManualTip}" Tag="ManualConnectItem">
+                  <MenuItem.Icon><Path Style="{StaticResource LineIcon}" Data="{StaticResource KeyIcon}"/></MenuItem.Icon>
+                </MenuItem>
+                <Separator Style="{StaticResource ConnectionMenuSeparator}"/>
+                <MenuItem x:Name="EditItem" Header="{loc:Text Main_EditMenu}" Click="EditSelected" Tag="EditItem" InputGestureText="F2">
+                  <MenuItem.Icon><Path Style="{StaticResource LineIcon}" Data="{StaticResource EditIcon}"/></MenuItem.Icon>
+                </MenuItem>
+                <MenuItem x:Name="FavoriteItem" Header="{loc:Text Main_Favorite}" Click="ToggleFavorite" Tag="FavoriteItem">
+                  <MenuItem.Icon><Path Style="{StaticResource LineIcon}" Data="{StaticResource FavoriteIcon}"/></MenuItem.Icon>
+                </MenuItem>
+                <MenuItem x:Name="CopyAddressItem" Header="{loc:Text Main_CopyAddress}" Click="CopyAddress" Tag="CopyAddressItem">
+                  <MenuItem.Icon><Path Style="{StaticResource LineIcon}" Data="{StaticResource CopyIcon}"/></MenuItem.Icon>
+                </MenuItem>
+                <MenuItem x:Name="DuplicateItem" Header="{loc:Text Main_CopyMenu}" Click="DuplicateSelected" Tag="DuplicateItem">
+                  <MenuItem.Icon><Path Style="{StaticResource LineIcon}" Data="{StaticResource DuplicateIcon}"/></MenuItem.Icon>
+                </MenuItem>
+                <Separator Style="{StaticResource ConnectionMenuSeparator}"/>
+                <MenuItem x:Name="ClearPreviewItem" Header="{loc:Text Main_ClearPreview}" Click="ClearSelectedPreview" Tag="ClearPreviewItem">
+                  <MenuItem.Icon><Path Style="{StaticResource LineIcon}" Data="{StaticResource ClearPreviewIcon}"/></MenuItem.Icon>
+                </MenuItem>
+                <MenuItem x:Name="DeleteItem" Header="{loc:Text Main_DeleteConnection}" Click="DeleteSelected" Tag="DeleteItem" InputGestureText="Delete" ToolTipService.ShowOnDisabled="True">
+                  <MenuItem.Icon><Path Style="{StaticResource LineIcon}" Data="{StaticResource DeleteIcon}"/></MenuItem.Icon>
+                </MenuItem>
+              </ContextMenu>
+            </ListBox.ContextMenu>
           </ListBox>
         </Grid>
         <StackPanel Visibility="{Binding IsEmpty,Converter={StaticResource BoolToVisibility}}" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="14">
