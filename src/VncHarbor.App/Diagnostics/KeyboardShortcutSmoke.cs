@@ -356,6 +356,24 @@ internal static class KeyboardShortcutSmoke
                 Console.WriteLine("Keyboard shortcut smoke: physical Shift+F10 opened the actual focused-row WPF popup.");
             }
 
+            model.BeginBatch();model.ToggleBatch(rows[0].Profile.Id);model.ToggleBatch(rows[2].Profile.Id);Sync();
+            if (TryPhysical(window,Row(rows[2]),[0x10,0x79],()=>window.BatchMenu is {IsOpen:true,IsVisible:true},
+                "native selected batch Shift+F10",Sync,WaitFor))
+            {
+                Require(!window.ConnectionMenu.IsOpen && model.BatchIds.ToHashSet().SetEquals(new[]{rows[0].Profile.Id,rows[2].Profile.Id}),
+                    "Native selected-row context menu did not retain exact batch set.");
+                window.BatchMenu.IsOpen=false;Sync();
+            }
+            if (TryPhysical(window,Row(rows[1]),[0x10,0x79],()=>window.ConnectionMenu is {IsOpen:true,IsVisible:true},
+                "native unselected batch Shift+F10",Sync,WaitFor))
+            {
+                Require(!window.BatchMenu.IsOpen && ReferenceEquals(model.Selected,rows[1]) &&
+                    model.BatchIds.ToHashSet().SetEquals(new[]{rows[0].Profile.Id,rows[2].Profile.Id}),
+                    "Native unselected context menu changed batch set or target.");
+                window.ConnectionMenu.IsOpen=false;Sync();
+            }
+            model.ExitBatch();Sync();
+
             // The same destruction path succeeds only after explicit confirmation.
             Select(rows[0]);
             confirm=true;
@@ -368,6 +386,7 @@ internal static class KeyboardShortcutSmoke
         }
         finally
         {
+            window.BatchMenu.IsOpen=false;
             if (window.MoreButton.ContextMenu is { } more) more.IsOpen=false;
             if (window.GroupItems.ContextMenu is { } group) group.IsOpen=false;
             if (window.ConnectionList.ContextMenu is { } context) context.IsOpen=false;

@@ -192,10 +192,32 @@ internal static class ViewerSmoke
             }
             Require(model.Items.Any(t => t.Profile.Id == a.Id) && model.Notice.Contains("Close the TigerVNC Viewer") &&
                 services.State(a.Id) == ViewerState.Starting, "Starting connection deletion protection");
+            model.BeginBatch();model.ToggleBatch(a.Id);model.ToggleBatch(manual.Id);Sync();
+            window.BatchActionsButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent,window.BatchActionsButton));Sync();
+            Require(window.BatchMenu.IsOpen && !window.BatchDeleteItem.IsEnabled && !model.CanDeleteBatch &&
+                !string.IsNullOrWhiteSpace(model.BatchDeleteReason) && Equals(window.BatchDeleteItem.ToolTip,model.BatchDeleteReason),"Starting selected Viewer did not disable whole batch deletion.");
+            screenshots.Capture(window.BatchMenu,"batch-actions-starting-disabled-en-light.png",SmokeScreenshots.Kind.Menu);
+            window.BatchMenu.IsOpen=false;model.ExitBatch();Sync();
             model.DismissNotice.Execute(null);
             gate.SetResult();
             Wait(() => services.State(a.Id) == ViewerState.Open, "Password-only Viewer did not open");
             var first = children.Single();
+            model.BeginBatch();model.ToggleBatch(a.Id);model.ToggleBatch(manual.Id);Sync();
+            window.Activate();Sync();
+            window.BatchActionsButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent,window.BatchActionsButton));Sync();
+            Require(window.BatchMenu.IsOpen && !window.BatchDeleteItem.IsEnabled && !model.CanDeleteBatch &&
+                !string.IsNullOrWhiteSpace(model.BatchDeleteReason) && Equals(window.BatchDeleteItem.ToolTip,model.BatchDeleteReason),"Open selected Viewer did not disable whole batch deletion.");
+            int blockedConfirm=0;var originalConfirm=window.ConfirmOverride;
+            window.ConfirmOverride=_=>{blockedConfirm++;return true;};
+            try
+            {
+                window.BatchMenu.IsOpen=false;
+                window.BatchDeleteItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent,window.BatchDeleteItem));Sync();
+                Require(blockedConfirm==0 && model.Items.Count==profiles.Length && !first.HasExited &&
+                    OpenPersisted(a.Id).CredentialId==a.CredentialId && OpenPersisted(manual.Id).Id==manual.Id,
+                    "Disabled batch Delete bypassed guard or removed a closed subset.");
+            }
+            finally {window.ConfirmOverride=originalConfirm;model.ExitBatch();Sync();}
             window.Activate();
             using (var opened = ConnectionMenuSmoke.Open(window, tileA))
             {

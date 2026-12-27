@@ -346,6 +346,9 @@
   <!-- Connection actions use line icons, unlike the checked sort-choice menu. -->
   <Geometry x:Key="KeyIcon">M1.5,6.5 A4,4 0 1 1 9,8.5 L15,14.5 M11.5,11 L13.5,9 M13.5,13 L15.5,11 M5,4.5 L5.05,4.5</Geometry>
   <Geometry x:Key="EditIcon">M2,11.5 L2,15 L5.5,15 L14,6.5 L10.5,3 Z M10.5,3 L12,1.5 Q13,0.5 14,1.5 L15.5,3 Q16.5,4 15.5,5 L14,6.5 M3.5,10 L7,13.5</Geometry>
+  <Geometry x:Key="MoveGroupIcon">M1.5,4 V14 H14.5 V6 H8 L6,4 Z M3,9 H10 M7.5,6.5 L10,9 L7.5,11.5</Geometry>
+  <Geometry x:Key="UnfavoriteIcon">M8,1.5 L10.6,6 L15.5,6.7 L11.9,10.2 L12.8,15.2 L8,12.8 L3.2,15.2 L4.1,10.2 L0.5,6.7 L5.4,6 Z M2,14 L14,2</Geometry>
+  <Geometry x:Key="DownChevronIcon">M1,1 L5,5 L9,1</Geometry>
   <Geometry x:Key="FavoriteIcon">M8,1.5 L10.6,6 L15.5,6.7 L11.9,10.2 L12.8,15.2 L8,12.8 L3.2,15.2 L4.1,10.2 L0.5,6.7 L5.4,6 Z</Geometry>
   <Geometry x:Key="CopyIcon">M5,5 H14.5 V15 H5 Z M2,11 V2 H11</Geometry>
   <Geometry x:Key="DuplicateIcon">M5,5 H15 V15 H5 Z M2,11 V2 H11 M10,7.5 V12.5 M7.5,10 H12.5</Geometry>
@@ -358,7 +361,7 @@
       <Border x:Name="Highlight" Background="Transparent" BorderBrush="Transparent" BorderThickness="1"
               Padding="8,4" CornerRadius="{StaticResource ControlRadius}" SnapsToDevicePixels="True">
         <Grid>
-          <Grid.ColumnDefinitions><ColumnDefinition Width="20"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <Grid.ColumnDefinitions><ColumnDefinition x:Name="IconLane" Width="20"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
           <ContentPresenter ContentSource="Icon" VerticalAlignment="Center" HorizontalAlignment="Center"/>
           <ContentPresenter x:Name="ActionLabel" Grid.Column="1" ContentSource="Header" Margin="8,0,0,0"
                             VerticalAlignment="Center" RecognizesAccessKey="True"/>
@@ -368,11 +371,51 @@
       </Border>
       <ControlTemplate.Triggers>
         <Trigger Property="InputGestureText" Value=""><Setter TargetName="Gesture" Property="Visibility" Value="Collapsed"/></Trigger>
+        <Trigger Property="Icon" Value="{x:Null}"><Setter TargetName="IconLane" Property="Width" Value="0"/><Setter TargetName="ActionLabel" Property="Margin" Value="0"/></Trigger>
         <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Highlight" Property="Background" Value="{DynamicResource HoverFill}"/></Trigger>
         <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Highlight" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
         <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Highlight" Property="Opacity" Value=".55"/></Trigger>
       </ControlTemplate.Triggers>
     </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <!-- A single native MenuItem submenu for choosing a group, with the same palette and density as leaf actions. -->
+  <Style x:Key="BatchMoveMenuChoice" TargetType="MenuItem" BasedOn="{StaticResource ConnectionMenuChoice}">
+    <Setter Property="ItemContainerStyle" Value="{StaticResource ConnectionMenuChoice}"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="MenuItem">
+      <Grid>
+        <Border x:Name="Highlight" Background="Transparent" BorderBrush="Transparent" BorderThickness="1"
+                Padding="8,4" CornerRadius="{StaticResource ControlRadius}" SnapsToDevicePixels="True">
+          <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="20"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <ContentPresenter ContentSource="Icon" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+            <ContentPresenter Grid.Column="1" ContentSource="Header" Margin="8,0,0,0"
+                              VerticalAlignment="Center" RecognizesAccessKey="True"/>
+            <Path Grid.Column="2" Style="{StaticResource LineIcon}" Width="5" Height="9" Data="M1,1 L5,5 L1,9"
+                  Margin="16,0,3,0" VerticalAlignment="Center"/>
+          </Grid>
+        </Border>
+        <Popup x:Name="PART_Popup" Placement="Right" IsOpen="{TemplateBinding IsSubmenuOpen}"
+               PlacementTarget="{Binding ElementName=Highlight}" AllowsTransparency="True" Focusable="False">
+          <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Outline}" BorderThickness="1"
+                  CornerRadius="{StaticResource CardRadius}" Padding="4" MinWidth="168" MaxWidth="340">
+            <ScrollViewer MaxHeight="420" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+              <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle" KeyboardNavigation.TabNavigation="Cycle"/>
+            </ScrollViewer>
+          </Border>
+        </Popup>
+      </Grid>
+      <ControlTemplate.Triggers>
+        <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Highlight" Property="Background" Value="{DynamicResource HoverFill}"/></Trigger>
+        <Trigger Property="IsSubmenuOpen" Value="True"><Setter TargetName="Highlight" Property="Background" Value="{DynamicResource HoverFill}"/></Trigger>
+        <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Highlight" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+        <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Highlight" Property="Opacity" Value=".55"/></Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style x:Key="BatchDestinationChoice" TargetType="MenuItem" BasedOn="{StaticResource ConnectionMenuChoice}">
+    <Setter Property="HeaderTemplate"><Setter.Value><DataTemplate>
+      <TextBlock Text="{Binding}" MaxWidth="280" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+    </DataTemplate></Setter.Value></Setter>
   </Style>
   <Style x:Key="ConnectionMenuSeparator" TargetType="Separator">
     <Setter Property="Margin" Value="7,3"/>
