@@ -28,13 +28,14 @@
   <data name="Main_Connection" xml:space="preserve"><value>Connection</value></data>
   <data name="Main_Connections" xml:space="preserve"><value>Connections</value></data>
   <data name="Main_Open" xml:space="preserve"><value>Open</value></data>
-  <data name="Main_OpenAction" xml:space="preserve"><value>Open</value></data>
+  <data name="Main_Connect" xml:space="preserve"><value>Connect</value></data>
+  <data name="Main_ActivateWindow" xml:space="preserve"><value>Activate window</value></data>
   <data name="Main_Manual" xml:space="preserve"><value>Connect manually</value></data>
   <data name="Main_ManualTip" xml:space="preserve"><value>Open without the saved password; keep the current password settings.</value></data>
-  <data name="Main_EditMenu" xml:space="preserve"><value>Edit or move…</value></data>
-  <data name="Main_CopyMenu" xml:space="preserve"><value>Copy connection…</value></data>
+  <data name="Main_EditMenu" xml:space="preserve"><value>Edit connection…</value></data>
+  <data name="Main_CopyMenu" xml:space="preserve"><value>Create duplicate…</value></data>
   <data name="Main_Favorite" xml:space="preserve"><value>Favorite</value></data>
-  <data name="Main_Details" xml:space="preserve"><value>Connection details</value></data>
+  <data name="Main_Unfavorite" xml:space="preserve"><value>Unfavorite</value></data>
   <data name="Main_CopyAddress" xml:space="preserve"><value>Copy address</value></data>
   <data name="Main_ClearPreview" xml:space="preserve"><value>Clear preview</value></data>
   <data name="Main_DeleteConnection" xml:space="preserve"><value>Delete connection…</value></data>

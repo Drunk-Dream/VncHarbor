@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.ComponentModel;
 
 namespace VncHarbor.App;
 
@@ -16,12 +17,13 @@ public partial class MainWindow : Window
         InitializeComponent();
         NativeWindowTheme.Attach(this);
         Loc.LanguageChanged += OnLanguageChanged;
-        Closed += (_, _) => Loc.LanguageChanged -= OnLanguageChanged;
+        Closed += (_, _) => { Loc.LanguageChanged -= OnLanguageChanged; DetachMenuTile(); };
     }
 
     private void OnLanguageChanged(object? sender, EventArgs e)
     {
         Model?.RefreshLanguage();
+        if (menuTile is not null) RefreshConnectionMenu(menuTile);
         Adapt(Shell.ActualWidth);
     }
 
@@ -131,17 +133,93 @@ public partial class MainWindow : Window
         if (e.OriginalSource is ScrollViewer scroll)
             TableHead.Margin = new Thickness(11,0,11 + (scroll.ComputedVerticalScrollBarVisibility == Visibility.Visible ? (scroll.Template?.FindName("PART_VerticalScrollBar",scroll) is ScrollBar bar ? bar.ActualWidth : 14) : 0),6);
     }
-    private void BeforeDetailsMenu(object sender, ContextMenuEventArgs e)
+    private ConnectionTile? menuTile;
+
+    private void BeforeConnectionMenu(object sender, ContextMenuEventArgs e)
     {
-        if (Model?.Selected is not { } item || (e.CursorLeft >= 0 &&
-            e.OriginalSource is DependencyObject source && ItemsControl.ContainerFromElement(ConnectionList, source) is null))
+        ListBoxItem? row;
+        if (e.CursorLeft >= 0)
+        {
+            // Opening on a scrollbar or the empty catalogue background must
+            // never expose actions for an unrelated, previously selected row.
+            row = e.OriginalSource is DependencyObject source
+                ? ItemsControl.ContainerFromElement(ConnectionList, source) as ListBoxItem : null;
+            if (row?.DataContext is not ConnectionTile) { e.Handled = true; return; }
+            row.IsSelected = true;
+            row.Focus();
+        }
+        else
+        {
+            // A keyboard context menu belongs to the focused row. The
+            // ListBox itself may also own focus with an existing selection.
+            var focused = Keyboard.FocusedElement;
+            row = focused is DependencyObject target
+                ? ItemsControl.ContainerFromElement(ConnectionList, target) as ListBoxItem : null;
+            if (row?.DataContext is ConnectionTile) row.IsSelected = true;
+            else if (!ReferenceEquals(focused, ConnectionList)) { e.Handled = true; return; }
+        }
+
+        if (ConnectionList.SelectedItem is not ConnectionTile tile || Model?.Selected != tile)
         {
             e.Handled = true;
             return;
         }
-        FavoriteItem.IsChecked = item.IsFavorite;
-        ManualConnectItem.IsEnabled = item.Session == ViewerState.Closed;
-        ClearPreviewItem.IsEnabled = Model!.CanClearPreview;
+        RefreshConnectionMenu(tile);
+    }
+
+    private void ConnectionMenuOpened(object sender, RoutedEventArgs e)
+    {
+        if (Model?.Selected is not { } tile)
+        {
+            ConnectionMenu.IsOpen = false;
+            return;
+        }
+        DetachMenuTile();
+        menuTile = tile;
+        tile.PropertyChanged += ConnectionMenuTileChanged;
+        RefreshConnectionMenu(tile);
+    }
+
+    private void ConnectionMenuClosed(object sender, RoutedEventArgs e) => DetachMenuTile();
+
+    private void DetachMenuTile()
+    {
+        if (menuTile is not null) menuTile.PropertyChanged -= ConnectionMenuTileChanged;
+        menuTile = null;
+    }
+
+    private void ConnectionSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        // A refresh can replace the selected tile while a menu is open. Close
+        // instead of silently retargeting the user's already-visible actions.
+        if (ConnectionMenu?.IsOpen == true && !ReferenceEquals(ConnectionList.SelectedItem, menuTile))
+            ConnectionMenu.IsOpen = false;
+    }
+
+    private void ConnectionMenuTileChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (menuTile is not null && e.PropertyName is nameof(ConnectionTile.State) or nameof(ConnectionTile.PreviewImage))
+            RefreshConnectionMenu(menuTile);
+    }
+
+    private void RefreshConnectionMenu(ConnectionTile tile)
+    {
+        OpenItem.Header = Loc.Get(tile.Session switch
+        {
+            ViewerState.Open => "Main_ActivateWindow",
+            ViewerState.Starting => "Main_Starting",
+            _ => "Main_Connect"
+        });
+        OpenItem.IsEnabled = tile.Session != ViewerState.Starting;
+        ManualConnectItem.Visibility = tile.Session == ViewerState.Closed && tile.Profile.RememberPassword
+            ? Visibility.Visible : Visibility.Collapsed;
+        FavoriteItem.Header = Loc.Get(tile.IsFavorite ? "Main_Unfavorite" : "Main_Favorite");
+        // The existing catalogue transaction rejects writes while starting.
+        FavoriteItem.IsEnabled = tile.Session != ViewerState.Starting;
+        ClearPreviewItem.Visibility = Model?.CanClearPreview == true && tile.PreviewImage is not null
+            ? Visibility.Visible : Visibility.Collapsed;
+        DeleteItem.IsEnabled = tile.Session == ViewerState.Closed;
+        DeleteItem.ToolTip = DeleteItem.IsEnabled ? null : Loc.Get("Main_CloseToDelete");
     }
 
     private void NewConnection(object sender, RoutedEventArgs e)
@@ -190,7 +268,8 @@ public partial class MainWindow : Window
 
     private async void OpenManual(object sender, RoutedEventArgs e)
     {
-        if (Model is { Selected: { } tile } model) await model.OpenAsync(tile.Profile, manual:true);
+        if (Model is { Selected: { } tile } model && tile.Session == ViewerState.Closed && tile.Profile.RememberPassword)
+            await model.OpenAsync(tile.Profile, manual:true);
     }
 
     private void RowKey(object sender, KeyEventArgs e)
@@ -250,13 +329,10 @@ public partial class MainWindow : Window
 
     private void ClearSelectedPreview(object sender, RoutedEventArgs e)
     {
-        if (Model is { Selected: { } tile } model) model.ClearPreview(tile.Profile);
+        if (Model is { Selected: { } tile } model && model.CanClearPreview && tile.PreviewImage is not null)
+            model.ClearPreview(tile.Profile);
     }
 
-    private void ShowDetails(object sender, RoutedEventArgs e)
-    {
-        if (Model?.Selected is { } item) Model.ShowLocalizedNotice(() => item.Details);
-    }
     private void CopyAddress(object sender, RoutedEventArgs e)
     {
         if (Model?.Selected is not { } item) return;
