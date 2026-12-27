@@ -276,7 +276,7 @@ internal sealed class ManagedViewer(string directory, HttpClient? transport = nu
                 using var sha1 = release.Algorithm == "SHA1" ? IncrementalHash.CreateHash(HashAlgorithmName.SHA1) : null;
                 byte[] buffer = new byte[65536];
                 long total = 0;
-                int read;
+                int read, reported = -1;
                 while ((read = await input.ReadAsync(buffer, token)) != 0)
                 {
                     total += read;
@@ -284,7 +284,11 @@ internal sealed class ManagedViewer(string directory, HttpClient? transport = nu
                     hash.AppendData(buffer,0,read);
                     sha1?.AppendData(buffer,0,read);
                     await output.WriteAsync(buffer.AsMemory(0,read), token);
-                    if (length > 0) progress?.Report(Math.Min(0.99, (double)total / length.Value));
+                    if (length > 0)
+                    {
+                        int percent = Math.Min(99, (int)(100.0 * total / length.Value));
+                        if (percent != reported) { reported = percent; progress?.Report(percent / 100.0); }
+                    }
                 }
                 output.Flush(true);
                 localSha256 = Convert.ToHexString(hash.GetHashAndReset());
@@ -341,7 +345,11 @@ internal sealed class ManagedViewer(string directory, HttpClient? transport = nu
             var marker = Current + "." + Guid.NewGuid().ToString("N");
             try
             {
-                File.WriteAllLines(marker,new[] { version.ToString(),localSha256 });
+                using (var stream = new FileStream(marker, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    stream.Write(Encoding.UTF8.GetBytes(version + Environment.NewLine + localSha256 + Environment.NewLine));
+                    stream.Flush(true);
+                }
                 File.Move(marker, Current,true);
             }
             finally { File.Delete(marker); }
@@ -376,7 +384,7 @@ internal sealed class ManagedViewer(string directory, HttpClient? transport = nu
         throw new InvalidDataException("Too many Viewer download redirects.");
     }
 
-    public void Remove()
+    public void Remove(Action? beforeDelete = null)
     {
         if (!gate.Wait(0)) throw new InvalidOperationException("Wait for the download to finish before removing Viewer.");
         try
@@ -404,6 +412,7 @@ internal sealed class ManagedViewer(string directory, HttpClient? transport = nu
             // Check ordinary file-sharing locks before any deletion as well.
             foreach (var file in files.Concat(pending))
                 using (File.Open(file,FileMode.Open,FileAccess.Read,FileShare.None)) { }
+            beforeDelete?.Invoke();
             // OS image mappings also prevent deleting a running executable.
             // Delete only the exact managed executable; never recurse into folders.
             foreach (var file in files.OrderBy(f => StringComparer.OrdinalIgnoreCase.Equals(f, InstalledPath)))

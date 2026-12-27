@@ -1,53 +1,81 @@
 <UserControl x:Class="VncHarbor.App.ViewerSettingsPage"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-      <ScrollViewer x:Name="SettingsScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-        <StackPanel>
-          <TextBlock Text="Viewer installation" FontWeight="SemiBold" FontSize="{StaticResource TileTitleSize}"/>
-          <TextBlock Text="Detect from PATH, Scoop or installed locations, or browse to a local Viewer you trust."
-                     Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,4,0,12"/>
-          <DockPanel>
-            <Button x:Name="BrowseButton" DockPanel.Dock="Right" Content="Browse…" Click="Browse"
-                    Style="{StaticResource CommandButton}" Margin="8,0,0,0"/>
-            <TextBox x:Name="Location" Style="{StaticResource Field}" IsReadOnly="True" AutomationProperties.Name="Viewer path"
-                     ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
-          </DockPanel>
-          <TextBlock x:Name="Feedback" TextWrapping="Wrap" Margin="0,8,0,0" AutomationProperties.LiveSetting="Polite"/>
+  <ScrollViewer x:Name="SettingsScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+    <StackPanel Margin="0,0,4,0">
+      <TextBlock Text="Viewer selection" FontWeight="SemiBold" FontSize="{StaticResource TileTitleSize}"/>
+      <Grid x:Name="SourceRow" Margin="0,12,0,0">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+        <StackPanel x:Name="SourceDescription" Margin="0,0,12,0" VerticalAlignment="Center">
+          <TextBlock Text="Viewer source" FontWeight="SemiBold"/>
+          <TextBlock Text="Used when opening new connections." Style="{StaticResource Caption}" TextWrapping="Wrap" TextTrimming="None" Margin="0,4,0,0"/>
+        </StackPanel>
+        <ComboBox x:Name="ModeBox" Grid.Column="1" Width="158" VerticalAlignment="Center" Style="{StaticResource Picker}"
+                  AutomationProperties.Name="Viewer source" SelectionChanged="ModeChanged">
+          <ComboBoxItem Content="Automatic" Tag="Automatic"/>
+          <ComboBoxItem Content="Manual path" Tag="Manual"/>
+          <ComboBoxItem Content="Managed" Tag="Managed"/>
+        </ComboBox>
+      </Grid>
+      <Grid x:Name="EffectiveRow" Margin="0,12,0,0">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+        <StackPanel x:Name="EffectiveDescription" VerticalAlignment="Center" Margin="0,0,12,0">
+          <TextBlock x:Name="EffectiveStatus" Text="Checking Viewer…" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+          <TextBlock x:Name="Location" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis" Margin="0,4,0,0"
+                     ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" AutomationProperties.Name="Effective Viewer path"/>
+        </StackPanel>
+        <Button x:Name="BrowseButton" Grid.Column="1" Content="Browse…" Click="Browse"
+                Style="{StaticResource SecondaryButton}" VerticalAlignment="Center"
+                ToolTip="Choose a trusted local TigerVNC executable" AutomationProperties.Name="Browse for manual Viewer"/>
+      </Grid>
+      <TextBlock x:Name="Feedback" Visibility="Collapsed" Foreground="{DynamicResource ErrorText}" TextWrapping="Wrap"
+                 Margin="0,8,0,0" AutomationProperties.LiveSetting="Polite"/>
 
-          <Border Height="1" Background="{DynamicResource Outline}" Margin="0,20,0,16"/>
-          <DockPanel LastChildFill="True">
-            <Button x:Name="CheckReleaseButton" DockPanel.Dock="Right" Content="Check release" Click="CheckRelease"
-                    Style="{StaticResource CommandButton}" Margin="8,0,0,0"
-                    ToolTip="Check the official TigerVNC release"/>
-            <TextBlock Text="Managed portable Viewer" FontWeight="SemiBold" FontSize="{StaticResource TileTitleSize}"
-                       VerticalAlignment="Center" TextWrapping="Wrap"/>
-          </DockPanel>
-          <TextBlock x:Name="ManagedStatus" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+      <Border Height="1" Background="{DynamicResource Outline}" Margin="0,20,0,16"/>
+      <TextBlock Text="Managed portable Viewer" FontWeight="SemiBold" FontSize="{StaticResource TileTitleSize}"/>
+      <Grid x:Name="InstalledRow" Margin="0,12,0,0">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+        <StackPanel x:Name="InstalledDescription" Margin="0,0,12,0" VerticalAlignment="Center">
+          <TextBlock Text="Installed version" FontWeight="SemiBold"/>
+          <TextBlock x:Name="ManagedStatus" Style="{StaticResource Caption}" TextWrapping="Wrap" TextTrimming="None" Margin="0,4,0,0"/>
           <TextBlock x:Name="ManagedPath" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"
                      ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" AutomationProperties.Name="Managed Viewer path"
                      Margin="0,4,0,0"/>
-          <TextBlock x:Name="ReleaseStatus" Text="Check the official release before downloading. Nothing is installed automatically."
-                     TextWrapping="Wrap" Margin="0,12,0,0" AutomationProperties.LiveSetting="Polite"/>
-          <WrapPanel Margin="0,8,0,0">
-            <Button x:Name="DownloadButton" Content="Download" Click="Download" Style="{StaticResource SecondaryButton}" Margin="0,0,8,4"
-                    AutomationProperties.Name="Download or update managed Viewer" IsEnabled="False"/>
-            <Button x:Name="UseManagedButton" Content="Use managed" Click="UseManaged" Style="{StaticResource CommandButton}" Margin="0,0,8,4"
-                    ToolTip="Select this copy, then save to use it" IsEnabled="False"/>
-            <Button x:Name="RemoveManagedButton" Content="Remove" Click="RemoveManaged" Style="{StaticResource CommandButton}" Margin="0,0,0,4"
-                    ToolTip="Remove only the copy managed by VncHarbor" AutomationProperties.Name="Remove managed Viewer" IsEnabled="False"/>
-          </WrapPanel>
-
-          <StackPanel x:Name="OperationPanel" Visibility="Collapsed" Margin="0,8,0,0">
-            <DockPanel>
-              <Button x:Name="CancelOperationButton" DockPanel.Dock="Right" Content="Cancel download" Click="CancelOperation"
-                      Style="{StaticResource CommandButton}"/>
-              <TextBlock x:Name="OperationStatus" TextWrapping="Wrap" VerticalAlignment="Center"
-                         AutomationProperties.LiveSetting="Polite"/>
-            </DockPanel>
-            <ProgressBar x:Name="DownloadProgress" Minimum="0" Maximum="1" Margin="0,4,0,0"
-                         Style="{StaticResource TransferProgress}" AutomationProperties.Name="Viewer download progress"/>
-          </StackPanel>
-          <TextBlock x:Name="ManagedFeedback" TextWrapping="Wrap" Margin="0,8,0,0" AutomationProperties.LiveSetting="Polite"/>
         </StackPanel>
-      </ScrollViewer>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+          <Button x:Name="UseManagedButton" Content="Use managed" Click="UseManaged" Style="{StaticResource SecondaryButton}" Margin="0,0,8,0"
+                  ToolTip="Select the verified managed copy for new connections" IsEnabled="False"/>
+          <Button x:Name="RemoveManagedButton" Content="Remove" Click="RemoveManaged" Style="{StaticResource CommandButton}"
+                  ToolTip="Remove only the copies managed by VncHarbor" AutomationProperties.Name="Remove managed Viewer" IsEnabled="False"/>
+        </StackPanel>
+      </Grid>
+      <Border Height="1" Background="{DynamicResource Outline}" Margin="0,12,0,12"/>
+      <Grid x:Name="ReleaseRow">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+        <StackPanel x:Name="ReleaseDescription" Margin="0,0,12,0" VerticalAlignment="Center">
+          <TextBlock Text="Official release" FontWeight="SemiBold"/>
+          <TextBlock x:Name="ReleaseStatus" Text="Not checked. Downloads are optional." Style="{StaticResource Caption}"
+                     TextWrapping="Wrap" TextTrimming="None" Margin="0,4,0,0" AutomationProperties.LiveSetting="Polite"/>
+        </StackPanel>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+          <Button x:Name="CheckReleaseButton" Content="Check release" Click="CheckRelease" Style="{StaticResource CommandButton}"
+                  ToolTip="Check the official TigerVNC release" Margin="0,0,8,0"/>
+          <Button x:Name="DownloadButton" Content="Download" Click="Download" Style="{StaticResource SecondaryButton}"
+                  AutomationProperties.Name="Download or update managed Viewer" IsEnabled="False"/>
+        </StackPanel>
+      </Grid>
+      <StackPanel x:Name="OperationPanel" Visibility="Collapsed" Margin="0,8,0,0">
+        <DockPanel LastChildFill="True">
+          <Button x:Name="CancelOperationButton" DockPanel.Dock="Right" Content="Cancel download" Click="CancelOperation"
+                  Style="{StaticResource CommandButton}" Margin="8,0,0,0"/>
+          <TextBlock x:Name="OperationStatus" Style="{StaticResource Caption}" TextWrapping="Wrap" TextTrimming="None" VerticalAlignment="Center"
+                     AutomationProperties.LiveSetting="Polite"/>
+        </DockPanel>
+        <ProgressBar x:Name="DownloadProgress" Minimum="0" Maximum="1" Margin="0,4,0,0"
+                     Style="{StaticResource TransferProgress}" AutomationProperties.Name="Viewer download progress"/>
+      </StackPanel>
+      <TextBlock x:Name="ManagedFeedback" Visibility="Collapsed" Foreground="{DynamicResource ErrorText}" TextWrapping="Wrap"
+                 Margin="0,8,0,0" AutomationProperties.LiveSetting="Polite"/>
+    </StackPanel>
+  </ScrollViewer>
 </UserControl>

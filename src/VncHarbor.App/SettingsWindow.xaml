@@ -55,48 +55,54 @@
     </Style>
   </Window.Resources>
   <Border x:Name="Root" Background="{DynamicResource Canvas}" Padding="{StaticResource PageInset}">
-    <DockPanel>
-      <DockPanel DockPanel.Dock="Bottom" Margin="0,16,0,0" LastChildFill="False">
-        <Button x:Name="SaveButton" DockPanel.Dock="Right" Content="Save General" MinWidth="108" Margin="8,0,0,0"
-                Click="Save" IsDefault="True" Style="{StaticResource PrimaryButton}"/>
-        <Button x:Name="CloseButton" DockPanel.Dock="Right" Content="Close" IsCancel="True"
-                Style="{StaticResource CommandButton}"/>
-        <Button x:Name="DetectButton" Content="Auto-detect" DockPanel.Dock="Left" Click="Detect"
-                Style="{StaticResource CommandButton}" Visibility="Collapsed"/>
-      </DockPanel>
-      <TabControl x:Name="Pages" SelectionChanged="PageChanged" KeyboardNavigation.TabNavigation="Local">
-        <TabItem x:Name="GeneralTab" Header="General" Style="{StaticResource SettingsTab}" AutomationProperties.Name="General">
-          <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-            <StackPanel Margin="0,0,4,0">
-              <TextBlock Text="Appearance" FontSize="{StaticResource TileTitleSize}" FontWeight="SemiBold"/>
-              <TextBlock Text="Theme" Style="{StaticResource FieldLabel}"/>
-              <ComboBox x:Name="ThemeBox" Style="{StaticResource Picker}" Width="224" HorizontalAlignment="Left"
+    <TabControl x:Name="Pages" SelectionChanged="PageChanged" KeyboardNavigation.TabNavigation="Local">
+      <TabItem x:Name="GeneralTab" Header="General" Style="{StaticResource SettingsTab}" AutomationProperties.Name="General">
+        <ScrollViewer x:Name="GeneralScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Margin="0,0,4,0">
+            <TextBlock Text="Appearance" FontSize="{StaticResource TileTitleSize}" FontWeight="SemiBold" Margin="0,0,0,8"/>
+            <Grid x:Name="ThemeRow" MinHeight="60" Margin="0,0,0,8">
+              <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="168"/></Grid.ColumnDefinitions>
+              <StackPanel Margin="0,0,20,0" VerticalAlignment="Center">
+                <TextBlock x:Name="ThemeLabel" Text="Theme" FontWeight="SemiBold"/>
+                <TextBlock Text="System follows Windows appearance." Style="{StaticResource Caption}"
+                           TextWrapping="Wrap" TextTrimming="None" Margin="0,4,0,0"/>
+              </StackPanel>
+              <ComboBox x:Name="ThemeBox" Grid.Column="1" Style="{StaticResource Picker}" VerticalAlignment="Center"
+                        AutomationProperties.LabeledBy="{Binding ElementName=ThemeLabel}"
                         AutomationProperties.Name="Theme" SelectionChanged="GeneralChanged">
                 <ComboBoxItem Content="System" Tag="System"/>
                 <ComboBoxItem Content="Light" Tag="Light"/>
                 <ComboBoxItem Content="Dark" Tag="Dark"/>
               </ComboBox>
-              <TextBlock Text="System follows the Windows appearance setting." Style="{StaticResource Caption}"
-                         TextWrapping="Wrap" Margin="0,8,0,0"/>
-              <Border Height="1" Background="{DynamicResource Outline}" Margin="0,20,0,16"/>
-              <TextBlock Text="When closing the main window" FontWeight="SemiBold" FontSize="{StaticResource TileTitleSize}"/>
-              <CheckBox x:Name="MinimizeBox" Content="Minimize to the system tray" Style="{StaticResource FormCheckBox}"
-                        Margin="0,12,0,0" Checked="GeneralChanged" Unchecked="GeneralChanged"
+            </Grid>
+            <TextBlock x:Name="ThemeFeedback" TextWrapping="Wrap" Foreground="{DynamicResource ErrorText}" Margin="0,0,0,8"
+                       Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"/>
+            <Border Height="1" Background="{DynamicResource Outline}" Margin="0,8,0,16"/>
+            <TextBlock Text="Window behavior" FontWeight="SemiBold" FontSize="{StaticResource TileTitleSize}" Margin="0,0,0,8"/>
+            <Grid x:Name="CloseRow" MinHeight="60">
+              <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="168"/></Grid.ColumnDefinitions>
+              <StackPanel Margin="0,0,20,0" VerticalAlignment="Center">
+                <TextBlock x:Name="CloseLabel" Text="When closing the main window" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                <TextBlock Text="Otherwise, closing exits VncHarbor. Open Viewer windows stay open."
+                           Style="{StaticResource Caption}" TextWrapping="Wrap" TextTrimming="None" Margin="0,4,0,0"/>
+              </StackPanel>
+              <CheckBox x:Name="MinimizeBox" Grid.Column="1" Content="Minimize to tray" Style="{StaticResource FormCheckBox}"
+                        VerticalAlignment="Center" Checked="GeneralChanged" Unchecked="GeneralChanged"
+                        AutomationProperties.Name="Minimize to tray"
                         AutomationProperties.HelpText="Keep VncHarbor running after closing its main window."/>
-              <TextBlock Text="Otherwise, closing exits the manager. Open TigerVNC windows stay open in either case."
-                         Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,8,0,0"/>
-              <TextBlock Text="Double-click the tray icon or launch VncHarbor again to reopen it. Right-click the tray icon and choose Exit to quit."
-                         Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,8,0,0"/>
-              <TextBlock x:Name="GeneralFeedback" TextWrapping="Wrap" Margin="0,12,0,0"
-                         AutomationProperties.LiveSetting="Polite"/>
-            </StackPanel>
-          </ScrollViewer>
-        </TabItem>
-        <TabItem x:Name="ViewerTab" Header="TigerVNC Viewer" Style="{StaticResource SettingsTab}"
-                 AutomationProperties.Name="TigerVNC Viewer">
-          <local:ViewerSettingsPage x:Name="ViewerPage"/>
-        </TabItem>
-      </TabControl>
-    </DockPanel>
+            </Grid>
+            <TextBlock x:Name="CloseFeedback" TextWrapping="Wrap" Foreground="{DynamicResource ErrorText}" Margin="0,8,0,0"
+                       Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"/>
+            <TextBlock x:Name="TrayHelp" Text="Double-click the tray icon or launch VncHarbor again to reopen. Right-click the tray icon to exit."
+                       Style="{StaticResource Caption}" TextWrapping="Wrap" TextTrimming="None" Margin="0,8,0,0"
+                       Visibility="Collapsed"/>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+      <TabItem x:Name="ViewerTab" Header="TigerVNC Viewer" Style="{StaticResource SettingsTab}"
+               AutomationProperties.Name="TigerVNC Viewer">
+        <local:ViewerSettingsPage x:Name="ViewerPage"/>
+      </TabItem>
+    </TabControl>
   </Border>
 </Window>

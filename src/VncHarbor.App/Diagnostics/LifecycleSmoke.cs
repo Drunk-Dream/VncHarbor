@@ -40,12 +40,11 @@ internal static class LifecycleSmoke
                     Require(dialog is { IsVisible: true } && dialog.GeneralTab.IsSelected,
                         "Gear did not directly open General settings.");
                     visited = true;
-                    dialog!.ConfirmDiscard = () => true;
-                    dialog.UpdateLayout();
+                    dialog!.UpdateLayout();
                     inspect(dialog);
                 }
                 catch (Exception ex) { failure = ex; }
-                finally { if (dialog?.IsVisible == true) { dialog.ConfirmDiscard = () => true; dialog.Close(); } }
+                finally { if (dialog?.IsVisible == true) dialog.Close(); }
             }));
             Press(window.AppearanceButton);
             if (failure != null) throw failure;
@@ -58,51 +57,46 @@ internal static class LifecycleSmoke
             state.ApplyTheme();
             Dialog(d =>
             {
-                Require(d.MinimizeBox.IsChecked == false && d.MinimizeBox.Focusable &&
-                    d.SaveButton.IsDefault && d.CloseButton.IsCancel && !d.SaveButton.IsEnabled &&
+                Require(d.MinimizeBox.IsChecked == false && d.MinimizeBox.Focusable && d.ThemeBox.Focusable &&
                     d.ThemeBox.FontWeight == FontWeights.Normal && d.MinimizeBox.FontWeight == FontWeights.Normal &&
                     Equals((d.ThemeBox.SelectedItem as ComboBoxItem)?.Tag, ApplicationPreferences.System),
                     "Missing default General settings or keyboard targets.");
                 SelectTheme(d, ApplicationPreferences.Light);
-                Press(d.SaveButton);
                 Sync();
-                Require(d.IsVisible && !d.SaveButton.IsEnabled &&
-                    Equals(Application.Current.Resources["ThemeName"], ApplicationPreferences.Light),
-                    "Saving General did not apply theme in the existing window.");
+                Require(d.IsVisible && settings.Read() == new ApplicationPreferences(ApplicationPreferences.Light,false) &&
+                    state.Current == settings.Read() &&
+                    Equals(Application.Current.Resources["ThemeName"], ApplicationPreferences.Light) &&
+                    d.ThemeFeedback.Visibility == Visibility.Collapsed,
+                    "Selecting theme did not durably apply it in the existing window.");
                 screenshots.Capture(d.Root, "30-application-light.png", SmokeScreenshots.Kind.Settings);
                 d.MinimizeBox.IsChecked = true;
+                Require(manager.MinimizeToTray && settings.Read().MinimizeToTray &&
+                    d.TrayHelp.Visibility == Visibility.Visible,
+                    "Close behavior was not persisted and applied immediately.");
                 SelectTheme(d, ApplicationPreferences.Dark);
-                Require(d.GeneralDirty && d.SaveButton.IsEnabled && Equals(Application.Current.Resources["ThemeName"],ApplicationPreferences.Light),
-                    "Unsaved General draft altered the live theme.");
+                Require(state.Current == new ApplicationPreferences(ApplicationPreferences.Dark,true) &&
+                    settings.Read() == state.Current &&
+                    Equals(Application.Current.Resources["ThemeName"], ApplicationPreferences.Dark),
+                    "Changing theme lost the effective close behavior.");
                 d.ViewerTab.IsSelected = true;
                 d.GeneralTab.IsSelected = true;
                 Sync();
-                Require(d.MinimizeBox.IsChecked == true && Equals((d.ThemeBox.SelectedItem as ComboBoxItem)?.Tag, ApplicationPreferences.Dark) &&
-                    d.SaveButton.IsEnabled, "Page navigation lost General draft.");
-                int confirmations = 0;
-                d.ConfirmDiscard = () => { confirmations++; return false; };
-                d.Close();
-                Require(d.IsVisible && confirmations == 1, "Dirty close did not request one confirmation.");
-                d.ConfirmDiscard = () => { confirmations++; return true; };
-                d.Close();
-                Require(!d.IsVisible && confirmations == 2, "Confirmed discard did not close Settings.");
-            });
-            Require(state.Current == new ApplicationPreferences(ApplicationPreferences.Light,false) &&
-                settings.Read() == state.Current, "Discard changed saved General preferences.");
-            Dialog(d =>
-            {
-                d.MinimizeBox.IsChecked = true;
-                SelectTheme(d, ApplicationPreferences.Dark);
-                Press(d.SaveButton);
-                Sync();
-                Require(d.IsVisible && !d.HasDraft && Equals(Application.Current.Resources["ThemeName"], ApplicationPreferences.Dark),
-                    "General save failed to apply dark theme or clear draft.");
+                Require(d.MinimizeBox.IsChecked == true &&
+                    Equals((d.ThemeBox.SelectedItem as ComboBoxItem)?.Tag, ApplicationPreferences.Dark) &&
+                    Equals(d.GeneralTab.Header,"General") && Equals(d.ViewerTab.Header,"TigerVNC Viewer"),
+                    "Page navigation lost applied General preferences or introduced draft indicators.");
                 screenshots.Capture(d.Root, "31-application-dark.png", SmokeScreenshots.Kind.Settings);
-                d.ConfirmDiscard = () => throw new InvalidOperationException("Clean close asked for discard confirmation.");
                 d.Close();
+                Require(!d.IsVisible, "Normal close did not dismiss Settings.");
             });
             Require(manager.MinimizeToTray && settings.Read() == new ApplicationPreferences(ApplicationPreferences.Dark,true),
-                "General save did not atomically persist theme and close preference.");
+                "Closing Settings did not retain already applied preferences.");
+            Dialog(d =>
+            {
+                Require(d.MinimizeBox.IsChecked == true &&
+                    Equals((d.ThemeBox.SelectedItem as ComboBoxItem)?.Tag, ApplicationPreferences.Dark),
+                    "Reopening Settings did not show applied preferences.");
+            });
             window.Close();
             Sync();
             Require(!window.IsVisible && manager.TrayVisible && manager.TrayMenu != null, "Close did not hide manager to native tray.");
@@ -132,21 +126,44 @@ internal static class LifecycleSmoke
             Require(closed, "Exit tray command did not really close the window.");
             Require(!secondary.TrayVisible, "Exit retained tray resources.");
 
-            // A failed save must leave the live preference intact.
+            // A failed immediate write must roll back both the controls and the live preference.
             File.Delete(preference);
             Directory.CreateDirectory(preference);
             Dialog(d =>
             {
                 d.MinimizeBox.IsChecked = false;
+                Require(d.IsVisible && d.MinimizeBox.IsChecked == true &&
+                    d.CloseFeedback.IsVisible && d.CloseFeedback.Text.Contains("Could not apply") &&
+                    d.TrayHelp.IsVisible && manager.MinimizeToTray,
+                    "Failed close preference did not restore the prior control value and feedback.");
                 SelectTheme(d, ApplicationPreferences.Light);
-                Press(d.SaveButton);
-                Require(d.IsVisible && d.GeneralFeedback.Text.Contains("Could not save"), "Failed save silently closed dialog.");
+                Require(d.ThemeFeedback.IsVisible && d.ThemeFeedback.Text.Contains("Could not apply") &&
+                    Equals((d.ThemeBox.SelectedItem as ComboBoxItem)?.Tag, ApplicationPreferences.Dark),
+                    "Failed theme selection did not restore the prior control value and feedback.");
+                Require(state.Current == new ApplicationPreferences(ApplicationPreferences.Dark,true) &&
+                    Equals(Application.Current.Resources["ThemeName"],ApplicationPreferences.Dark),
+                    "Failed write changed live preferences.");
+                // Failure stays contextual across page switches, and an actual
+                // successful retry clears only the affected feedback.
+                d.ViewerTab.IsSelected = true;
+                d.GeneralTab.IsSelected = true;
+                Sync();
+                Require(d.CloseFeedback.IsVisible && d.ThemeFeedback.IsVisible, "Navigation hid actionable write errors.");
+                Directory.Delete(preference);
+                d.MinimizeBox.IsChecked = false;
+                Require(!manager.MinimizeToTray && settings.Read() == state.Current &&
+                    d.CloseFeedback.Visibility == Visibility.Collapsed && d.ThemeFeedback.IsVisible,
+                    "Successful retry failed to update close behavior or cleared unrelated failure.");
+                SelectTheme(d, ApplicationPreferences.Light);
+                Require(d.ThemeFeedback.Visibility == Visibility.Collapsed && state.Current.Theme == ApplicationPreferences.Light,
+                    "Successful theme retry failed to clear its contextual error.");
+                SelectTheme(d, ApplicationPreferences.Dark);
+                Require(settings.Read() == new ApplicationPreferences(ApplicationPreferences.Dark,false),
+                    "Explicit exit preference was not persisted after retry.");
             });
-            Require(manager.MinimizeToTray && state.Current.Theme == ApplicationPreferences.Dark &&
-                Equals(Application.Current.Resources["ThemeName"],ApplicationPreferences.Dark), "Failed save changed live preferences.");
-            Directory.Delete(preference);
-            settings.Save(new ApplicationPreferences(ApplicationPreferences.Dark,false));
-            Require(!new ApplicationSettings(folder.Path).Read().MinimizeToTray, "Explicit exit preference was not persisted.");
+            Require(!manager.MinimizeToTray && state.Current.Theme == ApplicationPreferences.Dark &&
+                settings.Read() == state.Current && Equals(Application.Current.Resources["ThemeName"],ApplicationPreferences.Dark),
+                "Retried preferences were not applied and persisted.");
         }
         finally
         {
@@ -156,7 +173,7 @@ internal static class LifecycleSmoke
         }
         CheckFreshStartup();
         CheckProcesses(folder.Path);
-        Console.WriteLine("Lifecycle smoke: unified gear settings, theme/close save/discard/failure/restart, real window close/hide/restore, native tray menu callbacks, duplicate launch and release passed.");
+        Console.WriteLine("Lifecycle smoke: unified gear settings, theme/close immediate application/rollback/restart, real window close/hide/restore, native tray menu callbacks, duplicate launch and release passed.");
     }
 
     private static void CheckFreshStartup()

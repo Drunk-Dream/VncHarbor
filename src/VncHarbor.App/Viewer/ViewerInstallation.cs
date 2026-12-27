@@ -117,7 +117,11 @@ internal sealed class ViewerInstallation(string directory, HttpClient? transport
         var temporary = Preference + "." + Guid.NewGuid().ToString("N");
         try
         {
-            File.WriteAllText(temporary, path);
+            using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                stream.Write(Encoding.UTF8.GetBytes(path));
+                stream.Flush(true);
+            }
             File.Move(temporary, Preference, true);
         }
         finally { File.Delete(temporary); }

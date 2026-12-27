@@ -7,25 +7,17 @@ namespace VncHarbor.App;
 public partial class ViewerSettingsPage : UserControl
 {
     private ViewerInstallation installation = null!;
-    private bool initialized;
-    private string? savedChoice;
-    public event Action? StateChanged;
-    internal bool HasDraft => selectionValid && (savedChoice != manual || pendingActivation != null);
-    internal bool CanSave => !busy && HasDraft;
-    internal bool CanDetect => initialized && installation != null && !busy;
-    internal bool OperationRunning => operation != null;
-    private string manual = "";
-    private bool selectionValid, busy, hasManagedFiles, managedUsable, managedMissing;
+    private bool initialized, busy, syncingMode;
+    private string choice = "";
+    private bool hasManagedFiles, managedUsable, managedMissing;
     private Version? installedVersion;
     private ManagedViewerRelease? release;
-    private (ManagedViewerRelease Release, string Path)? staged;
-    private ManagedViewerRelease? pendingActivation;
     private CancellationTokenSource? operation;
+    public event Action? StateChanged;
+    internal bool OperationRunning => operation != null;
+    internal Func<bool>? ConfirmRemove { get; set; }
 
-    public ViewerSettingsPage()
-    {
-        InitializeComponent();
-    }
+    public ViewerSettingsPage() => InitializeComponent();
 
     internal async void LoadOnce(ViewerInstallation? source)
     {
@@ -34,95 +26,131 @@ public partial class ViewerSettingsPage : UserControl
         if (source == null)
         {
             IsEnabled = false;
-            Feedback.Text = "Viewer installation settings are unavailable in this preview.";
-            StateChanged?.Invoke();
+            EffectiveStatus.Text = "Viewer settings unavailable";
             return;
         }
         installation = source;
-        RefreshManaged();
+        busy = true;
+        UpdateActions();
         try
         {
-            savedChoice = installation.ManualPath();
-            manual = savedChoice;
-            await CheckAsync(manual);
+            choice = installation.ManualPath();
+            await RefreshEffectiveAsync();
+            RefreshManaged();
         }
-        catch (Exception) { Feedback.Text = "Cannot read Viewer settings. Choose a Viewer or try auto-detection."; }
-        finally { UpdateActions(); }
+        catch (Exception)
+        {
+            EffectiveStatus.Text = "Viewer selection unavailable";
+            SetError(Feedback, "Could not read Viewer settings. Check file permissions or choose a Viewer.");
+        }
+        finally { busy = false; SyncMode(); UpdateActions(); }
     }
 
-    internal async Task DetectAsync() => await CheckAsync("", explicitAutomatic: true);
+    private static string Mode(string selection) => selection == ViewerInstallation.ManagedSelection
+        ? "Managed" : selection.Length == 0 ? "Automatic" : "Manual";
 
-    private async void Browse(object sender, RoutedEventArgs e)
+    private void SyncMode()
     {
-        var picker = new OpenFileDialog { Title = "Choose TigerVNC Viewer", Filter = "Viewer executable (*.exe)|*.exe" };
-        if (picker.ShowDialog(Window.GetWindow(this)) == true) await CheckAsync(picker.FileName);
-        else Feedback.Text = "Selection canceled. The previous choice is unchanged.";
+        syncingMode = true;
+        try { ModeBox.SelectedItem = ModeBox.Items.Cast<ComboBoxItem>().Single(i => Equals(i.Tag, Mode(choice))); }
+        finally { syncingMode = false; }
     }
 
-    internal async Task CheckAsync(string path, bool explicitAutomatic = false)
+    private async void ModeChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!initialized || installation == null || syncingMode || busy) return;
+        var requested = (ModeBox.SelectedItem as ComboBoxItem)?.Tag as string;
+        if (requested == Mode(choice)) return;
+        if (requested == "Manual") await BrowseAsync();
+        else if (requested == "Managed") await CheckAsync(ViewerInstallation.ManagedSelection);
+        else if (requested == "Automatic") await CheckAsync("");
+        SyncMode();
+    }
+
+    private async void Browse(object sender, RoutedEventArgs e) => await BrowseAsync();
+
+    private async Task BrowseAsync()
     {
         if (busy) return;
+        var picker = new OpenFileDialog { Title = "Choose TigerVNC Viewer", Filter = "Viewer executable (*.exe)|*.exe" };
+        if (picker.ShowDialog(Window.GetWindow(this)) == true) await CheckAsync(picker.FileName);
+        SyncMode();
+    }
+
+    // Local selection is persisted only after verification. Automatic does not
+    // require an executable to be present; discovery happens on each future open.
+    internal async Task CheckAsync(string path)
+    {
+        if (busy || installation == null) return;
         busy = true;
-        selectionValid = false;
-        pendingActivation = null;
+        SetError(Feedback, "");
         UpdateActions();
-        Location.Text = path == ViewerInstallation.ManagedSelection ? "" : path;
-        Feedback.Text = "Checking Viewer…";
         try
         {
             if (path != ViewerInstallation.ManagedSelection && path.Length != 0 && installation.Managed.OwnsPath(path))
             {
-                Feedback.Text = "This is an app-managed Viewer. Choose Use managed instead of Browse.";
+                SetError(Feedback, "Choose Use managed for an app-managed Viewer.");
+                return;
+            }
+            if (path.Length == 0)
+            {
+                installation.Save("");
+                choice = "";
+                await RefreshEffectiveAsync();
                 return;
             }
             using var image = await Task.Run(() => installation.Resolve(path));
             if (image == null)
             {
-                if (explicitAutomatic && path.Length == 0)
-                {
-                    manual = "";
-                    Feedback.Text = savedChoice == ""
-                        ? "No TigerVNC Viewer found. Automatic detection is already selected for future launches."
-                        : "No TigerVNC Viewer found. Save to auto-detect on future launches.";
-                    selectionValid = true;
-                }
-                else Feedback.Text = path.Length == 0
-                    ? "No TigerVNC Viewer found. Browse to the Viewer executable or check the official release below."
-                    : path == ViewerInstallation.ManagedSelection
-                        ? "The managed Viewer is missing or failed integrity verification. Remove and download again, or choose another Viewer."
-                        : "This file is not recognized as TigerVNC Viewer. Browse to the correct executable or use auto-detect.";
+                SetError(Feedback, path == ViewerInstallation.ManagedSelection
+                    ? "Managed Viewer unavailable. Download or repair it below."
+                    : "This file is not recognized as TigerVNC Viewer. Browse to a trusted Viewer executable.");
                 return;
             }
-            manual = path;
-            Location.Text = image.FileName;
-            var mode = path.Length == 0 ? $"Detected · {image.Source}"
-                : path == ViewerInstallation.ManagedSelection ? "Selected · Managed" : "Selected";
-            var version = string.IsNullOrWhiteSpace(image.Version) ? "Version unavailable" : $"Version {image.Version}";
-            var authentication = image.SupportsAutomaticPassword
-                ? "Saved-password integration available."
-                : "Use manual authentication with this version.";
-            Feedback.Text = $"{mode} · TigerVNC · {version}\n" +
-                (path.Length == 0 ? "Auto-detect on launch. " : "") + authentication;
-            selectionValid = true;
+            if (choice != path) installation.Save(path);
+            choice = path;
+            ShowEffective(image);
         }
         catch (Exception)
         {
-            if (explicitAutomatic && path.Length == 0)
-            {
-                manual = "";
-                Feedback.Text = savedChoice == ""
-                    ? "Could not check for a Viewer. Automatic detection remains selected for future launches."
-                    : "Could not check for a Viewer. Save to auto-detect on future launches.";
-                selectionValid = true;
-            }
-            else Feedback.Text = "Could not check the Viewer. Check file permissions and try again.";
+            SetError(Feedback, "Could not apply Viewer selection. Check file permissions and retry.");
         }
-        finally
+        finally { busy = false; SyncMode(); RefreshManaged(); }
+    }
+
+    private async Task RefreshEffectiveAsync()
+    {
+        try
         {
-            busy = false;
-            UpdateActions();
-            if (IsVisible && !IsKeyboardFocusWithin) BrowseButton.Focus();
+            using var image = await Task.Run(() => installation.Resolve(choice));
+            ShowEffective(image);
         }
+        catch (Exception)
+        {
+            ShowEffective(null);
+            SetError(Feedback, "Could not inspect the selected Viewer. Check file permissions or choose another Viewer.");
+        }
+    }
+
+    private void ShowEffective(ViewerImage? image)
+    {
+        var mode = Mode(choice);
+        EffectiveStatus.Text = image != null ? $"{mode}" + (mode == "Automatic" ? $" · {image.Source}" : "") + $" · Version {image.Version}"
+            : mode == "Automatic" ? "Automatic · No Viewer found" : $"{mode} · Viewer unavailable";
+        Location.Text = image?.FileName ?? (mode == "Manual" ? choice : "");
+        Location.Visibility = string.IsNullOrEmpty(Location.Text) ? Visibility.Collapsed : Visibility.Visible;
+        EffectiveStatus.ToolTip = image is null
+            ? mode == "Automatic" ? "Automatic detection will run again when opening a connection." : "Select a valid Viewer to open new connections."
+            : image.SupportsAutomaticPassword ? "Saved-password integration available." : "This version uses manual authentication.";
+        if (image == null && mode != "Automatic")
+            SetError(Feedback, mode == "Manual" ? "The selected file is not recognized as TigerVNC Viewer. Browse to another executable."
+                : "Managed Viewer unavailable. Repair it or choose another source.");
+    }
+
+    private static void SetError(TextBlock target, string message)
+    {
+        target.Text = message;
+        target.Visibility = message.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void RefreshManaged()
@@ -136,16 +164,18 @@ public partial class ViewerSettingsPage : UserControl
             managedUsable = verified != null;
             managedMissing = installedVersion is not null && path is null;
             ManagedStatus.Text = installedVersion is not null
-                ? managedUsable ? $"Installed · Version {installedVersion} · Managed by VncHarbor"
-                    : managedMissing ? $"Missing · Version {installedVersion} · Download again"
-                        : $"Damaged · Version {installedVersion} · Remove and download again"
-                : hasManagedFiles ? "Local managed files are present. No active version." : "No managed Viewer installed.";
+                ? managedUsable ? $"Version {installedVersion}" + (choice == ViewerInstallation.ManagedSelection ? " · Selected" : " · Ready")
+                    : managedMissing ? $"Missing · Version {installedVersion}"
+                        : $"Damaged · Version {installedVersion}"
+                : hasManagedFiles ? "No verified installed version" : "Not installed";
             ManagedPath.Text = path ?? "";
-            ManagedPath.Visibility = string.IsNullOrEmpty(path) ? Visibility.Collapsed : Visibility.Visible;
+            bool duplicate = choice == ViewerInstallation.ManagedSelection && Location.Visibility == Visibility.Visible &&
+                string.Equals(Location.Text, path, StringComparison.OrdinalIgnoreCase);
+            ManagedPath.Visibility = string.IsNullOrEmpty(path) || duplicate ? Visibility.Collapsed : Visibility.Visible;
         }
         catch (Exception)
         {
-            ManagedStatus.Text = "Could not inspect the local managed Viewer.";
+            ManagedStatus.Text = "Managed installation unavailable";
             ManagedPath.Visibility = Visibility.Collapsed;
             installedVersion = null;
             hasManagedFiles = false;
@@ -155,18 +185,16 @@ public partial class ViewerSettingsPage : UserControl
     }
 
     private bool CanDownload => release is { CanInstall:true } available &&
-        (installedVersion is null || available.Version > installedVersion || managedMissing && available.Version == installedVersion) &&
-        (staged is null || staged.Value.Release != available);
+        (installedVersion is null || available.Version > installedVersion || managedMissing && available.Version == installedVersion);
 
     private void UpdateActions()
     {
-        BrowseButton.IsEnabled = CheckReleaseButton.IsEnabled = !busy;
-        UseManagedButton.IsEnabled = !busy && (managedUsable || staged is not null);
-        RemoveManagedButton.IsEnabled = !busy && (hasManagedFiles || staged is not null);
+        ModeBox.IsEnabled = BrowseButton.IsEnabled = CheckReleaseButton.IsEnabled = !busy && installation != null;
+        UseManagedButton.IsEnabled = !busy && managedUsable && choice != ViewerInstallation.ManagedSelection;
+        RemoveManagedButton.IsEnabled = !busy && hasManagedFiles;
         DownloadButton.IsEnabled = !busy && CanDownload;
-        DownloadButton.Content = installedVersion is null ? "Download" : "Update";
-        if (staged is not null && release == staged.Value.Release)
-            DownloadButton.Content = "Downloaded";
+        DownloadButton.Content = installedVersion is null ? "Download"
+            : choice == ViewerInstallation.ManagedSelection ? "Update and use" : managedMissing ? "Repair" : "Update";
         CancelOperationButton.IsEnabled = operation is not null && !operation.IsCancellationRequested;
         StateChanged?.Invoke();
     }
@@ -176,104 +204,92 @@ public partial class ViewerSettingsPage : UserControl
         await RunManagedOperation(false, async token =>
         {
             release = null;
-            ReleaseStatus.ToolTip = null;
-            ManagedFeedback.Text = "";
-            ReleaseStatus.Text = "Checking the official release…";
-            var latest = await installation.Managed.CheckAsync(token);
+            var latest = await Task.Run(() => installation.Managed.CheckAsync(token), token);
             token.ThrowIfCancellationRequested();
-            if (staged is { } prior && prior.Release != latest)
-            {
-                staged = null;
-                if (pendingActivation != null)
-                {
-                    pendingActivation = null;
-                    selectionValid = false;
-                    Feedback.Text = "The official release information changed. Download and verify it again, or select another Viewer.";
-                }
-            }
             release = latest;
-            ReleaseStatus.Text = $"Official TigerVNC · Version {latest.Version}\n{latest.DownloadUrl.Host}";
-            ReleaseStatus.ToolTip = latest.DownloadUrl.AbsoluteUri + (latest.CanInstall ? $"\nChecksum: {latest.VerificationSource} ({latest.Algorithm})" : "");
+            ReleaseStatus.Text = $"Version {latest.Version}" +
+                (installedVersion is not null && latest.Version <= installedVersion && managedUsable ? " · Up to date" : "");
             if (!latest.CanInstall)
-                ManagedFeedback.Text = "No trusted integrity check is available for this release. Download disabled.";
-            else if (installedVersion is not null && latest.Version < installedVersion)
-                ManagedFeedback.Text = "No newer supported release is available.";
+                SetError(ManagedFeedback, "Could not verify this release. Download is unavailable.");
             else if (installedVersion is not null && latest.Version == installedVersion && !managedUsable && !managedMissing)
-                ManagedFeedback.Text = "The managed copy failed integrity verification. Remove it, then download this version again.";
-            else if (installedVersion is not null && latest.Version == installedVersion && managedUsable)
-                ManagedFeedback.Text = "No newer supported release is available.";
-            else
-                ManagedFeedback.Text = $"Checksum: {latest.VerificationSource} ({latest.Algorithm}). Choose Download, Use managed and Save.";
+                SetError(ManagedFeedback, "Remove the damaged managed copy, then download it again.");
         }, "Could not check the official release. Retry or browse to a local Viewer.");
     }
 
     private async void Download(object sender, RoutedEventArgs e)
     {
         if (!CanDownload || release is not { } available) return;
+        bool updatingActive = choice == ViewerInstallation.ManagedSelection;
         await RunManagedOperation(true, async token =>
         {
-            ManagedFeedback.Text = "";
             var progress = new Progress<double>(value =>
             {
                 if (operation?.Token != token || !double.IsFinite(value)) return;
                 DownloadProgress.Value = Math.Clamp(value,0,1);
-                OperationStatus.Text = value >= 1 ? "Checking the downloaded file…" : $"Downloading… {value:P0}";
+                OperationStatus.Text = value >= 1 ? "Verifying download…" : $"Downloading… {value:P0}";
             });
-            var path = await installation.Managed.InstallAsync(available,progress,token);
-            token.ThrowIfCancellationRequested();
-            staged = (available,path);
-            ManagedFeedback.Text = $"Version {available.Version} downloaded and integrity checked. Choose Use managed and Save to activate.";
-        }, "Could not download and verify the Viewer. Retry or use a local Viewer. The previous installation remains unchanged.");
+            // The transfer, file writes and integrity checks can be lengthy;
+            // keep them off the dispatcher while Progress reports to the UI.
+            await Task.Run(async () =>
+            {
+                await installation.Managed.InstallAsync(available, progress, token);
+                token.ThrowIfCancellationRequested();
+                // Persist the verified installed version independently of selection.
+                // When managed is active, this explicit Update and use is the switch.
+                installation.Managed.Activate(available);
+            }, token);
+            if (updatingActive)
+            {
+                SetError(Feedback, "");
+                await RefreshEffectiveAsync();
+            }
+        }, "Could not install the verified Viewer. Retry; the previous selection is unchanged.");
     }
 
     private async void UseManaged(object sender, RoutedEventArgs e)
     {
-        if (busy) return;
-        if (staged is { } ready)
-        {
-            manual = ViewerInstallation.ManagedSelection;
-            pendingActivation = ready.Release;
-            Location.Text = ready.Path;
-            Feedback.Text = $"Selected · Managed · Version {ready.Release.Version}\nSave to activate this downloaded Viewer.";
-            selectionValid = true;
-            UpdateActions();
-            FocusSave();
-        }
-        else await CheckAsync(ViewerInstallation.ManagedSelection);
+        await CheckAsync(ViewerInstallation.ManagedSelection);
     }
 
-    private void RemoveManaged(object sender, RoutedEventArgs e)
+    private async void RemoveManaged(object sender, RoutedEventArgs e)
     {
-        if (busy || !hasManagedFiles && staged is null) return;
-        var confirmed = MessageBox.Show(Window.GetWindow(this),
-            "Remove the Viewer copies managed by VncHarbor? Existing PATH, Scoop and manually installed software will remain. If the managed Viewer is selected, return to automatic detection.",
-            "Remove managed Viewer",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No);
-        if (confirmed != MessageBoxResult.Yes) return;
+        if (busy || !hasManagedFiles) return;
+        var confirmed = ConfirmRemove?.Invoke() ?? MessageBox.Show(Window.GetWindow(this),
+            "Remove managed Viewer copies? Existing Scoop, PATH and manual installations remain. If Managed is selected, new connections will use automatic detection.",
+            "Remove managed Viewer", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
+        if (!confirmed) return;
+        busy = true;
+        SetError(ManagedFeedback, "");
+        UpdateActions();
         try
         {
-            installation.Managed.Remove();
-            staged = null;
-            pendingActivation = null;
-            bool selected = manual == ViewerInstallation.ManagedSelection;
-            // Removal is independently confirmed. Do not leave a saved selection
-            // pointing at a copy that the user has just removed.
-            try
+            // The manager checks every executable for in-use locks first.
+            // A failed selection write prevents any deletion, and a successful
+            // fallback cannot leave new connections pointing at removed files.
+            installation.Managed.Remove(() =>
             {
-                if (installation.ManualPath() == ViewerInstallation.ManagedSelection) installation.Save("");
-                savedChoice = installation.ManualPath();
-            }
-            catch (Exception)
-            {
-                ManagedFeedback.Text = "Managed files removed, but selection could not be reset. Choose Auto-detect and Save.";
-                selected = true;
-            }
-            if (selected) _ = CheckAsync("",explicitAutomatic:true);
-            if (!ManagedFeedback.Text.Contains("could not be reset"))
-                ManagedFeedback.Text = "Managed Viewer removed.";
+                if (choice != ViewerInstallation.ManagedSelection) return;
+                installation.Save("");
+                choice = "";
+                SetError(Feedback, "");
+            });
         }
-        catch (InvalidOperationException ex) { ManagedFeedback.Text = ex.Message; }
-        catch (Exception) { ManagedFeedback.Text = "Could not remove the managed Viewer. Check file permissions and retry."; }
-        finally { RefreshManaged(); }
+        catch (InvalidOperationException ex)
+        {
+            SetError(ManagedFeedback, ex.Message.Contains("Close all managed", StringComparison.Ordinal)
+                ? "Close all managed Viewer windows before removing." : "Could not remove the managed Viewer. Check the installation and retry.");
+        }
+        catch (Exception)
+        {
+            SetError(ManagedFeedback, "Could not remove the managed Viewer. Check file permissions or close managed Viewer windows, then retry.");
+        }
+        finally
+        {
+            await RefreshEffectiveAsync();
+            busy = false;
+            SyncMode();
+            RefreshManaged();
+        }
     }
 
     private async Task RunManagedOperation(bool downloading, Func<CancellationToken,Task> action, string error)
@@ -282,6 +298,7 @@ public partial class ViewerSettingsPage : UserControl
         using var source = new CancellationTokenSource();
         operation = source;
         busy = true;
+        SetError(ManagedFeedback, "");
         OperationPanel.Visibility = Visibility.Visible;
         DownloadProgress.Visibility = downloading ? Visibility.Visible : Visibility.Collapsed;
         DownloadProgress.Value = 0;
@@ -292,13 +309,12 @@ public partial class ViewerSettingsPage : UserControl
         try { await action(source.Token); }
         catch (OperationCanceledException) when (source.IsCancellationRequested)
         {
-            if (!downloading) ReleaseStatus.Text = "Release check canceled.";
-            ManagedFeedback.Text = downloading ? "Download canceled. Existing selection unchanged." : "Release check canceled.";
+            if (!downloading) ReleaseStatus.Text = "Not checked";
         }
         catch (Exception)
         {
-            if (!downloading) ReleaseStatus.Text = "Release information unavailable.";
-            ManagedFeedback.Text = error;
+            if (!downloading) ReleaseStatus.Text = "Release unavailable";
+            SetError(ManagedFeedback, error);
         }
         finally
         {
@@ -308,7 +324,7 @@ public partial class ViewerSettingsPage : UserControl
             RefreshManaged();
             if (IsVisible)
             {
-                if (downloading && staged is not null) UseManagedButton.Focus();
+                if (downloading && UseManagedButton.IsEnabled) UseManagedButton.Focus();
                 else if (DownloadButton.IsEnabled) DownloadButton.Focus();
                 else CheckReleaseButton.Focus();
             }
@@ -324,46 +340,4 @@ public partial class ViewerSettingsPage : UserControl
     }
 
     internal void CancelPendingOperation() => CancelOperation(this, new RoutedEventArgs());
-
-    private void FocusSave() => (Window.GetWindow(this) as SettingsWindow)?.SaveButton.Focus();
-
-    internal void Save()
-    {
-        if (!CanSave) return;
-        bool unchanged;
-        try { unchanged = installation.ManualPath() == manual; }
-        catch (Exception)
-        {
-            Feedback.Text = "Could not read Viewer settings. Check permissions and retry.";
-            return;
-        }
-
-        bool activated = false;
-        if (pendingActivation is { } ready)
-        {
-            try { installation.Managed.Activate(ready); }
-            catch (Exception)
-            {
-                Feedback.Text = "Could not activate the downloaded Viewer. Check managed files and retry.";
-                FocusSave();
-                return;
-            }
-            activated = true;
-            pendingActivation = null;
-            staged = null;
-            RefreshManaged();
-        }
-        try { if (!unchanged) installation.Save(manual); }
-        catch (Exception)
-        {
-            Feedback.Text = activated
-                ? "Managed version is installed, but the Viewer selection could not be saved. Retry Save."
-                : "Could not save Viewer settings. Check permissions and try again.";
-            FocusSave();
-            return;
-        }
-        savedChoice = manual;
-        Feedback.Text += "\nViewer settings saved. Open a connection to use it.";
-        UpdateActions();
-    }
 }
