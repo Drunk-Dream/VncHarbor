@@ -104,8 +104,16 @@ internal sealed class ConnectionMenuSmoke : IDisposable
         var context = box.ContextMenu ?? throw new InvalidOperationException("Detached menu missing.");
         try
         {
-            box.SelectedItem = tile;
-            Require(ReferenceEquals(model.Selected, tile), "Detached menu target selection failed.");
+            // This is a never-shown root: explicitly resolve the catalogue binding
+            // before selecting a row. The live shell may already select the same
+            // profile, which alone does not prove this list has realized its items.
+            box.SetCurrentValue(FrameworkElement.DataContextProperty, model);
+            box.GetBindingExpression(ItemsControl.ItemsSourceProperty)?.UpdateTarget();
+            box.SetCurrentValue(ItemsControl.ItemsSourceProperty, model.Items);
+            box.SetCurrentValue(Selector.SelectedItemProperty, tile);
+            box.GetBindingExpression(Selector.SelectedItemProperty)?.UpdateSource();
+            Require(ReferenceEquals(box.SelectedItem, tile) && ReferenceEquals(model.Selected, tile),
+                "Detached menu target selection failed.");
             Require(detached.PrepareConnectionMenu(tile), "Detached menu target preparation failed.");
             context.RaiseEvent(new RoutedEventArgs(ContextMenu.OpenedEvent, context));
             box.ContextMenu = null;
