@@ -7,9 +7,10 @@ using VncHarbor.Core;
 
 namespace VncHarbor.App;
 
-internal sealed record ViewerLaunch(Process? Process, string? Notice = null, string? Image = null);
+internal sealed record ViewerLaunch(Process? Process, string? Notice = null, string? Image = null,
+    DiagnosticStatus Outcome = DiagnosticStatus.Unavailable);
 
-internal sealed class ViewerLauncher(ViewerInstallation installation, ICredentialStore vault)
+internal sealed class ViewerLauncher(ViewerInstallation installation, ICredentialStore vault, LocalDiagnostics? diagnostics = null)
 {
     public const string Missing = "TigerVNC Viewer x64 not found or not recognized. Open Settings → TigerVNC Viewer to detect, select or download it.";
 
@@ -17,7 +18,7 @@ internal sealed class ViewerLauncher(ViewerInstallation installation, ICredentia
     {
         IReadOnlyList<string> arguments;
         try { arguments = TigerVncArguments.Build(profile); }
-        catch (ArgumentException) { return new(null, "Edit the address or advanced settings before opening TigerVNC."); }
+        catch (ArgumentException) { return new(null, "Edit the address or advanced settings before opening TigerVNC.", Outcome: DiagnosticStatus.Rejected); }
 
         var choice = installation.ManualPath();
         using var image = await Task.Run(() => installation.Resolve(choice), cancellation);
@@ -36,7 +37,11 @@ internal sealed class ViewerLauncher(ViewerInstallation installation, ICredentia
         if (profile.RememberPassword && image.SupportsAutomaticPassword &&
             TryConfiguredSecurityTypes(out var configured))
             securityTypes = TigerVncArguments.AutomaticSecurityTypes(image.ParsedVersion, configured);
-        return StartChild(info, profile, vault, securityTypes);
+        var launch = StartChild(info, profile, vault, securityTypes);
+        if (profile.RememberPassword)
+            diagnostics?.WriteOutcome(launch.Notice == null ? DiagnosticLevel.Info : DiagnosticLevel.Warning,
+                DiagnosticEvent.CredentialHandoff, launch.Notice == null ? DiagnosticStatus.Succeeded : DiagnosticStatus.Unavailable);
+        return launch;
     }
 
     // Production callers hold the recognized image open. The isolated smoke harness

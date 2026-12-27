@@ -103,6 +103,9 @@
                AutomationProperties.Name="TigerVNC Viewer">
         <local:ViewerSettingsPage x:Name="ViewerPage"/>
       </TabItem>
+      <TabItem x:Name="AboutTab" Header="About" Style="{StaticResource SettingsTab}" AutomationProperties.Name="About">
+        <local:AboutSettingsPage x:Name="AboutPage"/>
+      </TabItem>
     </TabControl>
   </Border>
 </Window>

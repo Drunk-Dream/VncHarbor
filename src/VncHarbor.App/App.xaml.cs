@@ -87,24 +87,26 @@ public partial class App : Application
                 }
                 diagnostics = new LocalDiagnostics(directoryPath);
                 diagnostics.Write(DiagnosticLevel.Info, DiagnosticEvent.ApplicationStarted);
-                var vault = new WindowsCredentialStore();
-                var installation = new ViewerInstallation(directoryPath);
+                var vault = new WindowsCredentialStore(diagnostics);
+                var installation = new ViewerInstallation(directoryPath, diagnostics: diagnostics);
                 var previews = new PreviewStore(directoryPath, diagnostics);
-                sessions = new ViewerSessions(new ViewerLauncher(installation, vault).StartAsync, directoryPath, previews: previews, diagnostics: diagnostics);
+                sessions = new ViewerSessions(new ViewerLauncher(installation, vault, diagnostics).StartAsync, directoryPath, previews: previews, diagnostics: diagnostics);
                 model = new ShellViewModel(new JsonConnectionRepository(directoryPath, vault), sessions,
-                    previews: previews, installation: installation, preferences: new ApplicationPreferenceState(applicationSettings));
+                    previews: previews, installation: installation, preferences: new ApplicationPreferenceState(applicationSettings, diagnostics), diagnostics: diagnostics);
                 sessions.Recover(model.Items.Select(t => t.Profile).ToArray());
+                diagnostics.WriteOutcome(DiagnosticLevel.Info, DiagnosticEvent.ApplicationInitialization, DiagnosticStatus.Succeeded);
             }
         }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or IOException or UnauthorizedAccessException)
         {
+            diagnostics?.WriteOutcome(DiagnosticLevel.Error, DiagnosticEvent.ApplicationInitialization, DiagnosticStatus.Failed, ex);
             ReportStartupError($"VncHarbor could not initialize its local services.\n{directoryPath ?? AppContext.BaseDirectory}\n\nCheck the configuration files and permissions, then try again. ({ex.GetType().Name})");
             return;
         }
         if (preview) model.SetPreview(PreviewFixtures.Create());
         preferences = model.Preferences;
         if (preferences.LoadWarning is { } warning) model.ShowNotice((model.Notice + " " + warning).Trim());
-        var window = new MainWindow { DataContext = model };
+        var window = new MainWindow { DataContext = model, DataDirectory = directoryPath };
         preferences.ApplyTheme();
         SystemEvents.UserPreferenceChanged += SystemPreferenceChanged;
         MainWindow = window;

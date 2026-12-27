@@ -15,7 +15,7 @@ internal sealed record ManagedViewerRelease(Version Version, Uri DownloadUrl, st
 
 // Only an explicit operation reaches the network. Managed binaries occupy a
 // separate portable directory; manual/PATH/Scoop files are never modified.
-internal sealed class ManagedViewer(string directory, HttpClient? transport = null)
+internal sealed class ManagedViewer(string directory, HttpClient? transport = null, LocalDiagnostics? diagnostics = null)
 {
     private static readonly string UserAgent = "VncHarbor/" + typeof(ManagedViewer).Assembly.GetName().Version!.ToString(3);
     private static readonly HttpClient official = new(new HttpClientHandler { AllowAutoRedirect = false })
@@ -113,6 +113,29 @@ internal sealed class ManagedViewer(string directory, HttpClient? transport = nu
     }
 
     public async Task<ManagedViewerRelease> CheckAsync(CancellationToken token = default)
+    {
+        diagnostics?.WriteOutcome(DiagnosticLevel.Info, DiagnosticEvent.ManagedReleaseCheck, DiagnosticStatus.Started);
+        try
+        {
+            var release = await CheckCoreAsync(token);
+            diagnostics?.WriteOutcome(release.CanInstall ? DiagnosticLevel.Info : DiagnosticLevel.Warning,
+                DiagnosticEvent.ManagedReleaseCheck, release.CanInstall ? DiagnosticStatus.Succeeded : DiagnosticStatus.Unavailable,
+                viewer: release.Version);
+            return release;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            diagnostics?.WriteOutcome(DiagnosticLevel.Info, DiagnosticEvent.ManagedReleaseCheck, DiagnosticStatus.Canceled);
+            throw;
+        }
+        catch (Exception ex)
+        {
+            diagnostics?.WriteOutcome(DiagnosticLevel.Warning, DiagnosticEvent.ManagedReleaseCheck, DiagnosticStatus.Failed, ex);
+            throw;
+        }
+    }
+
+    private async Task<ManagedViewerRelease> CheckCoreAsync(CancellationToken token)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(30));
@@ -250,6 +273,27 @@ internal sealed class ManagedViewer(string directory, HttpClient? transport = nu
 
     public async Task<string> InstallAsync(ManagedViewerRelease release, IProgress<double>? progress = null, CancellationToken token = default)
     {
+        diagnostics?.WriteOutcome(DiagnosticLevel.Info, DiagnosticEvent.ManagedDownload, DiagnosticStatus.Started, viewer: release.Version);
+        try
+        {
+            var path = await InstallCoreAsync(release, progress, token);
+            diagnostics?.WriteOutcome(DiagnosticLevel.Info, DiagnosticEvent.ManagedDownload, DiagnosticStatus.Succeeded, viewer: release.Version);
+            return path;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            diagnostics?.WriteOutcome(DiagnosticLevel.Info, DiagnosticEvent.ManagedDownload, DiagnosticStatus.Canceled, viewer: release.Version);
+            throw;
+        }
+        catch (Exception ex)
+        {
+            diagnostics?.WriteOutcome(DiagnosticLevel.Warning, DiagnosticEvent.ManagedDownload, DiagnosticStatus.Failed, ex, viewer: release.Version);
+            throw;
+        }
+    }
+
+    private async Task<string> InstallCoreAsync(ManagedViewerRelease release, IProgress<double>? progress, CancellationToken token)
+    {
         var version = ValidateRelease(release);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromMinutes(5));
@@ -327,6 +371,20 @@ internal sealed class ManagedViewer(string directory, HttpClient? transport = nu
     // pointer is unchanged on failure or canceled confirmation.
     public void Activate(ManagedViewerRelease release)
     {
+        try
+        {
+            ActivateCore(release);
+            diagnostics?.WriteOutcome(DiagnosticLevel.Info, DiagnosticEvent.ManagedActivation, DiagnosticStatus.Succeeded, viewer: release.Version);
+        }
+        catch (Exception ex)
+        {
+            diagnostics?.WriteOutcome(DiagnosticLevel.Warning, DiagnosticEvent.ManagedActivation, DiagnosticStatus.Failed, ex, viewer: release.Version);
+            throw;
+        }
+    }
+
+    private void ActivateCore(ManagedViewerRelease release)
+    {
         var version = ValidateRelease(release);
         if (!gate.Wait(0)) throw new InvalidOperationException("Wait for the Viewer download to finish.");
         try
@@ -385,6 +443,21 @@ internal sealed class ManagedViewer(string directory, HttpClient? transport = nu
     }
 
     public void Remove(Action? beforeDelete = null)
+    {
+        try
+        {
+            RemoveCore(beforeDelete);
+            diagnostics?.WriteOutcome(DiagnosticLevel.Info, DiagnosticEvent.ManagedRemoval, DiagnosticStatus.Succeeded);
+        }
+        catch (Exception ex)
+        {
+            diagnostics?.WriteOutcome(DiagnosticLevel.Warning, DiagnosticEvent.ManagedRemoval,
+                ex is InvalidOperationException ? DiagnosticStatus.Blocked : DiagnosticStatus.Failed, ex);
+            throw;
+        }
+    }
+
+    private void RemoveCore(Action? beforeDelete)
     {
         if (!gate.Wait(0)) throw new InvalidOperationException("Wait for the download to finish before removing Viewer.");
         try

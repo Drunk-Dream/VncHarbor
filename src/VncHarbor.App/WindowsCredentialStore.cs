@@ -5,7 +5,7 @@ using VncHarbor.Core;
 namespace VncHarbor.App;
 
 /// <summary>Generic, non-roaming credentials of the current Windows logon user.</summary>
-internal sealed class WindowsCredentialStore : ICredentialStore
+internal sealed class WindowsCredentialStore(LocalDiagnostics? diagnostics = null) : ICredentialStore
 {
     private const uint Generic = 1, LocalMachine = 2;
     private const int NotFound = 1168, MaxBlobBytes = 5 * 512;
@@ -18,6 +18,23 @@ internal sealed class WindowsCredentialStore : ICredentialStore
 
     public void SavePassword(ConnectionProfile profile, SecureString replacement)
     {
+        int error = 0;
+        try
+        {
+            SaveCore(profile, replacement, out error);
+            diagnostics?.WriteOutcome(DiagnosticLevel.Info, DiagnosticEvent.CredentialWrite, DiagnosticStatus.Succeeded);
+        }
+        catch (Exception ex)
+        {
+            diagnostics?.WriteOutcome(DiagnosticLevel.Warning, DiagnosticEvent.CredentialWrite, DiagnosticStatus.Failed,
+                error != 0 ? new System.ComponentModel.Win32Exception(error) : ex);
+            throw;
+        }
+    }
+
+    private static void SaveCore(ConnectionProfile profile, SecureString replacement, out int error)
+    {
+        error = 0;
         if (!profile.RememberPassword || profile.CredentialId is not Guid revision ||
             profile.Id == Guid.Empty || revision == Guid.Empty || replacement.Length is 0 or > MaxBlobBytes / 2)
             throw new CredentialSaveException();
@@ -30,16 +47,45 @@ internal sealed class WindowsCredentialStore : ICredentialStore
         entry.Blob = Marshal.SecureStringToBSTR(replacement);
         try
         {
-            if (!ValidBlob(entry) || !CredWriteW(ref entry, 0)) throw new CredentialSaveException();
+            if (!ValidBlob(entry)) throw new CredentialSaveException();
+            if (!CredWriteW(ref entry, 0))
+            {
+                error = Marshal.GetLastPInvokeError();
+                throw new CredentialSaveException();
+            }
         }
         finally { Marshal.ZeroFreeBSTR(entry.Blob); }
     }
 
     public SecureString? ReadPassword(ConnectionProfile profile)
     {
-        if (!profile.RememberPassword || profile.CredentialId is not Guid revision ||
-            profile.Id == Guid.Empty || revision == Guid.Empty ||
-            !CredReadW(Target(profile.Id, revision), Generic, 0, out var buffer)) return null;
+        if (!profile.RememberPassword) return null;
+        try
+        {
+            var secret = ReadCore(profile, out int error);
+            DiagnosticStatus status = secret != null ? DiagnosticStatus.Succeeded :
+                error == NotFound ? DiagnosticStatus.NotFound : error != 0 ? DiagnosticStatus.Failed : DiagnosticStatus.Unavailable;
+            diagnostics?.WriteOutcome(secret is null ? DiagnosticLevel.Warning : DiagnosticLevel.Info,
+                DiagnosticEvent.CredentialRead, status, error != 0 && error != NotFound ? new System.ComponentModel.Win32Exception(error) : null);
+            return secret;
+        }
+        catch (Exception ex)
+        {
+            diagnostics?.WriteOutcome(DiagnosticLevel.Warning, DiagnosticEvent.CredentialRead, DiagnosticStatus.Failed, ex);
+            throw;
+        }
+    }
+
+    private static SecureString? ReadCore(ConnectionProfile profile, out int error)
+    {
+        error = 0;
+        if (profile.CredentialId is not Guid revision || profile.Id == Guid.Empty || revision == Guid.Empty)
+            return null;
+        if (!CredReadW(Target(profile.Id, revision), Generic, 0, out var buffer))
+        {
+            error = Marshal.GetLastPInvokeError();
+            return null;
+        }
 
         Credential entry = default;
         try
@@ -87,8 +133,25 @@ internal sealed class WindowsCredentialStore : ICredentialStore
 
     public void DeletePassword(Guid connectionId, Guid credentialId)
     {
-        if (!CredDeleteW(Target(connectionId, credentialId), Generic, 0) && Marshal.GetLastPInvokeError() != NotFound)
-            throw new CredentialSaveException();
+        try
+        {
+            bool removed = CredDeleteW(Target(connectionId, credentialId), Generic, 0);
+            int error = removed ? 0 : Marshal.GetLastPInvokeError();
+            if (!removed && error != NotFound)
+            {
+                diagnostics?.WriteOutcome(DiagnosticLevel.Warning, DiagnosticEvent.CredentialDelete, DiagnosticStatus.Failed,
+                    new System.ComponentModel.Win32Exception(error));
+                throw new CredentialSaveException();
+            }
+            diagnostics?.WriteOutcome(DiagnosticLevel.Info, DiagnosticEvent.CredentialDelete,
+                removed ? DiagnosticStatus.Succeeded : DiagnosticStatus.NotFound);
+        }
+        catch (CredentialSaveException) { throw; }
+        catch (Exception ex)
+        {
+            diagnostics?.WriteOutcome(DiagnosticLevel.Warning, DiagnosticEvent.CredentialDelete, DiagnosticStatus.Failed, ex);
+            throw;
+        }
     }
 
     // wincred.h CREDENTIALW. The blob is a pointer, never a marshalled string.
@@ -106,10 +169,10 @@ internal sealed class WindowsCredentialStore : ICredentialStore
         public string? UserName;
     }
 
-    [DllImport("advapi32.dll", ExactSpelling = true)]
+    [DllImport("advapi32.dll", ExactSpelling = true, SetLastError = true)]
     private static extern bool CredWriteW([In] ref Credential credential, uint flags);
 
-    [DllImport("advapi32.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]
+    [DllImport("advapi32.dll", ExactSpelling = true, CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern bool CredReadW(string target, uint type, uint flags, out IntPtr credential);
 
     [DllImport("advapi32.dll", ExactSpelling = true, CharSet = CharSet.Unicode, SetLastError = true)]

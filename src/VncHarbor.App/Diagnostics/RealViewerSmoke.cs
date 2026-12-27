@@ -30,13 +30,13 @@ internal static class RealViewerSmoke
         if (string.IsNullOrEmpty(viewer)) throw new InvalidOperationException("Official Viewer fixture required.");
 
         var folder = Directory.CreateTempSubdirectory("VncHarbor-rfb-");
-        var vault = new WindowsCredentialStore();
+        var diagnostics = new LocalDiagnostics(folder.FullName);
+        var vault = new WindowsCredentialStore(diagnostics);
         using var managedTransport = new ManagedViewerSmoke.SyntheticHttp { Bytes = File.ReadAllBytes(viewer) };
         using var managedClient = new HttpClient(managedTransport);
-        var installation = new ViewerInstallation(folder.FullName, managedClient);
-        var diagnostics = new LocalDiagnostics(folder.FullName);
+        var installation = new ViewerInstallation(folder.FullName, managedClient, diagnostics);
         var store = new PreviewStore(folder.FullName, diagnostics);
-        var launcher = new ViewerLauncher(installation, vault);
+        var launcher = new ViewerLauncher(installation, vault, diagnostics);
         ViewerLauncher? legacyLauncher = null;
         var repo = new JsonConnectionRepository(folder.FullName, vault);
         var processes = new List<(Guid Id, Process Process)>();
@@ -78,7 +78,7 @@ internal static class RealViewerSmoke
             sessions?.Dispose();
             sessions = new ViewerSessions(Launch, folder.FullName, store, diagnostics);
             model = new ShellViewModel(new JsonConnectionRepository(folder.FullName, vault), sessions,
-                store, installation);
+                store, installation, diagnostics: diagnostics);
             sessions.Recover(model.Items.Select(x => x.Profile).ToArray());
             window.DataContext = model;
             Sync();
@@ -138,13 +138,13 @@ internal static class RealViewerSmoke
             string? legacy = Environment.GetEnvironmentVariable("VNCHARBOR_TEST_LEGACY_VIEWER");
             if (!string.IsNullOrEmpty(legacy))
             {
-                var legacyInstallation = new ViewerInstallation(Path.Combine(folder.FullName, "legacy-viewer"));
+                var legacyInstallation = new ViewerInstallation(Path.Combine(folder.FullName, "legacy-viewer"), diagnostics: diagnostics);
                 legacyInstallation.Save(legacy);
                 using var legacyImage = legacyInstallation.Resolve(legacy);
                 Require(legacyImage?.SupportsAutomaticPassword == true &&
                     legacyImage.ParsedVersion is { Major: 1, Minor: 13, Build: 1 },
                     "Official minimum-version Viewer fixture not recognized.");
-                legacyLauncher = new ViewerLauncher(legacyInstallation, vault);
+                legacyLauncher = new ViewerLauncher(legacyInstallation, vault, diagnostics);
                 Console.WriteLine("Real Viewer smoke: B uses official legacy 1.13.1 Viewer.");
             }
             window.Width = 1070; window.Height = 680;
@@ -276,6 +276,14 @@ internal static class RealViewerSmoke
                 (!capture || log.Contains("status=Saved")),
                 "Actual Viewer/preview diagnostic lifecycle was not recorded.");
             if (legacyLauncher != null) Require(log.Contains("viewer=1.13.1"), "Legacy Viewer version missing from diagnostics.");
+            foreach (var (kind,status) in new[] { ("ViewerLaunch","Started"),("ViewerLaunch","Succeeded"),
+                ("ViewerDiscovery","Succeeded"),("ManagedReleaseCheck","Succeeded"),("ManagedDownload","Succeeded"),
+                ("ManagedActivation","Succeeded"),("ManagedRemoval","Blocked"),("ConnectionRead","Succeeded"),
+                ("ConnectionWrite","Succeeded"),("CredentialWrite","Succeeded"),("CredentialRead","Succeeded"),
+                ("CredentialHandoff","Succeeded"),("CredentialDelete","Succeeded"),("PreviewDelete","Succeeded"),
+                ("SessionRecovery","Recovered"),("SessionWrite","Succeeded") })
+                Require(log.Split('\n').Any(line => line.Contains(" " + kind + " ") && line.Contains(" status=" + status + " ")),
+                    "Missing diagnostic outcome from real Viewer flow: " + kind + "/" + status);
             Require(new[] { "127.0.0.1", "Loopback A", "Loopback B", "SmokeA12", "SmokeB34",
                 "VncHarbor fixture", viewer }.All(secret => !log.Contains(secret, StringComparison.OrdinalIgnoreCase)),
                 "Actual Viewer diagnostics disclosed synthetic sensitive payload.");

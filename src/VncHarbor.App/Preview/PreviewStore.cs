@@ -115,9 +115,18 @@ internal sealed class PreviewStore(string appDataDirectory, LocalDiagnostics? di
 
     public void Delete(Guid id)
     {
-        revisions[id] = Revision(id) + 1;
-        if (Directory.Exists(directory)) File.Delete(FilePath(id));
-        Changed?.Invoke(id, null);
+        try
+        {
+            revisions[id] = Revision(id) + 1;
+            if (Directory.Exists(directory)) File.Delete(FilePath(id));
+            Changed?.Invoke(id, null);
+            diagnostics?.WriteOutcome(DiagnosticLevel.Info, DiagnosticEvent.PreviewDelete, DiagnosticStatus.Succeeded);
+        }
+        catch (Exception ex)
+        {
+            diagnostics?.WriteOutcome(DiagnosticLevel.Warning, DiagnosticEvent.PreviewDelete, DiagnosticStatus.Failed, ex);
+            throw;
+        }
     }
 
     public Task DeletePreviewAsync(Guid id, CancellationToken cancellationToken = default)

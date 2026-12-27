@@ -87,12 +87,29 @@ internal sealed class ViewerImage : IDisposable
     private static extern uint GetFinalPathNameByHandleW(SafeFileHandle handle, StringBuilder path, int length, int flags);
 }
 
-internal sealed class ViewerInstallation(string directory, HttpClient? transport = null)
+internal sealed class ViewerInstallation(string directory, HttpClient? transport = null, LocalDiagnostics? diagnostics = null)
 {
     public const string ManagedSelection = "@managed";
-    public ManagedViewer Managed { get; } = new(directory,transport);
+    public ManagedViewer Managed { get; } = new(directory,transport,diagnostics);
 
     public ViewerImage? Resolve(string choice)
+    {
+        try
+        {
+            var image = ResolveCore(choice);
+            diagnostics?.WriteOutcome(image is null ? DiagnosticLevel.Warning : DiagnosticLevel.Info,
+                DiagnosticEvent.ViewerDiscovery, image is null ? DiagnosticStatus.NotFound : DiagnosticStatus.Succeeded,
+                viewer: image?.ParsedVersion, recurring: true);
+            return image;
+        }
+        catch (Exception ex)
+        {
+            diagnostics?.WriteOutcome(DiagnosticLevel.Warning, DiagnosticEvent.ViewerDiscovery, DiagnosticStatus.Failed, ex, recurring: true);
+            throw;
+        }
+    }
+
+    private ViewerImage? ResolveCore(string choice)
     {
         if (choice == ManagedSelection) return Managed.Resolve();
         if (choice.Length != 0 && Managed.OwnsPath(choice)) return null;
@@ -108,9 +125,28 @@ internal sealed class ViewerInstallation(string directory, HttpClient? transport
         try { return File.ReadAllText(Preference); }
         catch (FileNotFoundException) { return ""; }
         catch (DirectoryNotFoundException) { return ""; }
+        catch (Exception ex)
+        {
+            diagnostics?.WriteOutcome(DiagnosticLevel.Warning, DiagnosticEvent.ViewerSelection, DiagnosticStatus.Failed, ex);
+            throw;
+        }
     }
 
     public void Save(string path)
+    {
+        try
+        {
+            SaveCore(path);
+            diagnostics?.WriteOutcome(DiagnosticLevel.Info, DiagnosticEvent.ViewerSelection, DiagnosticStatus.Succeeded);
+        }
+        catch (Exception ex)
+        {
+            diagnostics?.WriteOutcome(DiagnosticLevel.Warning, DiagnosticEvent.ViewerSelection, DiagnosticStatus.Failed, ex);
+            throw;
+        }
+    }
+
+    private void SaveCore(string path)
     {
         Directory.CreateDirectory(directory);
         if (path.Length == 0) { File.Delete(Preference); return; }

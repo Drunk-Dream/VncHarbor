@@ -13,12 +13,13 @@ public partial class SettingsWindow : Window
     private readonly ViewerInstallation? installation;
     private bool ready, closePending;
 
-    internal SettingsWindow(ApplicationPreferenceState preferences, ViewerInstallation? installation)
+    internal SettingsWindow(ApplicationPreferenceState preferences, ViewerInstallation? installation, string? dataDirectory = null)
     {
         InitializeComponent();
         NativeWindowTheme.Attach(this);
         this.preferences = preferences;
         this.installation = installation;
+        AboutPage.Configure(dataDirectory);
         MaxHeight = Math.Max(MinHeight, SystemParameters.WorkArea.Height - 24);
         MaxWidth = Math.Max(MinWidth, SystemParameters.WorkArea.Width - 24);
         SyncGeneral();

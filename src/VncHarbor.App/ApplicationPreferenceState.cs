@@ -7,15 +7,25 @@ namespace VncHarbor.App;
 internal sealed class ApplicationPreferenceState
 {
     private readonly ApplicationSettings? store;
+    private readonly LocalDiagnostics? diagnostics;
     public ApplicationPreferences Current { get; private set; } = new();
     public string? LoadWarning { get; private set; }
 
-    public ApplicationPreferenceState(ApplicationSettings? store = null)
+    public ApplicationPreferenceState(ApplicationSettings? store = null, LocalDiagnostics? diagnostics = null)
     {
         this.store = store;
-        try { if (store != null) Current = store.Read(); }
-        catch (Exception)
+        this.diagnostics = diagnostics;
+        try
         {
+            if (store != null)
+            {
+                Current = store.Read();
+                diagnostics?.WriteOutcome(DiagnosticLevel.Info, DiagnosticEvent.SettingsRead, DiagnosticStatus.Succeeded);
+            }
+        }
+        catch (Exception ex)
+        {
+            diagnostics?.WriteOutcome(DiagnosticLevel.Warning, DiagnosticEvent.SettingsRead, DiagnosticStatus.Failed, ex);
             LoadWarning = "Application settings could not be read. System theme and direct exit are in use until a preference is successfully changed.";
         }
     }
@@ -25,10 +35,19 @@ internal sealed class ApplicationPreferenceState
         if (!ApplicationPreferences.ValidTheme(value.Theme))
             throw new ArgumentException("Invalid theme.", nameof(value));
         // No live change until the durable write has succeeded.
-        store?.Save(value);
-        Current = value;
-        LoadWarning = null;
-        ApplyTheme();
+        try
+        {
+            store?.Save(value);
+            Current = value;
+            LoadWarning = null;
+            ApplyTheme();
+            if (store != null) diagnostics?.WriteOutcome(DiagnosticLevel.Info, DiagnosticEvent.SettingsWrite, DiagnosticStatus.Succeeded);
+        }
+        catch (Exception ex)
+        {
+            diagnostics?.WriteOutcome(DiagnosticLevel.Warning, DiagnosticEvent.SettingsWrite, DiagnosticStatus.Failed, ex);
+            throw;
+        }
     }
 
     public void SetTheme(string theme) => Save(Current with { Theme = theme });
