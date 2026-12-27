@@ -6,23 +6,46 @@ using System.Text;
 
 // Test-only RFB 3.8 peer. Listens exclusively on ephemeral loopback ports and
 // accepts two synthetic VncAuth credentials. Never built into the manager ZIP.
-if (args.Length != 1) throw new ArgumentException("Expected a readiness file.");
+if (args.Length != 1) throw new ArgumentException("Expected an isolated readiness file.");
+var readyFile = RequireReadinessFile(args[0]);
 using var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(4));
 var endpoints = new[] { new Fixture("A", "SmokeA12", 216, 52, 48, 320, 200, false), new Fixture("B", "SmokeB34", 35, 91, 217, 1280, 720, true) };
 try
 {
     foreach (var endpoint in endpoints) endpoint.Listener.Start();
-    var ready = args[0] + ".tmp";
-    File.WriteAllText(ready, string.Join(",", endpoints.Select(x => ((IPEndPoint)x.Listener.LocalEndpoint).Port)));
-    File.Move(ready, args[0]);
+    var ready = readyFile + ".tmp";
+    using (var output = new FileStream(ready, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+    using (var writer = new StreamWriter(output, new UTF8Encoding(false)))
+        writer.Write(string.Join(",", endpoints.Select(x => ((IPEndPoint)x.Listener.LocalEndpoint).Port)));
+    File.Move(ready, readyFile, overwrite: false);
     await Task.WhenAll(endpoints.Select(x => x.RunAsync(cancellation.Token)));
 }
 catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
 finally { foreach (var endpoint in endpoints) endpoint.Listener.Stop(); }
 
+static string RequireReadinessFile(string supplied)
+{
+    // This test-only executable may write only a fresh, exact readiness
+    // filename inside a dedicated direct child of the system temp directory.
+    var full = Path.GetFullPath(supplied);
+    var parent = Path.GetDirectoryName(full);
+    var temp = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetTempPath()));
+    const string prefix = "VncHarbor-rfb-run-";
+    if (!Path.IsPathFullyQualified(supplied) || !StringComparer.OrdinalIgnoreCase.Equals(full, supplied) ||
+        !StringComparer.Ordinal.Equals(Path.GetFileName(full), "ports.txt") || parent == null ||
+        !StringComparer.OrdinalIgnoreCase.Equals(Path.GetDirectoryName(parent), temp) ||
+        !Path.GetFileName(parent).StartsWith(prefix, StringComparison.Ordinal) ||
+        Path.GetFileName(parent).Length <= prefix.Length || !Directory.Exists(parent) ||
+        (File.GetAttributes(parent) & FileAttributes.ReparsePoint) != 0 ||
+        Path.Exists(full) || Path.Exists(full + ".tmp"))
+        throw new ArgumentException("Readiness file must be new and within an isolated RFB temp directory.");
+    return full;
+}
+
 sealed class Fixture(string name, string password, byte red, byte green, byte blue, int width, int height, bool quiet)
 {
     public TcpListener Listener { get; } = new(IPAddress.Loopback, 0);
+    private int accepted;
 
     public async Task RunAsync(CancellationToken token)
     {
@@ -52,7 +75,17 @@ sealed class Fixture(string name, string password, byte red, byte green, byte bl
         if ((await ReadAsync(1))[0] != 2) throw new InvalidDataException("Expected VncAuth.");
         var challenge = RandomNumberGenerator.GetBytes(16);
         await WriteAsync(challenge);
-        var response = await ReadAsync(16);
+        Console.WriteLine("AUTH_CHALLENGE " + name);
+        byte[] response;
+        try { response = await ReadAsync(16); }
+        catch (IOException)
+        {
+            // The independent peer can verify that the challenged client closed
+            // without supplying a complete credential response. It cannot infer
+            // the GUI reason; the smoke harness separately verifies cancellation.
+            Console.WriteLine("AUTH_ABORTED " + name);
+            return;
+        }
         using var cipher = DES.Create();
         cipher.Key = Encoding.ASCII.GetBytes(password).Select(ReverseBits).ToArray();
         var expected = cipher.EncryptEcb(challenge, PaddingMode.None);
@@ -66,6 +99,14 @@ sealed class Fixture(string name, string password, byte red, byte green, byte bl
         await WriteAsync([0, 0, 0, 0]);
         _ = await ReadAsync(1); // ClientInit
         Console.WriteLine("AUTH_OK " + name);
+        accepted++;
+        // On A's second accepted session use a visibly different framebuffer,
+        // proving the recovered preview is fresh rather than the retained image.
+        bool recovered = name == "A" && accepted > 1;
+        byte frameRed = recovered ? (byte)38 : red;
+        byte frameGreen = recovered ? (byte)202 : green;
+        byte frameBlue = recovered ? (byte)84 : blue;
+        string color = recovered ? "GREEN" : name == "A" ? "RED" : "BLUE";
         // 32-bit little-endian true color. Honor later SetPixelFormat requests.
         byte[] format = [32, 24, 0, 1, 0, 255, 0, 255, 0, 255, 16, 8, 0, 0, 0, 0];
         var init = new byte[24];
@@ -108,13 +149,18 @@ sealed class Fixture(string name, string password, byte red, byte green, byte bl
                     }
                     // Raw is required by RFB and works independently of negotiated
                     // compression preferences. Distinct colors expose cross-account capture.
-                    var pixel = Pixel(format, red, green, blue);
+                    var pixel = Pixel(format, frameRed, frameGreen, frameBlue);
                     var frame = new byte[16 + w * h * pixel.Length];
                     U16(frame, 2, 1); U16(frame, 4, x); U16(frame, 6, y);
                     U16(frame, 8, w); U16(frame, 10, h); // encoding 0 (Raw)
                     for (int i = 16; i < frame.Length; i += pixel.Length) pixel.CopyTo(frame, i);
                     await WriteAsync(frame);
-                    if (firstFrame) { Console.WriteLine("FRAME_OK " + name); firstFrame = false; }
+                    if (firstFrame)
+                    {
+                        Console.WriteLine("FRAME_OK " + name);
+                        Console.WriteLine("FRAME_COLOR " + name + " " + color);
+                        firstFrame = false;
+                    }
                     // Avoid an unbounded refresh loop in a synthetic peer.
                     await Task.Delay(200, token);
                     break;

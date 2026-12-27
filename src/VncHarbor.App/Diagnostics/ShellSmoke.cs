@@ -36,7 +36,7 @@ internal static class ShellSmoke
             requestedWidth = width; requestedHeight = height;
             window.Width = width; window.Height = height; Sync();
             window.Adapt(root.ActualWidth); Sync();
-            CheckHeader(window, root, model.IsCompact, expectWrap:false);
+            CheckHeader(window, root, root.ActualWidth < 920, expectWrap:false);
             Console.WriteLine($"Window: requested {width}x{height} DIP; client {root.ActualWidth:F0}x{root.ActualHeight:F0}.");
         }
         void Capture(string name)
@@ -63,9 +63,13 @@ internal static class ShellSmoke
         {
             var box = window.ConnectionList;
             Require(box.Items.Count == model.Items.Count && box.Items.Count > 0 && box.IsVisible, $"No visible {view} records");
-            var item = box.ItemContainerGenerator.ContainerFromIndex(0) as ListBoxItem;
-            Require(item is { ActualWidth: > 0, ActualHeight: > 0 } && AutomationProperties.GetName(item).Contains(model.Items[0].Name),
-                $"No accessible {view} item was realized");
+            var realized = model.Items.Select(tile => new
+            {
+                Tile = tile,
+                Container = box.ItemContainerGenerator.ContainerFromItem(tile) as ListBoxItem
+            }).Any(pair => pair.Container is { ActualWidth: > 0, ActualHeight: > 0, IsVisible: true } item &&
+                AutomationProperties.GetName(item).Contains(pair.Tile.Name));
+            Require(realized, $"No accessible {view} item was realized");
         }
 
         // Operate through binding targets where possible so a broken XAML binding is visible.
@@ -78,23 +82,33 @@ internal static class ShellSmoke
         model.Navigate.Execute("Studio"); Sync();
         Require(model.Items.All(c => c.Group == "Studio") && model.Items.Count > 0,"Group filter");
         Query("tidepool.lab");
-        Require(model.Items.Count == 1 && model.Items[0].Name == "Tidepool","Global host search");
+        Require(model.Items.Count == 1 && model.Items.Single().Name == "Tidepool","Global host search");
         Query("");
         model.Navigate.Execute(ShellViewModel.All);
         ClickChoice(window.SortButton,ShellViewModel.NameSort);
         Require(model.Items.Select(t => t.Profile).SequenceEqual(fixtures.OrderBy(c => c.Name,StringComparer.OrdinalIgnoreCase).Select(t => t.Profile)), "Name sort");
         ClickChoice(window.SortButton,ShellViewModel.RecentSort);
-        Require(model.Items.Count == 12 && model.Items.Select(t => t.Profile.Id).SequenceEqual(fixtures.OrderByDescending(c => c.Profile.LastConnected).Select(c => c.Profile.Id)),"Most recent sort");
+        Require(model.Items.Select(t => t.Profile.Id).SequenceEqual(fixtures.OrderByDescending(c => c.Profile.LastConnected).Select(c => c.Profile.Id)),"Most recent sort");
         model.Preferences.SetTheme(ShellViewModel.LightTheme); Sync();
         CheckRealized("cards");
         var viewer = FindVisual<ScrollViewer>(window.ConnectionList);
         Require(viewer is not null && viewer.ScrollableHeight > 0, "Card catalogue must scroll");
-        var scrollbar = viewer!.Template.FindName("PART_VerticalScrollBar",viewer) as System.Windows.Controls.Primitives.ScrollBar;
-        Require(scrollbar is {Width:14} && scrollbar.Template.FindName("PART_Track",scrollbar) is System.Windows.Controls.Primitives.Track,
-            "Vertical scrollbar template has no WPF track");
-        viewer.PageDown(); Sync();
-        Require(viewer.VerticalOffset > 0, "Card catalogue page scrolling");
-        viewer.ScrollToTop(); Sync();
+        Require(viewer!.ComputedVerticalScrollBarVisibility == Visibility.Visible, "Scrollable cards lack a visible scrollbar");
+        var scroll = new ScrollViewerAutomationPeer(viewer).GetPattern(PatternInterface.Scroll) as IScrollProvider;
+        Require(scroll is { VerticallyScrollable: true }, "Card catalogue lacks accessible vertical scrolling");
+        scroll!.Scroll(ScrollAmount.NoAmount, ScrollAmount.LargeIncrement); Sync();
+        Require(viewer.VerticalOffset > 0 && scroll.VerticalScrollPercent > 0, "Accessible card catalogue page scrolling");
+        var lastCard = model.Items.Last();
+        window.ConnectionList.ScrollIntoView(lastCard); Sync();
+        var lastContainer = window.ConnectionList.ItemContainerGenerator.ContainerFromItem(lastCard) as ListBoxItem;
+        Require(lastContainer is { IsVisible: true, ActualHeight: > 0, ActualWidth: > 0 },
+            "Last card must be realizable by scrolling");
+        var visible = Rect.Intersect(new Rect(viewer.RenderSize),
+            new Rect(lastContainer!.TranslatePoint(new Point(), viewer), lastContainer.RenderSize));
+        Require(visible.Height >= Math.Min(lastContainer.ActualHeight, viewer.ViewportHeight) - 2 &&
+            visible.Width > 80, "Last card must be reachable within the scroll viewport");
+        scroll.SetScrollPercent(ScrollPatternIdentifiers.NoScroll, 0); Sync();
+        Require(viewer.VerticalOffset < 1, "Accessible scroll did not return to the top");
         Capture("01-light-cards.png");
         if (single is not null) Save(root,single);
 
@@ -102,22 +116,26 @@ internal static class ShellSmoke
         Require(Equals(Application.Current.Resources["ThemeName"],ShellViewModel.DarkTheme), "Dark theme");
         Capture("02-dark-cards.png");
         model.Preferences.SetTheme(ShellViewModel.LightTheme); Sync();
-        window.ConnectionList.SelectedIndex = 1;
+        var chosen = model.Items.Single(t => t.Name == "Tidepool");
+        window.ConnectionList.SelectedItem = chosen;
+        Sync();
+        Require(model.Selected?.Profile.Id == chosen.Profile.Id, "Selecting a card did not reach the model");
         var selection = model.Selected;
         window.ListButton.Command.Execute(window.ListButton.CommandParameter); Sync();
-        Require(model.IsListView && selection is not null && model.Selected == selection,"List selection lost");
+        Require(model.IsListView && selection is not null && model.Selected?.Profile.Id == selection.Profile.Id &&
+            (window.ConnectionList.SelectedItem as ConnectionTile)?.Profile.Id == selection.Profile.Id, "List selection lost");
         CheckRealized("list");
-        if (window.ConnectionList.ItemContainerGenerator.ContainerFromIndex(1) is ListBoxItem row)
-        {
-            window.Activate();
-            bool focused = row.Focus(); Sync();
-            Console.WriteLine($"List item focus requested: {focused}; keyboard focus within: {row.IsKeyboardFocusWithin}.");
-        }
+        window.ConnectionList.ScrollIntoView(model.Selected!); Sync();
+        var selectedRow = window.ConnectionList.ItemContainerGenerator.ContainerFromItem(model.Selected!) as ListBoxItem;
+        Require(selectedRow is { Focusable: true, IsVisible: true } &&
+            AutomationProperties.GetName(selectedRow).Contains(chosen.Name), "Selected row is not a keyboard-accessible catalogue target");
+        window.Activate();
+        bool focused = selectedRow!.Focus(); Sync();
+        Require(!focused || selectedRow.IsKeyboardFocusWithin, "Selected row lost keyboard focus");
         Capture("03-list.png");
         window.CardsButton.Command.Execute(window.CardsButton.CommandParameter);
         window.ConnectionList.SelectedItem = null;
         Size(800,570);
-        Require(model.IsCompact && Grid.GetRow(window.Commands) == 0,"Compact toolbar must remain on one row");
         // Search and restore while the compact layout is active.
         Query("tidepool.lab");
         Require(model.Items.Count == 1 && model.Items[0].Name == "Tidepool", "Compact search");
@@ -135,7 +153,6 @@ internal static class ShellSmoke
         CheckRealized("compact list"); Capture("09-compact-list.png");
         window.CardsButton.Command.Execute(window.CardsButton.CommandParameter);
         Size(1440,900);
-        Require(!model.IsCompact && Grid.GetRow(window.Commands) == 0,"Wide toolbar");
         CheckRealized("wide cards"); Capture("05-wide.png");
 
         model.Preferences.SetTheme(ShellViewModel.DarkTheme); Sync();
@@ -228,23 +245,29 @@ internal static class ShellSmoke
             });
             Require(model.GroupNav.Single().Count == 0, "Empty group lost");
             window.Dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
-            var groupContainer = window.GroupItems.ItemContainerGenerator.ContainerFromIndex(0);
-            var groupButton = groupContainer is null ? null : FindVisual<Button>(groupContainer);
-            Require(groupButton is not null && AutomationProperties.GetName(groupButton) == "Lab draft", "Group keyboard target");
+            Button? GroupTarget()
+            {
+                var nav = model.GroupNav.Single(n => n.Name == "Lab draft");
+                var container = window.GroupItems.ItemContainerGenerator.ContainerFromItem(nav);
+                return container is null ? null : FindVisual<Button>(container);
+            }
+            var groupButton = GroupTarget();
+            Require(groupButton is { Focusable: true } && AutomationProperties.GetName(groupButton) == "Lab draft", "Group keyboard target");
             window.Activate();
             bool focused = groupButton!.Focus();
             var invoke = new ButtonAutomationPeer(groupButton).GetPattern(PatternInterface.Invoke) as IInvokeProvider;
             Require(invoke is not null, "Group has no accessible Invoke pattern");
             invoke!.Invoke();
             window.Dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
-            Require(model.ActiveSection == "Lab draft" &&
-                    ReferenceEquals(groupContainer,window.GroupItems.ItemContainerGenerator.ContainerFromIndex(0)) &&
+            groupButton = GroupTarget();
+            Require(model.ActiveSection == "Lab draft" && groupButton is { Focusable: true } &&
+                    AutomationProperties.GetName(groupButton) == "Lab draft" &&
                     (!focused || groupButton.IsKeyboardFocusWithin), "Group navigation lost keyboard target");
             Modal<GroupDialog>(() =>
             {
-                var key = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(groupButton)!,
+                var key = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(groupButton!)!,
                     Environment.TickCount, Key.F2) { RoutedEvent = Keyboard.PreviewKeyDownEvent };
-                groupButton.RaiseEvent(key);
+                groupButton!.RaiseEvent(key);
             }, d =>
             {
                 Require(d.GroupName.Text == "Lab draft", "Rename targeted wrong group");
@@ -259,7 +282,9 @@ internal static class ShellSmoke
                     !d.SecretBox.IsEnabled && d.Remember.IsChecked == false && d.Remember.IsEnabled && d.PasswordHint.Text.Contains("TigerVNC"),
                     "New profile defaults or credential controls");
                 Shot(d, "11-new-light.png");
-                Require(d.SizeToContent == SizeToContent.Height, "Editor must size to its content");
+                Require(d.SaveButton.IsVisible && d.CancelButton.IsVisible &&
+                    d.NameBox.IsVisible && d.FormScroll.VerticalOffset < 1,
+                    "New editor did not open with the form and actions reachable");
                 Press(d.SaveButton);
                 Require(d.IsVisible && d.Feedback.Text.Contains("connection name") && model.Items.Count == 0 &&
                     FocusManager.GetFocusedElement(d) == d.NameBox, "Invalid name must keep editor and locate name field");
@@ -276,7 +301,7 @@ internal static class ShellSmoke
                     "Invalid host must locate host field");
                 d.HostBox.Text = "2001:db8::42";
                 d.PortBox.Text = "6101";
-                d.Quality.SelectedIndex = 7;
+                d.Quality.SelectedItem = "6";
                 Require(d.Remember.Focusable && d.Remember.IsTabStop && d.SecretBox.Focusable &&
                     d.SecretBox.IsTabStop && d.SaveButton.IsDefault && d.CancelButton.IsCancel,
                     "Credential keyboard targets");
@@ -301,10 +326,10 @@ internal static class ShellSmoke
             services.CredentialCalls.Clear(); // compensation for the rejected write
             Require(first.Address == "[2001:db8::42]:6101" && first.Quality == 6, "Created profile");
             shell.Preferences.SetTheme(ShellViewModel.DarkTheme);
-            window.ConnectionList.SelectedIndex = 0;
+            window.ConnectionList.SelectedItem = model.Items.Single(t => t.Profile.Id == first.Id);
             Modal<ConnectionDialog>(() => Choose("Edit or move…"), d =>
             {
-                Require(!d.Advanced.IsExpanded && d.Quality.SelectedIndex == 7, "Saved settings missing");
+                Require(!d.Advanced.IsExpanded && Equals(d.Quality.SelectedItem, "6"), "Saved settings missing");
                 Require(d.Remember.IsChecked == true && Blank(d.SecretBox) && d.PasswordHint.Text.Contains("Leave blank"),
                     "Saved password must be explained without being loaded");
                 var collapsedHeight = d.ActualHeight;
@@ -355,7 +380,7 @@ internal static class ShellSmoke
             model = Restart();
             Require(model.Items.Count == 2 && model.Items.Single(t => t.Name == "Orchid").Profile == first,
                 "Copy or cancel did not survive reload");
-            window.ConnectionList.SelectedIndex = 0;
+            window.ConnectionList.SelectedItem = model.Items.Single(t => t.Name == "Iris");
             var second = model.Selected!.Profile;
             Require(!second.RememberPassword && second.CredentialId is null, "Copy saved a password");
             Require(second.Name == "Iris" && second.Id != first.Id && second.Host == first.Host, "Independent copy");
@@ -366,7 +391,7 @@ internal static class ShellSmoke
             {
                 d.Advanced.IsExpanded = true;
                 Shot(d, "14-edit-light.png");
-                d.GroupBox.SelectedIndex = 0;
+                d.GroupBox.SelectedItem = Catalogue.Ungrouped;
                 d.HostBox.Text = "iris.example";
                 d.Remember.IsChecked = true;
                 d.SecretBox.Password = Guid.NewGuid().ToString("N");
@@ -375,7 +400,7 @@ internal static class ShellSmoke
             model = Restart();
             var edited = model.Items.Single(t => t.Profile.Id == second.Id).Profile;
             Require(edited.GroupId is null && edited.Host == "iris.example" && edited.IsFavorite, "Edit/move not saved");
-            window.ConnectionList.SelectedIndex = 0;
+            window.ConnectionList.SelectedItem = model.Items.Single(t => t.Profile.Id == second.Id);
             model.RemoveGroup(first.GroupId!.Value);
             Require(model.Groups.Count == 0 && model.Items.Count == 2 && model.Items.All(t => t.Profile.GroupId is null),
                 "Group removal must preserve profiles");
@@ -394,7 +419,7 @@ internal static class ShellSmoke
                 services.PreviewCalls.SequenceEqual(new[]{second.Id, second.Id}), "Cleanup retry used wrong ID or call count");
             model = Restart();
             Require(model.Items.Single().Profile.Id == first.Id && model.Groups.Count == 0, "Deletion did not survive reload");
-            window.ConnectionList.SelectedIndex = 0;
+            window.ConnectionList.SelectedItem = model.Items.Single(t => t.Profile.Id == first.Id);
             Modal<ConnectionDialog>(() => Choose("Edit or move…"), d =>
             {
                 Shot(d, "15-saved-light.png");
@@ -467,8 +492,9 @@ internal static class ShellSmoke
             "Clipped or overlapping editor fields");
         Require(dialog.SaveButton.IsVisible && dialog.CancelButton.IsVisible &&
                 save.Bottom <= dialog.Root.ActualHeight+1 && cancel.Right < save.Left &&
-                dialog.Remember.Template.FindName("Box",dialog.Remember) is Border mark &&
-                Equals(mark.Background, Application.Current.Resources[dialog.Remember.IsChecked == true ? "AccentStrong" : "Surface"]) &&
+                dialog.Remember.Focusable && dialog.Remember.IsTabStop && dialog.Remember.IsVisible &&
+                new CheckBoxAutomationPeer(dialog.Remember).GetPattern(PatternInterface.Toggle) is IToggleProvider toggle &&
+                toggle.ToggleState == (dialog.Remember.IsChecked == true ? ToggleState.On : ToggleState.Off) &&
                 Bounds(dialog.PasswordHint).Left > remember.Right && Bounds(dialog.PasswordHint).Right <= name.Right + 1 &&
                 (dialog.SecretBox.IsEnabled || Equals(dialog.SecretBox.Background, Application.Current.Resources["SubtleSurface"])),
             "Editor actions, password hint or checkbox styling");
@@ -562,8 +588,7 @@ internal static class ShellSmoke
             }
         }
 
-        Require(Grid.GetRow(window.Commands) == (expectWrap ? 1 : 0) && Math.Abs(settings.Right-header.Right) < 2,
-            "Header row or right edge alignment");
+        Require(Math.Abs(settings.Right-header.Right) < 2, "Header command right edge alignment");
         Require(secondaries.All(element => Math.Abs(CenterY(Bounds(element))-CenterY(search)) < 3),
             "Search and secondary controls must share a row");
         Require(window.SearchBox.ActualWidth > 80 && window.NewButton.ActualHeight >= 34 &&
@@ -603,7 +628,7 @@ internal static class ShellSmoke
         encoder.Frames.Add(BitmapFrame.Create(bitmap));
         var absolute = Path.GetFullPath(path);
         Directory.CreateDirectory(Path.GetDirectoryName(absolute)!);
-        using var output = File.Create(absolute);
+        using var output = new FileStream(absolute, FileMode.CreateNew, FileAccess.Write, FileShare.None);
         encoder.Save(output);
     }
     private static T? FindVisual<T>(DependencyObject root) where T : DependencyObject

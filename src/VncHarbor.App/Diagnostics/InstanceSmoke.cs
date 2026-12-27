@@ -37,8 +37,8 @@ internal static class InstanceSmoke
         using var child = Process.Start(info) ?? throw new InvalidOperationException("Instance smoke: child unavailable");
         if (!child.WaitForExit(15000))
         {
-            child.Kill();
-            child.WaitForExit();
+            child.Kill(entireProcessTree: true);
+            child.WaitForExit(5000);
             throw new InvalidOperationException("Instance smoke: child timeout");
         }
         return child.ExitCode;
