@@ -25,6 +25,7 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
     private bool compact;
 
     private readonly IConnectionRepository? repository;
+    private readonly LocalDiagnostics? diagnostics;
     private readonly ViewerSessions? viewer;
     private readonly IPreviewCleanup? previews;
     private readonly PreviewStore? previewStore;
@@ -34,9 +35,11 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
     private readonly HashSet<Guid> deleting = [];
 
     public ShellViewModel(IConnectionRepository? repository = null, ViewerSessions? viewer = null,
-        IPreviewCleanup? previews = null, ViewerInstallation? installation = null, ApplicationPreferenceState? preferences = null)
+        IPreviewCleanup? previews = null, ViewerInstallation? installation = null, ApplicationPreferenceState? preferences = null,
+        LocalDiagnostics? diagnostics = null)
     {
         this.repository = repository;
+        this.diagnostics = diagnostics;
         this.viewer = viewer;
         Installation = installation;
         Preferences = preferences ?? new ApplicationPreferenceState();
@@ -71,9 +74,12 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
                     if (json.RecoveryNotice is { } warning) ShowNotice(warning);
                     if (json.CleanupPending) ShowNotice((Notice + " " + CleanupWarning).Trim());
                 }
+                diagnostics?.WriteOutcome(DiagnosticLevel.Info, DiagnosticEvent.ConnectionRead,
+                    repository is JsonConnectionRepository { RecoveryNotice: not null } ? DiagnosticStatus.Recovered : DiagnosticStatus.Succeeded);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or InvalidDataException)
             {
+                diagnostics?.WriteOutcome(DiagnosticLevel.Error, DiagnosticEvent.ConnectionRead, DiagnosticStatus.Failed, ex);
                 readOnly = true;
                 ShowNotice("Cannot read the catalogue. Check permissions and file version, then restart. Saving is disabled.");
             }
@@ -293,6 +299,7 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
                 if (!readOnly && repository is not JsonConnectionRepository { RecoveryNotice: not null })
                 {
                     repository?.Save(next);
+                    if (repository != null) diagnostics?.WriteOutcome(DiagnosticLevel.Info, DiagnosticEvent.ConnectionWrite, DiagnosticStatus.Succeeded);
                     catalogue = next;
                     tile.MarkUsed(updated);
                     // Keep the selected container and keyboard target when promoting a recent row.
@@ -300,7 +307,11 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
                     if (Sort == RecentSort && index > 0) items.Move(index, 0);
                 }
             }
-            catch (Exception) { notice = "Viewer opened. Could not save the last used time."; }
+            catch (Exception ex)
+            {
+                diagnostics?.WriteOutcome(DiagnosticLevel.Warning, DiagnosticEvent.ConnectionWrite, DiagnosticStatus.Failed, ex);
+                notice = "Viewer opened. Could not save the last used time.";
+            }
         }
         tile.SetState(state);
         if (notice != null)
@@ -319,16 +330,21 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
         try { repository?.Save(next, replacement); }
         catch (CredentialSaveException ex)
         {
+            diagnostics?.WriteOutcome(DiagnosticLevel.Warning, DiagnosticEvent.ConnectionWrite, DiagnosticStatus.Failed, ex);
             readOnly = ex.ReloadRequired;
             return repository is JsonConnectionRepository { CleanupPending: true } && !readOnly
                 ? CleanupWarning : ex.Message;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            diagnostics?.WriteOutcome(DiagnosticLevel.Warning, DiagnosticEvent.ConnectionWrite, DiagnosticStatus.Failed, ex);
             if (repository is JsonConnectionRepository { CleanupPending: true }) return "Save failed. " + CleanupWarning;
             return "Save failed. Check disk space and permissions, or restart if another window saved changes.";
         }
 
+        if (repository != null) diagnostics?.WriteOutcome(
+            repository is JsonConnectionRepository { CleanupPending: true } ? DiagnosticLevel.Warning : DiagnosticLevel.Info,
+            DiagnosticEvent.ConnectionWrite, repository is JsonConnectionRepository { CleanupPending: true } ? DiagnosticStatus.Unavailable : DiagnosticStatus.Succeeded);
         catalogue = next;
         section = newSection ?? section;
         ShowNotice(repository is JsonConnectionRepository { CleanupPending: true } ? CleanupWarning : "");

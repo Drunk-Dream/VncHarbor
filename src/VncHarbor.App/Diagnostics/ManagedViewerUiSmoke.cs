@@ -36,7 +36,8 @@ internal static class ManagedViewerUiSmoke
         if (hasFixture) transport.Bytes = File.ReadAllBytes(fixture!);
         var gate = new DownloadGate(transport);
         using var client = new HttpClient(gate);
-        var installation = new ViewerInstallation(folder.FullName, client);
+        var diagnostics = new LocalDiagnostics(folder.FullName);
+        var installation = new ViewerInstallation(folder.FullName, client, diagnostics);
         var originalPreferences = shell.Preferences.Current;
         var primaryVersion = new Version(1, 16, 2);
         var initialVersion = hasLegacy ? new Version(1, 13, 1) : primaryVersion;
@@ -104,7 +105,7 @@ internal static class ManagedViewerUiSmoke
         void Reopen()
         {
             // New installation object demonstrates on-disk persistence, not merely UI state.
-            installation = new ViewerInstallation(folder.FullName, client);
+            installation = new ViewerInstallation(folder.FullName, client, diagnostics);
         }
 
         void CheckRelease(ViewerSettingsPage dialog, Version version, bool installable = true)
@@ -350,6 +351,20 @@ internal static class ManagedViewerUiSmoke
                     "Confirmed removal left the managed executable or marker in place");
             });
 
+            var records = File.ReadAllLines(Path.Combine(diagnostics.LogDirectory, LocalDiagnostics.FileName));
+            foreach (var (kind,status) in new[] { ("ManagedReleaseCheck","Succeeded"),("ManagedDownload","Canceled"),
+                ("ManagedDownload","Succeeded"),("ManagedActivation","Succeeded"),("ViewerSelection","Failed"),
+                ("ViewerSelection","Succeeded"),("ManagedRemoval","Failed"),
+                ("ManagedRemoval","Succeeded") })
+                Require(records.Any(line => line.Contains(" " + kind + " ") && line.Contains(" status=" + status + " ")),
+                    "Missing Settings diagnostic outcome: " + kind + "/" + status);
+            if (hasLegacy)
+                Require(records.Any(line => line.Contains(" ManagedActivation ") && line.Contains(" status=Failed ")),
+                    "Failed managed activation was not recorded.");
+            Require(records.All(line => !line.Contains(folder.FullName, StringComparison.OrdinalIgnoreCase) &&
+                    !line.Contains(fixture!, StringComparison.OrdinalIgnoreCase)),
+                "Managed Viewer diagnostics disclosed a raw path.");
+            Console.WriteLine("Managed Viewer UI diagnostics outcomes and privacy passed.");
             Console.WriteLine("Managed Viewer UI checks passed: idle, explicit check, cancellation, independent install, immediate selection, persistence rollback, " +
                 (hasLegacy ? "managed update failure/recovery, " : "") + "confirmation, removal preflight, repair and compact layout.");
         }

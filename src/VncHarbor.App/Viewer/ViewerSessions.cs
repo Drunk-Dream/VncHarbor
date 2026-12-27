@@ -16,6 +16,7 @@ internal sealed class ViewerSessions(Func<ConnectionProfile, CancellationToken, 
     private readonly Dictionary<Guid, ViewerWindow> windows = [];
     private readonly Dictionary<Guid, ConnectionProfile> accounts = [];
     private readonly Dictionary<Guid, string> launchPaths = [];
+    private readonly Dictionary<Guid, int> diagnosticSessions = [];
     private readonly CancellationTokenSource lifetime = new();
 
     internal const string Waiting = "Waiting for TigerVNC. Check its window or close it to retry.";
@@ -35,7 +36,11 @@ internal sealed class ViewerSessions(Func<ConnectionProfile, CancellationToken, 
         if (directory == null || !File.Exists(Tickets)) return;
         ViewerWindow.Ticket?[] tickets;
         try { tickets = JsonSerializer.Deserialize<ViewerWindow.Ticket?[]>(File.ReadAllBytes(Tickets)) ?? []; }
-        catch (Exception) { return; }
+        catch (Exception ex)
+        {
+            diagnostics?.WriteOutcome(DiagnosticLevel.Warning, DiagnosticEvent.SessionRecovery, DiagnosticStatus.Failed, ex);
+            return;
+        }
         var known = profiles.ToDictionary(p => p.Id);
         foreach (var ticket in tickets)
         {
@@ -44,7 +49,10 @@ internal sealed class ViewerSessions(Func<ConnectionProfile, CancellationToken, 
             active.Add(ticket.Id, process);
             accounts[ticket.Id] = profile;
             launchPaths[ticket.Id] = launch.Image!;
-            _ = WatchAsync(profile, process, launch.Image!);
+            int session = diagnostics?.NewSession() ?? 0;
+            diagnosticSessions[ticket.Id] = session;
+            diagnostics?.WriteOutcome(DiagnosticLevel.Info, DiagnosticEvent.SessionRecovery, DiagnosticStatus.Recovered, session: session);
+            _ = WatchAsync(profile, process, launch.Image!, session);
         }
     }
 
@@ -60,23 +68,53 @@ internal sealed class ViewerSessions(Func<ConnectionProfile, CancellationToken, 
                 return;
             }
             if (current is null || current.HasExited || !windows.TryGetValue(id, out var window)) return;
-            try { if (window.Activate()) return; }
-            catch (Exception e) when (e is Win32Exception or InvalidOperationException) { }
+            try
+            {
+                if (window.Activate())
+                {
+                    diagnostics?.WriteOutcome(DiagnosticLevel.Info, DiagnosticEvent.ViewerActivation, DiagnosticStatus.Succeeded,
+                        session: diagnosticSessions.GetValueOrDefault(id));
+                    return;
+                }
+                diagnostics?.WriteOutcome(DiagnosticLevel.Warning, DiagnosticEvent.ViewerActivation, DiagnosticStatus.Failed,
+                    session: diagnosticSessions.GetValueOrDefault(id));
+            }
+            catch (Exception e) when (e is Win32Exception or InvalidOperationException)
+            {
+                diagnostics?.WriteOutcome(DiagnosticLevel.Warning, DiagnosticEvent.ViewerActivation, DiagnosticStatus.Failed, e,
+                    session: diagnosticSessions.GetValueOrDefault(id));
+            }
             Changed?.Invoke(id, ViewerState.Open, "Could not bring TigerVNC forward. Check the taskbar and try again.");
             return;
         }
 
         active.Add(id, null);
+        int session = diagnostics?.NewSession() ?? 0;
+        diagnosticSessions[id] = session;
+        diagnostics?.WriteOutcome(DiagnosticLevel.Info, DiagnosticEvent.ViewerLaunch, DiagnosticStatus.Started, session: session);
         Changed?.Invoke(id, ViewerState.Starting, null);
         ViewerLaunch launch;
+        Exception? launchError = null;
         try { launch = await start(manual ? profile with { RememberPassword = false, CredentialId = null } : profile, lifetime.Token); }
-        catch (OperationCanceledException) { launch = new(null, "Viewer launch canceled."); }
-        catch (Win32Exception e) when (e.NativeErrorCode == 1223) { launch = new(null, "Viewer launch canceled."); }
-        catch (Exception) { launch = new(null, "Could not start TigerVNC. Check Viewer settings and permissions, then retry."); }
+        catch (OperationCanceledException) { launch = new(null, "Viewer launch canceled.", Outcome: DiagnosticStatus.Canceled); }
+        catch (Win32Exception e) when (e.NativeErrorCode == 1223) { launch = new(null, "Viewer launch canceled.", Outcome: DiagnosticStatus.Canceled); }
+        catch (Exception ex)
+        {
+            launchError = ex;
+            launch = new(null, "Could not start TigerVNC. Check Viewer settings and permissions, then retry.", Outcome: DiagnosticStatus.Failed);
+        }
 
-        if (lifetime.IsCancellationRequested) { launch.Process?.Dispose(); return; }
+        if (lifetime.IsCancellationRequested)
+        {
+            diagnostics?.WriteOutcome(DiagnosticLevel.Info, DiagnosticEvent.ViewerLaunch, DiagnosticStatus.Canceled, session: session);
+            launch.Process?.Dispose();
+            return;
+        }
         if (launch.Process is not { } process)
         {
+            diagnostics?.WriteOutcome(launch.Outcome == DiagnosticStatus.Canceled ? DiagnosticLevel.Info : DiagnosticLevel.Warning,
+                DiagnosticEvent.ViewerLaunch, launch.Outcome, launchError, session: session);
+            diagnosticSessions.Remove(id);
             active.Remove(id);
             Changed?.Invoke(id, ViewerState.Closed, launch.Notice);
             return;
@@ -84,16 +122,18 @@ internal sealed class ViewerSessions(Func<ConnectionProfile, CancellationToken, 
         active[id] = process;
         accounts[id] = profile;
         launchPaths[id] = launch.Image!;
+        diagnostics?.WriteOutcome(DiagnosticLevel.Info, DiagnosticEvent.ViewerLaunch, DiagnosticStatus.Succeeded, session: session);
         Changed?.Invoke(id, ViewerState.Starting, launch.Notice);
-        _ = WatchAsync(profile, process, launch.Image!);
+        _ = WatchAsync(profile, process, launch.Image!, session);
     }
 
-    private async Task WatchAsync(ConnectionProfile profile, Process process, string path)
+    private async Task WatchAsync(ConnectionProfile profile, Process process, string path, int diagnosticSession)
     {
         var id = profile.Id;
         var token = lifetime.Token;
         var notice = "Viewer closed or canceled before a window opened. Try again.";
-        int diagnosticSession = 0;
+        bool opened = false;
+        Exception? watchError = null;
         try
         {
             ViewerWindow? window = null;
@@ -108,7 +148,7 @@ internal sealed class ViewerSessions(Func<ConnectionProfile, CancellationToken, 
                     {
                         windows[id] = window;
                         Changed?.Invoke(id, ViewerState.Open, null);
-                        diagnosticSession = diagnostics?.NewSession() ?? 0;
+                        opened = true;
                         diagnostics?.Write(DiagnosticLevel.Info, DiagnosticEvent.ViewerOpened, diagnosticSession,
                             viewer: SafeViewerVersion(path));
                         if (previews != null) _ = CaptureLoopAsync(profile, window, diagnosticSession, token);
@@ -121,18 +161,23 @@ internal sealed class ViewerSessions(Func<ConnectionProfile, CancellationToken, 
                 if (!warned && elapsed.Elapsed.TotalSeconds >= 10)
                 {
                     Changed?.Invoke(id, ViewerState.Starting, Waiting);
+                    diagnostics?.WriteOutcome(DiagnosticLevel.Warning, DiagnosticEvent.ViewerLaunch, DiagnosticStatus.Unavailable, session: diagnosticSession);
                     warned = true;
                 }
                 await Task.Delay(warned ? 1000 : 120, token);
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        catch (Exception) { notice = "Could not track the TigerVNC window. Check the taskbar."; }
+        catch (Exception ex) { watchError = ex; notice = "Could not track the TigerVNC window. Check the taskbar."; }
         finally
         {
-            if (diagnosticSession != 0) diagnostics?.Write(DiagnosticLevel.Info, DiagnosticEvent.ViewerClosed, diagnosticSession);
             if (!token.IsCancellationRequested)
             {
+                // Manager shutdown detaches a Viewer; it is not a Viewer close.
+                diagnostics?.WriteOutcome(notice == null ? DiagnosticLevel.Info : DiagnosticLevel.Warning,
+                    DiagnosticEvent.ViewerClosed, notice == null ? DiagnosticStatus.Succeeded
+                        : opened ? DiagnosticStatus.Failed : DiagnosticStatus.Unavailable, watchError, session: diagnosticSession);
+                diagnosticSessions.Remove(id);
                 windows.Remove(id);
                 active.Remove(id);
                 accounts.Remove(id);
@@ -270,8 +315,13 @@ internal sealed class ViewerSessions(Func<ConnectionProfile, CancellationToken, 
                     }
                     finally { File.Delete(temporary); }
                 }
+                diagnostics?.WriteOutcome(DiagnosticLevel.Info, DiagnosticEvent.SessionWrite, DiagnosticStatus.Succeeded);
             }
-            catch (Exception) { /* Recovery is best effort. Never hold up exit. */ }
+            catch (Exception ex)
+            {
+                diagnostics?.WriteOutcome(DiagnosticLevel.Warning, DiagnosticEvent.SessionWrite, DiagnosticStatus.Failed, ex);
+                /* Recovery is best effort. Never hold up exit. */
+            }
         }
         foreach (var process in active.Values) process?.Dispose();
         lifetime.Dispose();

@@ -1,4 +1,8 @@
 using System.Runtime.InteropServices;
+using System.Diagnostics;
+using System.IO;
+using System.Reflection;
+using System.Windows.Navigation;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -48,12 +52,14 @@ internal static class SettingsThemeSmoke
                 "Theme did not apply immediately through the General selector.");
         }
         // Open through the same Settings class used by the gear command.
-        var dialog = new SettingsWindow(state, null) { Owner = main };
+        var aboutData = Directory.CreateTempSubdirectory("VncHarbor-about-");
+        var dialog = new SettingsWindow(state, null, aboutData.FullName) { Owner = main };
         try
         {
             dialog.Show();
             Sync();
             int sequence = 33;
+            bool aboutActionsChecked = false;
             foreach (var theme in new[] { ApplicationPreferences.Light, ApplicationPreferences.Dark })
             {
                 SetTheme(dialog, theme);
@@ -61,7 +67,7 @@ internal static class SettingsThemeSmoke
                 VerifyNative(main, dark);
                 VerifyNative(dialog, dark);
 
-                // Both pages at normal and minimum size. Changes to page
+                // All pages at normal and minimum size. Changes to page
                 // selection continue to use the real TabControl.
                 dialog.Width = 640;
                 dialog.Height = 540;
@@ -72,6 +78,15 @@ internal static class SettingsThemeSmoke
                     if (tab == dialog.GeneralTab) CheckGeneral(dialog);
                     else CheckViewer(dialog);
                 }
+                dialog.AboutTab.IsSelected = true; dialog.UpdateLayout(); Sync();
+                CheckTabs(dialog);
+                CheckAbout(dialog);
+                if (!aboutActionsChecked)
+                {
+                    VerifyAboutActions(dialog.AboutPage, aboutData.FullName);
+                    aboutActionsChecked = true;
+                }
+                screenshots.Capture(dialog.Root, $"about-{theme.ToLowerInvariant()}.png", SmokeScreenshots.Kind.Settings);
 
                 dialog.Width = dialog.MinWidth;
                 dialog.Height = dialog.MinHeight;
@@ -109,6 +124,10 @@ internal static class SettingsThemeSmoke
                     }
                     sequence++;
                 }
+                dialog.AboutTab.IsSelected = true; dialog.UpdateLayout(); Sync();
+                CheckTabs(dialog);
+                CheckAbout(dialog);
+                screenshots.Capture(dialog.Root, $"about-{theme.ToLowerInvariant()}-narrow.png", SmokeScreenshots.Kind.Settings);
                 // New dialogs must inherit the already effective native theme;
                 // titles and caption controls remain standard Windows chrome.
                 var editor = new ConnectionDialog(model) { Owner = main };
@@ -130,8 +149,8 @@ internal static class SettingsThemeSmoke
                 finally { group.Close(); }
                 dialog.Activate(); Sync();
 
-                foreach (var page in new[] { false, true })
-                    CheckDetached(state, page, themeName: theme.ToLowerInvariant(), screenshots);
+                foreach (var page in new[] { "general", "viewer", "about" })
+                    CheckDetached(state, page, themeName: theme.ToLowerInvariant(), screenshots, aboutData.FullName);
             }
 
             SetTheme(dialog, ApplicationPreferences.System);
@@ -151,6 +170,7 @@ internal static class SettingsThemeSmoke
         finally
         {
             dialog.Close();
+            aboutData.Delete(true);
             state.Save(original);
         }
     }
@@ -160,7 +180,8 @@ internal static class SettingsThemeSmoke
         Rect Bounds(FrameworkElement element) => element.TransformToAncestor(dialog.Root)
             .TransformBounds(new Rect(new Point(), element.RenderSize));
         var frames = new List<Rect>();
-        foreach (var item in new[] { dialog.GeneralTab, dialog.ViewerTab })
+        var tabs = new[] { dialog.GeneralTab, dialog.ViewerTab, dialog.AboutTab };
+        foreach (var item in tabs)
         {
             item.ApplyTemplate();
             var frame = item.Template.FindName("TabFrame", item) as Border;
@@ -179,15 +200,16 @@ internal static class SettingsThemeSmoke
                 Require(Equals(frame!.Background, dialog.FindResource("Selection")),
                     $"{item.Header}: selected background did not apply.");
         }
-        Require(frames[1].Left - frames[0].Right >= 3,
-            $"Page selectors overlap or lost their gap: {frames[1].Left - frames[0].Right:F1} DIP.");
-        Require(dialog.GeneralTab.IsSelected ^ dialog.ViewerTab.IsSelected, "Exactly one page must be selected.");
+        for (int index = 1; index < frames.Count; index++)
+            Require(frames[index].Left - frames[index - 1].Right >= 3,
+                $"Page selectors overlap or lost their gap: {frames[index].Left - frames[index - 1].Right:F1} DIP.");
+        Require(tabs.Count(tab => tab.IsSelected) == 1, "Exactly one page must be selected.");
     }
 
-    private static void CheckDetached(ApplicationPreferenceState state, bool viewer, string themeName,
-        SmokeScreenshots screenshots)
+    private static void CheckDetached(ApplicationPreferenceState state, string page, string themeName,
+        SmokeScreenshots screenshots, string dataDirectory)
     {
-        var window = new SettingsWindow(state, null);
+        var window = new SettingsWindow(state, null, dataDirectory);
         var root = window.Root;
         foreach (object key in window.Resources.Keys)
             root.Resources[key] = window.Resources[key];
@@ -197,17 +219,18 @@ internal static class SettingsThemeSmoke
         root.SetResourceReference(TextElement.ForegroundProperty, "PrimaryText");
         root.UseLayoutRounding = true;
         VisualTreeHelper.SetRootDpi(root, new DpiScale(1.5, 1.5));
-        (viewer ? window.ViewerTab : window.GeneralTab).IsSelected = true;
+        (page == "about" ? window.AboutTab : page == "viewer" ? window.ViewerTab : window.GeneralTab).IsSelected = true;
         root.Measure(new Size(504, 311));
         root.Arrange(new Rect(0, 0, 504, 311));
         root.UpdateLayout();
         Require(Math.Abs(VisualTreeHelper.GetDpi(root).DpiScaleX - 1.5) < .001, "Detached 150% DPI not applied.");
         CheckTabs(window);
-        if (!viewer) CheckGeneral(window);
-        else CheckViewer(window);
-        string page = viewer ? "viewer" : "general";
-        int sequence = (themeName == "light" ? 37 : 39) + (viewer ? 1 : 0);
-        screenshots.Capture(root, $"{sequence}-settings-{page}-{themeName}-150.png", SmokeScreenshots.Kind.Settings);
+        if (page == "general") CheckGeneral(window);
+        else if (page == "viewer") CheckViewer(window);
+        else CheckAbout(window);
+        int sequence = (themeName == "light" ? 37 : 39) + (page == "viewer" ? 1 : 0);
+        screenshots.Capture(root, page == "about" ? $"about-{themeName}-150.png" :
+            $"{sequence}-settings-{page}-{themeName}-150.png", SmokeScreenshots.Kind.Settings);
         window.Close();
     }
 
@@ -260,6 +283,98 @@ internal static class SettingsThemeSmoke
                 previous = bounds.Right;
             }
         }
+    }
+
+    private static void CheckAbout(SettingsWindow dialog)
+    {
+        Rect Bounds(FrameworkElement element) => element.TransformToAncestor(dialog.Root)
+            .TransformBounds(new Rect(new Point(), element.RenderSize));
+        var about = dialog.AboutPage;
+        Require(about.ProductIcon.Source != null && about.ProductIcon.ActualWidth == 48 &&
+            about.ProductName.Text.Length > 0 && about.ProductVersion.Text.StartsWith("Version ") &&
+            about.ProductVersion.Text.Length > "Version ".Length,
+            "About missing real application icon, name or version.");
+        var product = Bounds(about.ProductRow);
+        Require(Bounds(about.ProductIcon).Right + 4 <= Bounds(about.ProductName).Left &&
+            Bounds(about.ProductName).Right <= product.Right + .75 && Bounds(about.ProductVersion).Right <= product.Right + .75,
+            "About product header overlaps or clips.");
+        foreach (var (row, description, actions) in new (FrameworkElement, FrameworkElement, FrameworkElement[])[]
+        {
+            (about.ProjectRow, about.ProjectLabel, [about.ProjectLinks]),
+            (about.LicenseRow, about.LicenseDescription, [about.LicenseButton, about.NoticesButton]),
+            (about.LogsRow, about.LogsDescription, [about.LogsButton])
+        })
+        {
+            var region = Bounds(row);
+            var left = Bounds(description);
+            Require(region.Right <= dialog.Root.ActualWidth + .75 && left.Width >= 90,
+                "About row extends outside settings or lacks readable label width.");
+            double previous = left.Right;
+            foreach (var action in actions)
+            {
+                var bounds = Bounds(action);
+                Require(bounds.Width >= 56 && bounds.Height >= 14 && bounds.Left >= previous + 3 &&
+                    bounds.Right <= region.Right + .75 && bounds.Top >= region.Top - .75 &&
+                    bounds.Bottom <= region.Bottom + .75,
+                    "About link/action overlaps or clips at current width/DPI.");
+                previous = bounds.Right;
+            }
+        }
+        Require(about.HomepageLink.Focusable && about.ReleasesLink.Focusable && about.IssuesLink.Focusable &&
+            about.LicenseButton.Focusable && about.NoticesButton.Focusable && about.LogsButton.Focusable,
+            "About actions are not keyboard-accessible.");
+    }
+
+    private static void VerifyAboutActions(AboutSettingsPage about, string dataDirectory)
+    {
+        var product = typeof(App).Assembly.GetCustomAttribute<AssemblyProductAttribute>()?.Product;
+        var version = typeof(App).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0];
+        Require(product == about.ProductName.Text && about.ProductVersion.Text == "Version " + version &&
+            !string.IsNullOrWhiteSpace(version), "About name/version do not match build metadata.");
+        var exe = FileVersionInfo.GetVersionInfo(Environment.ProcessPath!);
+        Require(exe.ProductName == product &&
+            exe.FileVersion == typeof(App).Assembly.GetCustomAttribute<AssemblyFileVersionAttribute>()?.Version,
+            "About metadata differs from the packaged executable.");
+
+        List<ProcessStartInfo> launched = [];
+        about.Launch = launched.Add;
+        foreach (var (link, uri) in new[]
+        {
+            (about.HomepageLink, "https://github.com/Drunk-Dream/VncHarbor"),
+            (about.ReleasesLink, "https://github.com/Drunk-Dream/VncHarbor/releases"),
+            (about.IssuesLink, "https://github.com/Drunk-Dream/VncHarbor/issues")
+        })
+        {
+            Require(link.NavigateUri.AbsoluteUri == uri, "About link differs from the official project destination.");
+            link.RaiseEvent(new RequestNavigateEventArgs(link.NavigateUri, "") { RoutedEvent = Hyperlink.RequestNavigateEvent });
+            Require(launched[^1].FileName == uri && launched[^1].UseShellExecute,
+                "About link did not hand off the official URI to the shell.");
+        }
+
+        void Press(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, button));
+        Press(about.LicenseButton);
+        Require(launched.Count == 4 && Path.GetFileName(launched[^1].FileName).Equals("notepad.exe", StringComparison.OrdinalIgnoreCase) &&
+            launched[^1].ArgumentList.SequenceEqual([Path.Combine(AppContext.BaseDirectory, "LICENSE")]),
+            "License action did not open the bundled GPL license file.");
+        Press(about.NoticesButton);
+        Require(launched.Count == 5 && launched[^1].FileName == Path.Combine(AppContext.BaseDirectory, "notices"),
+            "Notices action did not open bundled third-party notices.");
+        string logs = Path.Combine(dataDirectory, "logs");
+        Require(!Directory.Exists(logs) && about.LogsButton.IsEnabled, "About log-directory fixture is not isolated.");
+        Press(about.LogsButton);
+        Require(Directory.Exists(logs) && launched.Count == 6 && launched[^1].FileName == logs &&
+            about.LogsFeedback.Visibility == Visibility.Collapsed, "Log directory action did not create and open the portable log folder.");
+        Directory.Delete(logs);
+        File.WriteAllText(logs, "fixture");
+        Press(about.LogsButton);
+        Require(launched.Count == 6 && File.ReadAllText(logs) == "fixture" &&
+            about.LogsFeedback.Visibility == Visibility.Visible && about.LogsFeedback.Text.Contains("Check folder permissions"),
+            "Blocked log directory did not retain the existing file and show contextual feedback.");
+        File.Delete(logs);
+        Press(about.LogsButton);
+        Require(Directory.Exists(logs) && launched.Count == 7 && about.LogsFeedback.Visibility == Visibility.Collapsed,
+            "Successful log-directory retry did not clear feedback.");
+        Console.WriteLine("About smoke: build metadata, official links, bundled licenses and isolated portable log-directory action/retry passed.");
     }
 
     private static void Require(bool condition, string message)

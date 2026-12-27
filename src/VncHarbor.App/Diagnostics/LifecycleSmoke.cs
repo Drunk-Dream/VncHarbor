@@ -20,7 +20,8 @@ internal static class LifecycleSmoke
         // Invalid settings must not take effect or be rewritten until saved.
         const string malformed = "{\"minimizeToTray\":true}";
         File.WriteAllText(preference, malformed);
-        var state = new ApplicationPreferenceState(settings);
+        var diagnostics = new LocalDiagnostics(folder.Path);
+        var state = new ApplicationPreferenceState(settings, diagnostics);
         Require(state.Current == new ApplicationPreferences() && state.LoadWarning != null &&
             File.ReadAllText(preference) == malformed, "Invalid settings should retain file and use safe defaults.");
         var previousModel = window.DataContext;
@@ -171,6 +172,12 @@ internal static class LifecycleSmoke
             window.DataContext = previousModel;
             model.Preferences.ApplyTheme();
         }
+        var records = File.ReadAllLines(Path.Combine(diagnostics.LogDirectory, LocalDiagnostics.FileName));
+        Require(records.Any(line => line.Contains(" SettingsRead ") && line.Contains(" status=Failed ")) &&
+            records.Any(line => line.Contains(" SettingsWrite ") && line.Contains(" status=Failed ")) &&
+            records.Any(line => line.Contains(" SettingsWrite ") && line.Contains(" status=Succeeded ")) &&
+            records.All(line => !line.Contains(folder.Path, StringComparison.OrdinalIgnoreCase)),
+            "Preference persistence failure/recovery diagnostics missing or disclosed data path.");
         CheckFreshStartup();
         CheckProcesses(folder.Path);
         Console.WriteLine("Lifecycle smoke: unified gear settings, theme/close immediate application/rollback/restart, real window close/hide/restore, native tray menu callbacks, duplicate launch and release passed.");
@@ -190,6 +197,11 @@ internal static class LifecycleSmoke
                 "Fresh start changed default settings or configured third-party software.");
             Require(app.CloseMainWindow() && app.WaitForExit(10000) && app.ExitCode == 0,
                 "Fresh manager did not exit normally.");
+            var log = File.ReadAllText(Path.Combine(clean.Path,"logs",LocalDiagnostics.FileName));
+            Require(log.Contains(" ApplicationStarted ") && log.Contains(" ApplicationStopped ") &&
+                log.Contains(" ApplicationInitialization ") && log.Contains(" ConnectionRead ") && log.Contains(" SettingsRead ") &&
+                !log.Contains(clean.Path, StringComparison.OrdinalIgnoreCase),
+                "Extracted application's lifecycle diagnostics missing or disclosed its data path.");
         }
         finally { Stop(app); }
         Console.WriteLine("Lifecycle smoke: clean extracted application starts without configuring or downloading Viewer.");
