@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
 using VncHarbor.Core;
+using VncHarbor.App.Localization;
 
 namespace VncHarbor.App;
 
@@ -19,8 +20,8 @@ internal sealed class ViewerSessions(Func<ConnectionProfile, CancellationToken, 
     private readonly Dictionary<Guid, int> diagnosticSessions = [];
     private readonly CancellationTokenSource lifetime = new();
 
-    internal const string Waiting = "Waiting for TigerVNC. Check its window or close it to retry.";
-    public event Action<Guid, ViewerState, string?>? Changed;
+    internal static readonly MainMessage Waiting = new("Main_Waiting");
+    public event Action<Guid, ViewerState, MainMessage?>? Changed;
     public ViewerState State(Guid id) => windows.ContainsKey(id) ? ViewerState.Open :
         active.ContainsKey(id) ? ViewerState.Starting : ViewerState.Closed;
 
@@ -64,7 +65,7 @@ internal sealed class ViewerSessions(Func<ConnectionProfile, CancellationToken, 
         {
             if (manual)
             {
-                Changed?.Invoke(id, State(id), "Close the existing Viewer before connecting manually.");
+                Changed?.Invoke(id, State(id), new MainMessage("Main_CloseManual"));
                 return;
             }
             if (current is null || current.HasExited || !windows.TryGetValue(id, out var window)) return;
@@ -84,7 +85,7 @@ internal sealed class ViewerSessions(Func<ConnectionProfile, CancellationToken, 
                 diagnostics?.WriteOutcome(DiagnosticLevel.Warning, DiagnosticEvent.ViewerActivation, DiagnosticStatus.Failed, e,
                     session: diagnosticSessions.GetValueOrDefault(id));
             }
-            Changed?.Invoke(id, ViewerState.Open, "Could not bring TigerVNC forward. Check the taskbar and try again.");
+            Changed?.Invoke(id, ViewerState.Open, new MainMessage("Main_ForegroundFailed"));
             return;
         }
 
@@ -96,12 +97,12 @@ internal sealed class ViewerSessions(Func<ConnectionProfile, CancellationToken, 
         ViewerLaunch launch;
         Exception? launchError = null;
         try { launch = await start(manual ? profile with { RememberPassword = false, CredentialId = null } : profile, lifetime.Token); }
-        catch (OperationCanceledException) { launch = new(null, "Viewer launch canceled.", Outcome: DiagnosticStatus.Canceled); }
-        catch (Win32Exception e) when (e.NativeErrorCode == 1223) { launch = new(null, "Viewer launch canceled.", Outcome: DiagnosticStatus.Canceled); }
+        catch (OperationCanceledException) { launch = new(null, new MainMessage("Main_LaunchCanceled"), Outcome: DiagnosticStatus.Canceled); }
+        catch (Win32Exception e) when (e.NativeErrorCode == 1223) { launch = new(null, new MainMessage("Main_LaunchCanceled"), Outcome: DiagnosticStatus.Canceled); }
         catch (Exception ex)
         {
             launchError = ex;
-            launch = new(null, "Could not start TigerVNC. Check Viewer settings and permissions, then retry.", Outcome: DiagnosticStatus.Failed);
+            launch = new(null, new MainMessage("Main_LaunchFailed"), Outcome: DiagnosticStatus.Failed);
         }
 
         if (lifetime.IsCancellationRequested)
@@ -131,7 +132,7 @@ internal sealed class ViewerSessions(Func<ConnectionProfile, CancellationToken, 
     {
         var id = profile.Id;
         var token = lifetime.Token;
-        var notice = "Viewer closed or canceled before a window opened. Try again.";
+        MainMessage? notice = new("Main_ClosedEarly");
         bool opened = false;
         Exception? watchError = null;
         try
@@ -153,7 +154,7 @@ internal sealed class ViewerSessions(Func<ConnectionProfile, CancellationToken, 
                             viewer: SafeViewerVersion(path));
                         if (previews != null) _ = CaptureLoopAsync(profile, window, diagnosticSession, token);
                         await process.WaitForExitAsync(token);
-                        notice = process.ExitCode == 0 ? null : "TigerVNC exited unexpectedly. Check the connection and retry.";
+                        notice = process.ExitCode == 0 ? null : new MainMessage("Main_Exited");
                         break;
                     }
                 }
@@ -168,7 +169,7 @@ internal sealed class ViewerSessions(Func<ConnectionProfile, CancellationToken, 
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        catch (Exception ex) { watchError = ex; notice = "Could not track the TigerVNC window. Check the taskbar."; }
+        catch (Exception ex) { watchError = ex; notice = new MainMessage("Main_TrackFailed"); }
         finally
         {
             if (!token.IsCancellationRequested)

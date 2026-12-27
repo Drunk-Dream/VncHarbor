@@ -112,7 +112,7 @@ internal static class RealViewerSmoke
         {
             Select(id);
             var item = window.ConnectionList.ContextMenu!.Items.OfType<MenuItem>()
-                .Single(i => Equals(i.Header, "Connect manually"));
+                .Single(i => Equals(i.Tag, "ManualConnectItem"));
             item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent, item));
         }
         ConnectionProfile EditPassword(Guid id, string secret)
@@ -137,7 +137,7 @@ internal static class RealViewerSmoke
                 finally { if (dialog?.IsVisible == true) dialog.Close(); }
             }));
             var item = window.ConnectionList.ContextMenu!.Items.OfType<MenuItem>()
-                .Single(i => Equals(i.Header, "Edit or move…"));
+                .Single(i => Equals(i.Tag, "EditItem"));
             item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent, item));
             if (error != null) throw new InvalidOperationException("Fixture credential editor failed.", error);
             Require(visited, "Credential edit action did not open modal editor.");
@@ -233,7 +233,7 @@ internal static class RealViewerSmoke
             int calls = 0;
             window.ConfirmOverride = _ => { calls++; return confirm; };
             var item = window.ConnectionList.ContextMenu!.Items.OfType<MenuItem>()
-                .Single(i => Equals(i.Header, "Delete connection…"));
+                .Single(i => Equals(i.Tag, "DeleteItem"));
             item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent, item));
             Sync();
             Require(calls == 1, "Closed connection deletion did not request confirmation.");

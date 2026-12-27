@@ -1,0 +1,148 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
+  <data name="Main_NewGroup" xml:space="preserve"><value>New group</value></data>
+  <data name="Main_Groups" xml:space="preserve"><value>Groups</value></data>
+  <data name="Main_RenameGroup" xml:space="preserve"><value>Rename group…</value></data>
+  <data name="Main_DeleteGroup" xml:space="preserve"><value>Delete group…</value></data>
+  <data name="Main_SearchConnections" xml:space="preserve"><value>Search connections</value></data>
+  <data name="Main_Search" xml:space="preserve"><value>Search</value></data>
+  <data name="Main_SearchTip" xml:space="preserve"><value>Search connections (Ctrl+F)</value></data>
+  <data name="Main_SortConnections" xml:space="preserve"><value>Sort connections</value></data>
+  <data name="Main_SortTip" xml:space="preserve"><value>Sort: {0}</value></data>
+  <data name="Main_Recent" xml:space="preserve"><value>Recently used</value></data>
+  <data name="Main_Name" xml:space="preserve"><value>Name</value></data>
+  <data name="Main_Cards" xml:space="preserve"><value>Cards view</value></data>
+  <data name="Main_CardsTip" xml:space="preserve"><value>Cards view (Ctrl+1)</value></data>
+  <data name="Main_List" xml:space="preserve"><value>List view</value></data>
+  <data name="Main_ListTip" xml:space="preserve"><value>List view (Ctrl+2)</value></data>
+  <data name="Main_NewConnection" xml:space="preserve"><value>New connection</value></data>
+  <data name="Main_New" xml:space="preserve"><value>New</value></data>
+  <data name="Main_Settings" xml:space="preserve"><value>Settings</value></data>
+  <data name="Main_Window" xml:space="preserve"><value>Window</value></data>
+  <data name="Main_LastUsed" xml:space="preserve"><value>Last used</value></data>
+  <data name="Main_Group" xml:space="preserve"><value>Group</value></data>
+  <data name="Main_Connection" xml:space="preserve"><value>Connection</value></data>
+  <data name="Main_Connections" xml:space="preserve"><value>Connections</value></data>
+  <data name="Main_Open" xml:space="preserve"><value>Open</value></data>
+  <data name="Main_OpenAction" xml:space="preserve"><value>Open</value></data>
+  <data name="Main_Manual" xml:space="preserve"><value>Connect manually</value></data>
+  <data name="Main_ManualTip" xml:space="preserve"><value>Open without the saved password; keep the current password settings.</value></data>
+  <data name="Main_EditMenu" xml:space="preserve"><value>Edit or move…</value></data>
+  <data name="Main_CopyMenu" xml:space="preserve"><value>Copy connection…</value></data>
+  <data name="Main_Favorite" xml:space="preserve"><value>Favorite</value></data>
+  <data name="Main_Details" xml:space="preserve"><value>Connection details</value></data>
+  <data name="Main_CopyAddress" xml:space="preserve"><value>Copy address</value></data>
+  <data name="Main_ClearPreview" xml:space="preserve"><value>Clear preview</value></data>
+  <data name="Main_DeleteConnection" xml:space="preserve"><value>Delete connection…</value></data>
+  <data name="Main_Dismiss" xml:space="preserve"><value>Dismiss</value></data>
+  <data name="Main_Save" xml:space="preserve"><value>Save</value></data>
+  <data name="Main_Cancel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="Main_ConnectionName" xml:space="preserve"><value>Connection name</value></data>
+  <data name="Main_Port" xml:space="preserve"><value>TCP port</value></data>
+  <data name="Main_Host" xml:space="preserve"><value>Hostname or IP address</value></data>
+  <data name="Main_UsernameOptional" xml:space="preserve"><value>Username (optional)</value></data>
+  <data name="Main_Username" xml:space="preserve"><value>Username</value></data>
+  <data name="Main_Password" xml:space="preserve"><value>Password</value></data>
+  <data name="Main_Remember" xml:space="preserve"><value>Save password</value></data>
+  <data name="Main_Advanced" xml:space="preserve"><value>Advanced options</value></data>
+  <data name="Main_Quality" xml:space="preserve"><value>Quality</value></data>
+  <data name="Main_Compression" xml:space="preserve"><value>Compression</value></data>
+  <data name="Main_ViewOnly" xml:space="preserve"><value>View only</value></data>
+  <data name="Main_GroupName" xml:space="preserve"><value>Group name</value></data>
+  <data name="Main_All" xml:space="preserve"><value>All connections</value></data>
+  <data name="Main_Favorites" xml:space="preserve"><value>Favorites</value></data>
+  <data name="Main_Ungrouped" xml:space="preserve"><value>Ungrouped</value></data>
+  <data name="Main_SearchResults" xml:space="preserve"><value>Search results</value></data>
+  <data name="Main_NoMatches" xml:space="preserve"><value>No matching connections</value></data>
+  <data name="Main_NoFavorites" xml:space="preserve"><value>No favorites yet</value></data>
+  <data name="Main_NoConnections" xml:space="preserve"><value>No connections yet</value></data>
+  <data name="Main_SearchHint" xml:space="preserve"><value>Try another name, address or group.</value></data>
+  <data name="Main_FavoriteHint" xml:space="preserve"><value>Favorite connections will appear here.</value></data>
+  <data name="Main_EmptyHint" xml:space="preserve"><value>Use New connection to add your first desktop.</value></data>
+  <data name="Main_Starting" xml:space="preserve"><value>Starting</value></data>
+  <data name="Main_Closed" xml:space="preserve"><value>Closed</value></data>
+  <data name="Main_Never" xml:space="preserve"><value>Never</value></data>
+  <data name="Main_None" xml:space="preserve"><value>None</value></data>
+  <data name="Main_DetailsFormat" xml:space="preserve"><value>{0} · {1} · {2} · {3}&#10;Last used: {4}&#10;Last preview: {5}</value></data>
+  <data name="Main_AccessibleTile" xml:space="preserve"><value>{0}, {1}, {2}, {3}</value></data>
+  <data name="Main_AccessibleFavorite" xml:space="preserve"><value>, favorite</value></data>
+  <data name="Main_AccessiblePreview" xml:space="preserve"><value>, saved desktop preview</value></data>
+  <data name="Main_DeletePrompt" xml:space="preserve"><value>Delete ‘{0}’ and its local credential and preview?</value></data>
+  <data name="Main_DeleteGroupPrompt" xml:space="preserve"><value>Delete group ‘{0}’? Its connections will become ungrouped.</value></data>
+  <data name="Main_Copied" xml:space="preserve"><value>Address copied.</value></data>
+  <data name="Main_ClipboardBusy" xml:space="preserve"><value>Clipboard is busy. Try again.</value></data>
+  <data name="Main_TitleCopy" xml:space="preserve"><value>Copy connection</value></data>
+  <data name="Main_TitleEdit" xml:space="preserve"><value>Edit connection</value></data>
+  <data name="Main_TitleRenameGroup" xml:space="preserve"><value>Rename group</value></data>
+  <data name="Main_Default" xml:space="preserve"><value>Viewer default</value></data>
+  <data name="Main_On" xml:space="preserve"><value>On</value></data>
+  <data name="Main_Off" xml:space="preserve"><value>Off</value></data>
+  <data name="Main_PasswordUnavailableHere" xml:space="preserve"><value>Password storage is unavailable here.</value></data>
+  <data name="Main_PasswordChangedReplace" xml:space="preserve"><value>Address or username changed. Re-enter the password or uncheck to remove it.</value></data>
+  <data name="Main_PasswordChangedRemove" xml:space="preserve"><value>Address or username changed. Save to remove the old password.</value></data>
+  <data name="Main_PasswordRemove" xml:space="preserve"><value>Save to remove the saved password.</value></data>
+  <data name="Main_PasswordManual" xml:space="preserve"><value>Enter the password in TigerVNC when connecting.</value></data>
+  <data name="Main_PasswordKeep" xml:space="preserve"><value>Password saved. Leave blank to keep it or type a replacement.</value></data>
+  <data name="Main_PasswordStore" xml:space="preserve"><value>Save in Windows Credential Manager on this PC.</value></data>
+  <data name="Main_InvalidPort" xml:space="preserve"><value>Enter a TCP port from 1 to 65535.</value></data>
+  <data name="Main_InvalidHost" xml:space="preserve"><value>Enter a valid host without a port. The full TigerVNC address must fit in 255 bytes.</value></data>
+  <data name="Main_TrayOpen" xml:space="preserve"><value>Open VncHarbor</value></data>
+  <data name="Main_TrayExit" xml:space="preserve"><value>Exit</value></data>
+  <data name="Main_TrayFailed" xml:space="preserve"><value>Could not minimize to the system tray. The manager is still open. Try again or change Settings → General.</value></data>
+  <data name="Main_ReadFailed" xml:space="preserve"><value>Cannot read the catalogue. Check permissions and file version, then restart. Saving is disabled.</value></data>
+  <data name="Main_ReadOnly" xml:space="preserve"><value>Saving disabled. Check the catalogue and restart.</value></data>
+  <data name="Main_Deleting" xml:space="preserve"><value>Deletion is in progress.</value></data>
+  <data name="Main_WaitEdit" xml:space="preserve"><value>Wait for the Viewer to open before editing.</value></data>
+  <data name="Main_CloseToEdit" xml:space="preserve"><value>Close the Viewer before changing the address or username.</value></data>
+  <data name="Main_PasswordUnavailable" xml:space="preserve"><value>Password storage is unavailable.</value></data>
+  <data name="Main_PasswordRequired" xml:space="preserve"><value>Enter a password or uncheck Save password.</value></data>
+  <data name="Main_ClearPreviousFailed" xml:space="preserve"><value>Could not clear the previous desktop preview. Connection unchanged. Retry saving.</value></data>
+  <data name="Main_PreviousCleared" xml:space="preserve"><value>{0} The previous preview was cleared.</value></data>
+  <data name="Main_PreviewLater" xml:space="preserve"><value>Preview cleared. A later valid frame can update it.</value></data>
+  <data name="Main_PreviewCleared" xml:space="preserve"><value>Preview cleared.</value></data>
+  <data name="Main_PreviewClearFailed" xml:space="preserve"><value>Could not clear the local preview. Check file permissions and retry.</value></data>
+  <data name="Main_CloseToDelete" xml:space="preserve"><value>Close the TigerVNC Viewer before deleting this connection.</value></data>
+  <data name="Main_RemovePreviewFailed" xml:space="preserve"><value>Could not remove the local preview. Connection kept. Retry deletion.</value></data>
+  <data name="Main_ConnectionKept" xml:space="preserve"><value>Connection kept. {0} Retry deletion.</value></data>
+  <data name="Main_PreviewMode" xml:space="preserve"><value>Viewer launch is disabled in preview mode.</value></data>
+  <data name="Main_LastUsedFailed" xml:space="preserve"><value>Viewer opened. Could not save the last used time.</value></data>
+  <data name="Main_Cleanup" xml:space="preserve"><value>Password cleanup pending. Check Credential Manager and retry saving or restart.</value></data>
+  <data name="Main_SaveCleanup" xml:space="preserve"><value>Save failed. {0}</value></data>
+  <data name="Main_SaveFailed" xml:space="preserve"><value>Save failed. Check disk space and permissions, or restart if another window saved changes.</value></data>
+  <data name="Main_MissingCatalogue" xml:space="preserve"><value>Missing catalogue data.</value></data>
+  <data name="Main_InvalidGroupId" xml:space="preserve"><value>Invalid group ID.</value></data>
+  <data name="Main_EnterGroup" xml:space="preserve"><value>Enter a group name.</value></data>
+  <data name="Main_GroupInUse" xml:space="preserve"><value>That group name is reserved or already in use.</value></data>
+  <data name="Main_InvalidConnectionId" xml:space="preserve"><value>Invalid connection ID.</value></data>
+  <data name="Main_EnterName" xml:space="preserve"><value>Enter a connection name.</value></data>
+  <data name="Main_NameInUse" xml:space="preserve"><value>That connection name is already in use.</value></data>
+  <data name="Main_BadAddress" xml:space="preserve"><value>Enter a hostname, IPv4 or bare IPv6 address without a port.</value></data>
+  <data name="Main_BadPort" xml:space="preserve"><value>Enter a port from 1 to 65535.</value></data>
+  <data name="Main_UnknownGroup" xml:space="preserve"><value>Unknown group.</value></data>
+  <data name="Main_BadAdvanced" xml:space="preserve"><value>Invalid advanced settings.</value></data>
+  <data name="Main_BadCredential" xml:space="preserve"><value>Invalid credential reference.</value></data>
+  <data name="Main_DamagedCatalogue" xml:space="preserve"><value>Damaged catalogue. Showing the last backup. Saving will archive the damaged file.</value></data>
+  <data name="Main_UnreadableCatalogue" xml:space="preserve"><value>No readable catalogue. Starting empty. Saving will archive the damaged file.</value></data>
+  <data name="Main_MissingBackup" xml:space="preserve"><value>Catalogue missing. Showing the last backup. Saving will recreate the catalogue and preserve the backup.</value></data>
+  <data name="Main_SaveUnconfirmed" xml:space="preserve"><value>Could not confirm the saved changes. Restart and check the connection before retrying.</value></data>
+  <data name="Main_CredentialUpdateFailed" xml:space="preserve"><value>Windows could not update the saved password. Check Credential Manager and retry.</value></data>
+  <data name="Main_Fallback" xml:space="preserve"><value>Saved password unavailable. Enter it in TigerVNC or edit the connection to save it again.</value></data>
+  <data name="Main_Waiting" xml:space="preserve"><value>Waiting for TigerVNC. Check its window or close it to retry.</value></data>
+  <data name="Main_CloseManual" xml:space="preserve"><value>Close the existing Viewer before connecting manually.</value></data>
+  <data name="Main_ForegroundFailed" xml:space="preserve"><value>Could not bring TigerVNC forward. Check the taskbar and try again.</value></data>
+  <data name="Main_LaunchCanceled" xml:space="preserve"><value>Viewer launch canceled.</value></data>
+  <data name="Main_LaunchFailed" xml:space="preserve"><value>Could not start TigerVNC. Check Viewer settings and permissions, then retry.</value></data>
+  <data name="Main_ClosedEarly" xml:space="preserve"><value>Viewer closed or canceled before a window opened. Try again.</value></data>
+  <data name="Main_Exited" xml:space="preserve"><value>TigerVNC exited unexpectedly. Check the connection and retry.</value></data>
+  <data name="Main_TrackFailed" xml:space="preserve"><value>Could not track the TigerVNC window. Check the taskbar.</value></data>
+  <data name="Main_ViewerMissing" xml:space="preserve"><value>TigerVNC Viewer x64 not found or not recognized. Open Settings → TigerVNC Viewer to detect, select or download it.</value></data>
+  <data name="Main_EditBeforeOpen" xml:space="preserve"><value>Edit the address or advanced settings before opening TigerVNC.</value></data>
+  <data name="Main_ManagedMissing" xml:space="preserve"><value>Managed TigerVNC Viewer missing or failed integrity verification. Open Settings to remove and download again or select another Viewer.</value></data>
+  <data name="Main_AutomaticUnavailable" xml:space="preserve"><value>Automatic sign-in is unavailable with this Viewer or security configuration. Enter the credentials in TigerVNC.</value></data>
+  <data name="Main_PrefsWarning" xml:space="preserve"><value>Application settings could not be read. System theme, system language and direct exit are in use until a preference is successfully changed.</value></data>
+  <data name="Main_CopyName" xml:space="preserve"><value>{0} (copy)</value></data>
+</root>

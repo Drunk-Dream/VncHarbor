@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
+  <data name="Settings_About" xml:space="preserve"><value>About</value></data>
+  <data name="Settings_Appearance" xml:space="preserve"><value>Appearance</value></data>
+  <data name="Settings_ApplyViewerFailed" xml:space="preserve"><value>Could not apply Viewer selection. Check file permissions and retry.</value></data>
+  <data name="Settings_AutoDetectAgain" xml:space="preserve"><value>Automatic detection will run again when opening a connection.</value></data>
+  <data name="Settings_AutomaticVersion" xml:space="preserve"><value>{0} · {1} · Version {2}</value></data>
+  <data name="Settings_Browse" xml:space="preserve"><value>Browse…</value></data>
+  <data name="Settings_BrowseName" xml:space="preserve"><value>Browse for manual Viewer</value></data>
+  <data name="Settings_BrowseTip" xml:space="preserve"><value>Choose a trusted local TigerVNC executable</value></data>
+  <data name="Settings_CancelCheck" xml:space="preserve"><value>Cancel check</value></data>
+  <data name="Settings_CancelDownload" xml:space="preserve"><value>Cancel download</value></data>
+  <data name="Settings_Canceling" xml:space="preserve"><value>Canceling…</value></data>
+  <data name="Settings_CheckingRelease" xml:space="preserve"><value>Checking release…</value></data>
+  <data name="Settings_CheckingViewer" xml:space="preserve"><value>Checking Viewer…</value></data>
+  <data name="Settings_CheckRelease" xml:space="preserve"><value>Check release</value></data>
+  <data name="Settings_CheckReleaseFailed" xml:space="preserve"><value>Could not check the official release. Retry or browse to a local Viewer.</value></data>
+  <data name="Settings_CheckReleaseTip" xml:space="preserve"><value>Check the official TigerVNC release</value></data>
+  <data name="Settings_ChooseValidViewer" xml:space="preserve"><value>Select a valid Viewer to open new connections.</value></data>
+  <data name="Settings_ChooseViewer" xml:space="preserve"><value>Choose TigerVNC Viewer</value></data>
+  <data name="Settings_CloseHelp" xml:space="preserve"><value>Otherwise, closing exits VncHarbor. Open Viewer windows stay open.</value></data>
+  <data name="Settings_CloseLabel" xml:space="preserve"><value>When closing the main window</value></data>
+  <data name="Settings_CloseManagedFirst" xml:space="preserve"><value>Close all managed Viewer windows before removing.</value></data>
+  <data name="Settings_Download" xml:space="preserve"><value>Download</value></data>
+  <data name="Settings_Downloading" xml:space="preserve"><value>Downloading… {0:P0}</value></data>
+  <data name="Settings_DownloadName" xml:space="preserve"><value>Download or update managed Viewer</value></data>
+  <data name="Settings_DownloadProgress" xml:space="preserve"><value>Viewer download progress</value></data>
+  <data name="Settings_EffectivePath" xml:space="preserve"><value>Effective Viewer path</value></data>
+  <data name="Settings_ExeFilter" xml:space="preserve"><value>Viewer executable (*.exe)|*.exe</value></data>
+  <data name="Settings_General" xml:space="preserve"><value>General</value></data>
+  <data name="Settings_Homepage" xml:space="preserve"><value>Homepage</value></data>
+  <data name="Settings_HomepageName" xml:space="preserve"><value>Project homepage</value></data>
+  <data name="Settings_InspectViewerFailed" xml:space="preserve"><value>Could not inspect the selected Viewer. Check file permissions or choose another Viewer.</value></data>
+  <data name="Settings_InstalledVersion" xml:space="preserve"><value>Installed version</value></data>
+  <data name="Settings_InstallFailed" xml:space="preserve"><value>Could not install the verified Viewer. Retry; the previous selection is unchanged.</value></data>
+  <data name="Settings_InvalidExecutable" xml:space="preserve"><value>This file is not recognized as TigerVNC Viewer. Browse to a trusted Viewer executable.</value></data>
+  <data name="Settings_Issues" xml:space="preserve"><value>Issues</value></data>
+  <data name="Settings_Language" xml:space="preserve"><value>Language</value></data>
+  <data name="Settings_LanguageChinese" xml:space="preserve"><value>简体中文</value></data>
+  <data name="Settings_LanguageEnglish" xml:space="preserve"><value>English</value></data>
+  <data name="Settings_LanguageHelp" xml:space="preserve"><value>Choose the application language.</value></data>
+  <data name="Settings_LanguageSystem" xml:space="preserve"><value>System default</value></data>
+  <data name="Settings_License" xml:space="preserve"><value>License</value></data>
+  <data name="Settings_LicenseFailed" xml:space="preserve"><value>Could not open the license. Check the installation or download the official ZIP again.</value></data>
+  <data name="Settings_LicenseName" xml:space="preserve"><value>Open GPL-3.0 license</value></data>
+  <data name="Settings_Licenses" xml:space="preserve"><value>Licenses</value></data>
+  <data name="Settings_LinkFailed" xml:space="preserve"><value>Could not open the link. Check your default browser and try again.</value></data>
+  <data name="Settings_LoadFailed" xml:space="preserve"><value>Application settings could not be read. System language and theme, and direct exit are in use until a preference is successfully changed.</value></data>
+  <data name="Settings_LocalLogs" xml:space="preserve"><value>Local logs</value></data>
+  <data name="Settings_LogsFailed" xml:space="preserve"><value>Could not open the log directory. Check folder permissions and try again.</value></data>
+  <data name="Settings_LogsHelp" xml:space="preserve"><value>Logs stay on this computer.</value></data>
+  <data name="Settings_ManagedDownloadRepair" xml:space="preserve"><value>Managed Viewer unavailable. Download or repair it below.</value></data>
+  <data name="Settings_ManagedNoVerified" xml:space="preserve"><value>No verified installed version</value></data>
+  <data name="Settings_ManagedPath" xml:space="preserve"><value>Managed Viewer path</value></data>
+  <data name="Settings_ManagedPathRejected" xml:space="preserve"><value>Choose Use managed for an app-managed Viewer.</value></data>
+  <data name="Settings_ManagedPortable" xml:space="preserve"><value>Managed portable Viewer</value></data>
+  <data name="Settings_ManagedUnavailable" xml:space="preserve"><value>Managed installation unavailable</value></data>
+  <data name="Settings_ManagedVersionDamaged" xml:space="preserve"><value>Damaged · Version {0}</value></data>
+  <data name="Settings_ManagedVersionMissing" xml:space="preserve"><value>Missing · Version {0}</value></data>
+  <data name="Settings_ManagedVersionReady" xml:space="preserve"><value>Version {0} · Ready</value></data>
+  <data name="Settings_ManagedVersionSelected" xml:space="preserve"><value>Version {0} · Selected</value></data>
+  <data name="Settings_ManualAuthentication" xml:space="preserve"><value>This version uses manual authentication.</value></data>
+  <data name="Settings_MinimizeHelp" xml:space="preserve"><value>Keep VncHarbor running after closing its main window.</value></data>
+  <data name="Settings_MinimizeToTray" xml:space="preserve"><value>Minimize to tray</value></data>
+  <data name="Settings_ModeAutomatic" xml:space="preserve"><value>Automatic</value></data>
+  <data name="Settings_ModeManaged" xml:space="preserve"><value>Managed</value></data>
+  <data name="Settings_ModeManual" xml:space="preserve"><value>Manual path</value></data>
+  <data name="Settings_ModeVersion" xml:space="preserve"><value>{0} · Version {1}</value></data>
+  <data name="Settings_NotChecked" xml:space="preserve"><value>Not checked</value></data>
+  <data name="Settings_Notices" xml:space="preserve"><value>Third-party notices</value></data>
+  <data name="Settings_NoticesFailed" xml:space="preserve"><value>Could not open the notices. Check the installation or download the official ZIP again.</value></data>
+  <data name="Settings_NoticesName" xml:space="preserve"><value>Open third-party notices</value></data>
+  <data name="Settings_NotInstalled" xml:space="preserve"><value>Not installed</value></data>
+  <data name="Settings_NoViewer" xml:space="preserve"><value>Automatic · No Viewer found</value></data>
+  <data name="Settings_OfficialRelease" xml:space="preserve"><value>Official release</value></data>
+  <data name="Settings_OpenLogs" xml:space="preserve"><value>Open log directory</value></data>
+  <data name="Settings_PreparingDownload" xml:space="preserve"><value>Preparing download…</value></data>
+  <data name="Settings_PresentationFailed" xml:space="preserve"><value>The setting was saved, but the interface could not be updated. Reopen VncHarbor to apply it.</value></data>
+  <data name="Settings_Project" xml:space="preserve"><value>Project</value></data>
+  <data name="Settings_ReadViewerFailed" xml:space="preserve"><value>Could not read Viewer settings. Check file permissions or choose a Viewer.</value></data>
+  <data name="Settings_ReleaseInitial" xml:space="preserve"><value>Not checked. Downloads are optional.</value></data>
+  <data name="Settings_Releases" xml:space="preserve"><value>Releases</value></data>
+  <data name="Settings_ReleaseUnavailable" xml:space="preserve"><value>Release unavailable</value></data>
+  <data name="Settings_Remove" xml:space="preserve"><value>Remove</value></data>
+  <data name="Settings_RemoveConfirm" xml:space="preserve"><value>Remove managed Viewer copies? Existing Scoop, PATH and manual installations remain. If Managed is selected, new connections will use automatic detection.</value></data>
+  <data name="Settings_RemoveDamaged" xml:space="preserve"><value>Remove the damaged managed copy, then download it again.</value></data>
+  <data name="Settings_RemoveFailed" xml:space="preserve"><value>Could not remove the managed Viewer. Check the installation and retry.</value></data>
+  <data name="Settings_RemoveManaged" xml:space="preserve"><value>Remove managed Viewer</value></data>
+  <data name="Settings_RemovePermissions" xml:space="preserve"><value>Could not remove the managed Viewer. Check file permissions or close managed Viewer windows, then retry.</value></data>
+  <data name="Settings_RemoveTip" xml:space="preserve"><value>Remove only the copies managed by VncHarbor</value></data>
+  <data name="Settings_Repair" xml:space="preserve"><value>Repair</value></data>
+  <data name="Settings_RepairManaged" xml:space="preserve"><value>Managed Viewer unavailable. Repair it or choose another source.</value></data>
+  <data name="Settings_SavedPasswordAvailable" xml:space="preserve"><value>Saved-password integration available.</value></data>
+  <data name="Settings_SaveFailed" xml:space="preserve"><value>Could not apply this setting. Check file permissions and try again.</value></data>
+  <data name="Settings_SelectedInvalid" xml:space="preserve"><value>The selected file is not recognized as TigerVNC Viewer. Browse to another executable.</value></data>
+  <data name="Settings_SelectionUnavailable" xml:space="preserve"><value>Viewer selection unavailable</value></data>
+  <data name="Settings_SourceInstalled" xml:space="preserve"><value>Installed</value></data>
+  <data name="Settings_SourcePath" xml:space="preserve"><value>PATH</value></data>
+  <data name="Settings_SourceProgramFiles" xml:space="preserve"><value>Program Files</value></data>
+  <data name="Settings_SourceScoop" xml:space="preserve"><value>Scoop</value></data>
+  <data name="Settings_Theme" xml:space="preserve"><value>Theme</value></data>
+  <data name="Settings_ThemeDark" xml:space="preserve"><value>Dark</value></data>
+  <data name="Settings_ThemeHelp" xml:space="preserve"><value>System follows Windows appearance.</value></data>
+  <data name="Settings_ThemeLight" xml:space="preserve"><value>Light</value></data>
+  <data name="Settings_ThemeSystem" xml:space="preserve"><value>System</value></data>
+  <data name="Settings_Title" xml:space="preserve"><value>Settings</value></data>
+  <data name="Settings_TrayHelp" xml:space="preserve"><value>Double-click the tray icon or launch VncHarbor again to reopen. Right-click the tray icon to exit.</value></data>
+  <data name="Settings_Unavailable" xml:space="preserve"><value>Viewer settings unavailable</value></data>
+  <data name="Settings_UnknownSource" xml:space="preserve"><value>Unknown source</value></data>
+  <data name="Settings_UnknownVersion" xml:space="preserve"><value>Unknown</value></data>
+  <data name="Settings_Update" xml:space="preserve"><value>Update</value></data>
+  <data name="Settings_UpdateUse" xml:space="preserve"><value>Update and use</value></data>
+  <data name="Settings_UpToDate" xml:space="preserve"><value>Version {0} · Up to date</value></data>
+  <data name="Settings_UseManaged" xml:space="preserve"><value>Use managed</value></data>
+  <data name="Settings_UseManagedTip" xml:space="preserve"><value>Select the verified managed copy for new connections</value></data>
+  <data name="Settings_VerifyingDownload" xml:space="preserve"><value>Verifying download…</value></data>
+  <data name="Settings_VerifyReleaseFailed" xml:space="preserve"><value>Could not verify this release. Download is unavailable.</value></data>
+  <data name="Settings_Version" xml:space="preserve"><value>Version {0}</value></data>
+  <data name="Settings_ViewerSelection" xml:space="preserve"><value>Viewer selection</value></data>
+  <data name="Settings_ViewerSource" xml:space="preserve"><value>Viewer source</value></data>
+  <data name="Settings_ViewerSourceHelp" xml:space="preserve"><value>Used when opening new connections.</value></data>
+  <data name="Settings_ViewerTab" xml:space="preserve"><value>TigerVNC Viewer</value></data>
+  <data name="Settings_ViewerUnavailable" xml:space="preserve"><value>{0} · Viewer unavailable</value></data>
+  <data name="Settings_WindowBehavior" xml:space="preserve"><value>Window behavior</value></data>
+</root>

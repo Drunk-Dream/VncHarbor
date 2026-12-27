@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="App_DataUnavailable" xml:space="preserve"><value>无法写入便携数据目录：
+{0}
+
+请将 VncHarbor 解压至当前 Windows 用户有权创建和修改文件的文件夹。检查 data 目录及其权限后重试。</value></data>
+  <data name="App_AlreadyRunning" xml:space="preserve"><value>VncHarbor 正在运行。请在当前 Windows 会话的任务栏或系统托盘中恢复窗口。</value></data>
+  <data name="App_InitializationFailed" xml:space="preserve"><value>VncHarbor 无法初始化本地服务。
+{0}
+
+请检查配置文件及权限后重试。({1})</value></data>
+</root>

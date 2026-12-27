@@ -158,7 +158,7 @@ internal static class ViewerSmoke
             Require(launches == 1 && model.Selected?.State == "Starting", "Starting double click was not suppressed");
             Shot(window.Shell, "21-starting-dark");
             var delete = window.ConnectionList.ContextMenu!.Items.OfType<MenuItem>()
-                .Single(i => Equals(i.Header, "Delete connection…"));
+                .Single(i => Equals(i.Tag, "DeleteItem"));
             delete.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent,delete));
             Require(model.Items.Any(t => t.Profile.Id == a.Id) && model.Notice.Contains("Close the TigerVNC Viewer") &&
                 services.State(a.Id) == ViewerState.Starting, "Starting connection deletion protection");

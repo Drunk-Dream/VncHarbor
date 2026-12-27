@@ -3,6 +3,7 @@
     <OutputType>WinExe</OutputType>
     <AssemblyName>VncHarbor</AssemblyName>
     <RootNamespace>VncHarbor.App</RootNamespace>
+    <NeutralLanguage>en</NeutralLanguage>
     <Product>VncHarbor</Product>
     <Copyright>Copyright (c) 2026 VncHarbor contributors</Copyright>
     <PackageLicenseExpression>GPL-3.0-only</PackageLicenseExpression>

@@ -105,10 +105,10 @@
   </Style>
   <DataTemplate x:Key="NavEntryTemplate">
     <Button Style="{StaticResource NavButton}" Command="{Binding DataContext.Navigate, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
-            CommandParameter="{Binding Name}" AutomationProperties.Name="{Binding Name}" ToolTip="{Binding Name}">
+            CommandParameter="{Binding Name}" AutomationProperties.Name="{Binding Label}" ToolTip="{Binding Label}">
       <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="18"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
         <Path Style="{StaticResource LineIcon}" Data="{Binding Icon}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
-        <TextBlock Grid.Column="1" Text="{Binding Name}" Margin="10,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+        <TextBlock Grid.Column="1" Text="{Binding Label}" Margin="10,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
         <TextBlock Grid.Column="2" Text="{Binding Count}" Margin="6,0,0,0" VerticalAlignment="Center">
           <TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource Caption}">
             <Style.Triggers><DataTrigger Binding="{Binding DataContext.IsCompact, RelativeSource={RelativeSource AncestorType=ItemsControl}}" Value="True">
@@ -183,7 +183,7 @@
         <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Details}"/>
         <TextBlock Text="{Binding Address}" Style="{StaticResource Caption}"/>
       </StackPanel>
-      <Border Grid.Column="1" Style="{StaticResource SecondaryColumn}" Width="112"><TextBlock Text="{Binding Group}" VerticalAlignment="Center" Style="{StaticResource Caption}"/></Border>
+      <Border Grid.Column="1" Style="{StaticResource SecondaryColumn}" Width="112"><TextBlock Text="{Binding GroupLabel}" VerticalAlignment="Center" Style="{StaticResource Caption}"/></Border>
       <Border Grid.Column="2" Style="{StaticResource SecondaryColumn}" Width="92"><TextBlock Text="{Binding LastUsed}" VerticalAlignment="Center" Style="{StaticResource Caption}"/></Border>
       <ContentControl Grid.Column="3" Content="{Binding}" ContentTemplate="{StaticResource SessionState}" VerticalAlignment="Center" Focusable="False"/>
     </Grid>

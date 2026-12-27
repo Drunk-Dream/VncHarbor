@@ -13,6 +13,9 @@ internal sealed record ManagedViewerRelease(Version Version, Uri DownloadUrl, st
     public bool CanInstall => ManagedViewer.ValidDigest(Algorithm,Digest) && VerificationSource != null;
 }
 
+internal sealed class ManagedViewerInUseException()
+    : InvalidOperationException("Close all managed TigerVNC Viewer windows before removing.") { }
+
 // Only an explicit operation reaches the network. Managed binaries occupy a
 // separate portable directory; manual/PATH/Scoop files are never modified.
 internal sealed class ManagedViewer(string directory, HttpClient? transport = null, LocalDiagnostics? diagnostics = null)
@@ -480,7 +483,7 @@ internal sealed class ManagedViewer(string directory, HttpClient? transport = nu
                 try { image = process.MainModule?.FileName; }
                 catch (Exception) { continue; }
                 if (files.Any(f => StringComparer.OrdinalIgnoreCase.Equals(f,image)))
-                    throw new InvalidOperationException("Close all managed TigerVNC Viewer windows before removing.");
+                    throw new ManagedViewerInUseException();
             }
             // Check ordinary file-sharing locks before any deletion as well.
             foreach (var file in files.Concat(pending))

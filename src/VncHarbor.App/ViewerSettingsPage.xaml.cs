@@ -1,11 +1,13 @@
 using System.Windows;
 using System.Windows.Controls;
 using Microsoft.Win32;
+using VncHarbor.App.Localization;
 
 namespace VncHarbor.App;
 
 public partial class ViewerSettingsPage : UserControl
 {
+    private readonly SettingsText text;
     private ViewerInstallation installation = null!;
     private bool initialized, busy, syncingMode;
     private string choice = "";
@@ -17,7 +19,14 @@ public partial class ViewerSettingsPage : UserControl
     internal bool OperationRunning => operation != null;
     internal Func<bool>? ConfirmRemove { get; set; }
 
-    public ViewerSettingsPage() => InitializeComponent();
+    public ViewerSettingsPage()
+    {
+        InitializeComponent();
+        text = new SettingsText(this);
+    }
+
+    private void Display(TextBlock target, Func<string> value) => text.Set(target, TextBlock.TextProperty, value);
+    private void ButtonLabel(Button target, Func<string> value) => text.Set(target, ContentControl.ContentProperty, value);
 
     internal async void LoadOnce(ViewerInstallation? source)
     {
@@ -26,7 +35,7 @@ public partial class ViewerSettingsPage : UserControl
         if (source == null)
         {
             IsEnabled = false;
-            EffectiveStatus.Text = "Viewer settings unavailable";
+            Display(EffectiveStatus, () => Loc.Get("Settings_Unavailable"));
             return;
         }
         installation = source;
@@ -40,8 +49,8 @@ public partial class ViewerSettingsPage : UserControl
         }
         catch (Exception)
         {
-            EffectiveStatus.Text = "Viewer selection unavailable";
-            SetError(Feedback, "Could not read Viewer settings. Check file permissions or choose a Viewer.");
+            Display(EffectiveStatus, () => Loc.Get("Settings_SelectionUnavailable"));
+            SetError(Feedback, "Settings_ReadViewerFailed");
         }
         finally { busy = false; SyncMode(); UpdateActions(); }
     }
@@ -72,7 +81,7 @@ public partial class ViewerSettingsPage : UserControl
     private async Task BrowseAsync()
     {
         if (busy) return;
-        var picker = new OpenFileDialog { Title = "Choose TigerVNC Viewer", Filter = "Viewer executable (*.exe)|*.exe" };
+        var picker = new OpenFileDialog { Title = Loc.Get("Settings_ChooseViewer"), Filter = Loc.Get("Settings_ExeFilter") };
         if (picker.ShowDialog(Window.GetWindow(this)) == true) await CheckAsync(picker.FileName);
         SyncMode();
     }
@@ -89,7 +98,7 @@ public partial class ViewerSettingsPage : UserControl
         {
             if (path != ViewerInstallation.ManagedSelection && path.Length != 0 && installation.Managed.OwnsPath(path))
             {
-                SetError(Feedback, "Choose Use managed for an app-managed Viewer.");
+                SetError(Feedback, "Settings_ManagedPathRejected");
                 return;
             }
             if (path.Length == 0)
@@ -103,8 +112,8 @@ public partial class ViewerSettingsPage : UserControl
             if (image == null)
             {
                 SetError(Feedback, path == ViewerInstallation.ManagedSelection
-                    ? "Managed Viewer unavailable. Download or repair it below."
-                    : "This file is not recognized as TigerVNC Viewer. Browse to a trusted Viewer executable.");
+                    ? "Settings_ManagedDownloadRepair"
+                    : "Settings_InvalidExecutable");
                 return;
             }
             if (choice != path) installation.Save(path);
@@ -113,7 +122,7 @@ public partial class ViewerSettingsPage : UserControl
         }
         catch (Exception)
         {
-            SetError(Feedback, "Could not apply Viewer selection. Check file permissions and retry.");
+            SetError(Feedback, "Settings_ApplyViewerFailed");
         }
         finally { busy = false; SyncMode(); RefreshManaged(); }
     }
@@ -128,28 +137,48 @@ public partial class ViewerSettingsPage : UserControl
         catch (Exception)
         {
             ShowEffective(null);
-            SetError(Feedback, "Could not inspect the selected Viewer. Check file permissions or choose another Viewer.");
+            SetError(Feedback, "Settings_InspectViewerFailed");
         }
     }
 
     private void ShowEffective(ViewerImage? image)
     {
         var mode = Mode(choice);
-        EffectiveStatus.Text = image != null ? $"{mode}" + (mode == "Automatic" ? $" · {image.Source}" : "") + $" · Version {image.Version}"
-            : mode == "Automatic" ? "Automatic · No Viewer found" : $"{mode} · Viewer unavailable";
+        string? source = image?.Source, version = image?.Version;
+        bool supportsPassword = image?.SupportsAutomaticPassword == true;
+        Display(EffectiveStatus, () =>
+        {
+            var modeLabel = Loc.Get("Settings_Mode" + mode);
+            if (version == null)
+                return mode == "Automatic" ? Loc.Get("Settings_NoViewer") :
+                    Loc.Format("Settings_ViewerUnavailable", modeLabel);
+            string detected = source switch
+            {
+                "Program Files" => Loc.Get("Settings_SourceProgramFiles"),
+                "Installed" => Loc.Get("Settings_SourceInstalled"),
+                "Scoop" => Loc.Get("Settings_SourceScoop"),
+                "PATH" => Loc.Get("Settings_SourcePath"),
+                "Manual" => Loc.Get("Settings_ModeManual"),
+                "Managed" => Loc.Get("Settings_ModeManaged"),
+                _ => Loc.Get("Settings_UnknownSource")
+            };
+            string displayVersion = version == "Unknown" ? Loc.Get("Settings_UnknownVersion") : version;
+            return mode == "Automatic" ? Loc.Format("Settings_AutomaticVersion", modeLabel, detected, displayVersion) :
+                Loc.Format("Settings_ModeVersion", modeLabel, displayVersion);
+        });
         Location.Text = image?.FileName ?? (mode == "Manual" ? choice : "");
         Location.Visibility = string.IsNullOrEmpty(Location.Text) ? Visibility.Collapsed : Visibility.Visible;
-        EffectiveStatus.ToolTip = image is null
-            ? mode == "Automatic" ? "Automatic detection will run again when opening a connection." : "Select a valid Viewer to open new connections."
-            : image.SupportsAutomaticPassword ? "Saved-password integration available." : "This version uses manual authentication.";
+        text.Set(EffectiveStatus, FrameworkElement.ToolTipProperty, () => version is null
+            ? mode == "Automatic" ? Loc.Get("Settings_AutoDetectAgain") : Loc.Get("Settings_ChooseValidViewer")
+            : supportsPassword ? Loc.Get("Settings_SavedPasswordAvailable") : Loc.Get("Settings_ManualAuthentication"));
         if (image == null && mode != "Automatic")
-            SetError(Feedback, mode == "Manual" ? "The selected file is not recognized as TigerVNC Viewer. Browse to another executable."
-                : "Managed Viewer unavailable. Repair it or choose another source.");
+            SetError(Feedback, mode == "Manual" ? "Settings_SelectedInvalid"
+                : "Settings_RepairManaged");
     }
 
-    private static void SetError(TextBlock target, string message)
+    private void SetError(TextBlock target, string message)
     {
-        target.Text = message;
+        Display(target, () => message.Length == 0 ? "" : Loc.Get(message));
         target.Visibility = message.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
@@ -163,11 +192,11 @@ public partial class ViewerSettingsPage : UserControl
             using var verified = installation.Managed.Resolve();
             managedUsable = verified != null;
             managedMissing = installedVersion is not null && path is null;
-            ManagedStatus.Text = installedVersion is not null
-                ? managedUsable ? $"Version {installedVersion}" + (choice == ViewerInstallation.ManagedSelection ? " · Selected" : " · Ready")
-                    : managedMissing ? $"Missing · Version {installedVersion}"
-                        : $"Damaged · Version {installedVersion}"
-                : hasManagedFiles ? "No verified installed version" : "Not installed";
+            Display(ManagedStatus, () => installedVersion is not null
+                ? managedUsable ? choice == ViewerInstallation.ManagedSelection ? Loc.Format("Settings_ManagedVersionSelected", installedVersion) : Loc.Format("Settings_ManagedVersionReady", installedVersion)
+                    : managedMissing ? Loc.Format("Settings_ManagedVersionMissing", installedVersion)
+                        : Loc.Format("Settings_ManagedVersionDamaged", installedVersion)
+                : hasManagedFiles ? Loc.Get("Settings_ManagedNoVerified") : Loc.Get("Settings_NotInstalled"));
             ManagedPath.Text = path ?? "";
             bool duplicate = choice == ViewerInstallation.ManagedSelection && Location.Visibility == Visibility.Visible &&
                 string.Equals(Location.Text, path, StringComparison.OrdinalIgnoreCase);
@@ -175,7 +204,7 @@ public partial class ViewerSettingsPage : UserControl
         }
         catch (Exception)
         {
-            ManagedStatus.Text = "Managed installation unavailable";
+            Display(ManagedStatus, () => Loc.Get("Settings_ManagedUnavailable"));
             ManagedPath.Visibility = Visibility.Collapsed;
             installedVersion = null;
             hasManagedFiles = false;
@@ -193,8 +222,8 @@ public partial class ViewerSettingsPage : UserControl
         UseManagedButton.IsEnabled = !busy && managedUsable && choice != ViewerInstallation.ManagedSelection;
         RemoveManagedButton.IsEnabled = !busy && hasManagedFiles;
         DownloadButton.IsEnabled = !busy && CanDownload;
-        DownloadButton.Content = installedVersion is null ? "Download"
-            : choice == ViewerInstallation.ManagedSelection ? "Update and use" : managedMissing ? "Repair" : "Update";
+        ButtonLabel(DownloadButton, () => installedVersion is null ? Loc.Get("Settings_Download")
+            : choice == ViewerInstallation.ManagedSelection ? Loc.Get("Settings_UpdateUse") : managedMissing ? Loc.Get("Settings_Repair") : Loc.Get("Settings_Update"));
         CancelOperationButton.IsEnabled = operation is not null && !operation.IsCancellationRequested;
         StateChanged?.Invoke();
     }
@@ -207,13 +236,14 @@ public partial class ViewerSettingsPage : UserControl
             var latest = await Task.Run(() => installation.Managed.CheckAsync(token), token);
             token.ThrowIfCancellationRequested();
             release = latest;
-            ReleaseStatus.Text = $"Version {latest.Version}" +
-                (installedVersion is not null && latest.Version <= installedVersion && managedUsable ? " · Up to date" : "");
+            Display(ReleaseStatus, () => installedVersion is not null && latest.Version <= installedVersion && managedUsable
+                ? Loc.Format("Settings_UpToDate", latest.Version)
+                : Loc.Format("Settings_Version", latest.Version));
             if (!latest.CanInstall)
-                SetError(ManagedFeedback, "Could not verify this release. Download is unavailable.");
+                SetError(ManagedFeedback, "Settings_VerifyReleaseFailed");
             else if (installedVersion is not null && latest.Version == installedVersion && !managedUsable && !managedMissing)
-                SetError(ManagedFeedback, "Remove the damaged managed copy, then download it again.");
-        }, "Could not check the official release. Retry or browse to a local Viewer.");
+                SetError(ManagedFeedback, "Settings_RemoveDamaged");
+        }, "Settings_CheckReleaseFailed");
     }
 
     private async void Download(object sender, RoutedEventArgs e)
@@ -226,7 +256,8 @@ public partial class ViewerSettingsPage : UserControl
             {
                 if (operation?.Token != token || !double.IsFinite(value)) return;
                 DownloadProgress.Value = Math.Clamp(value,0,1);
-                OperationStatus.Text = value >= 1 ? "Verifying download…" : $"Downloading… {value:P0}";
+                Display(OperationStatus, () => value >= 1 ? Loc.Get("Settings_VerifyingDownload") :
+                    Loc.Format("Settings_Downloading", value));
             });
             // The transfer, file writes and integrity checks can be lengthy;
             // keep them off the dispatcher while Progress reports to the UI.
@@ -243,7 +274,7 @@ public partial class ViewerSettingsPage : UserControl
                 SetError(Feedback, "");
                 await RefreshEffectiveAsync();
             }
-        }, "Could not install the verified Viewer. Retry; the previous selection is unchanged.");
+        }, "Settings_InstallFailed");
     }
 
     private async void UseManaged(object sender, RoutedEventArgs e)
@@ -255,8 +286,8 @@ public partial class ViewerSettingsPage : UserControl
     {
         if (busy || !hasManagedFiles) return;
         var confirmed = ConfirmRemove?.Invoke() ?? MessageBox.Show(Window.GetWindow(this),
-            "Remove managed Viewer copies? Existing Scoop, PATH and manual installations remain. If Managed is selected, new connections will use automatic detection.",
-            "Remove managed Viewer", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
+             Loc.Get("Settings_RemoveConfirm"),
+            Loc.Get("Settings_RemoveManaged"), MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
         if (!confirmed) return;
         busy = true;
         SetError(ManagedFeedback, "");
@@ -274,14 +305,17 @@ public partial class ViewerSettingsPage : UserControl
                 SetError(Feedback, "");
             });
         }
-        catch (InvalidOperationException ex)
+        catch (ManagedViewerInUseException)
         {
-            SetError(ManagedFeedback, ex.Message.Contains("Close all managed", StringComparison.Ordinal)
-                ? "Close all managed Viewer windows before removing." : "Could not remove the managed Viewer. Check the installation and retry.");
+            SetError(ManagedFeedback, "Settings_CloseManagedFirst");
+        }
+        catch (InvalidOperationException)
+        {
+            SetError(ManagedFeedback, "Settings_RemoveFailed");
         }
         catch (Exception)
         {
-            SetError(ManagedFeedback, "Could not remove the managed Viewer. Check file permissions or close managed Viewer windows, then retry.");
+            SetError(ManagedFeedback, "Settings_RemovePermissions");
         }
         finally
         {
@@ -302,18 +336,18 @@ public partial class ViewerSettingsPage : UserControl
         OperationPanel.Visibility = Visibility.Visible;
         DownloadProgress.Visibility = downloading ? Visibility.Visible : Visibility.Collapsed;
         DownloadProgress.Value = 0;
-        OperationStatus.Text = downloading ? "Preparing download…" : "Checking release…";
-        CancelOperationButton.Content = downloading ? "Cancel download" : "Cancel check";
+        Display(OperationStatus, () => downloading ? Loc.Get("Settings_PreparingDownload") : Loc.Get("Settings_CheckingRelease"));
+        ButtonLabel(CancelOperationButton, () => downloading ? Loc.Get("Settings_CancelDownload") : Loc.Get("Settings_CancelCheck"));
         UpdateActions();
         CancelOperationButton.Focus();
         try { await action(source.Token); }
         catch (OperationCanceledException) when (source.IsCancellationRequested)
         {
-            if (!downloading) ReleaseStatus.Text = "Not checked";
+            if (!downloading) Display(ReleaseStatus, () => Loc.Get("Settings_NotChecked"));
         }
         catch (Exception)
         {
-            if (!downloading) ReleaseStatus.Text = "Release unavailable";
+            if (!downloading) Display(ReleaseStatus, () => Loc.Get("Settings_ReleaseUnavailable"));
             SetError(ManagedFeedback, error);
         }
         finally
@@ -335,7 +369,7 @@ public partial class ViewerSettingsPage : UserControl
     {
         if (operation is null) return;
         operation.Cancel();
-        OperationStatus.Text = "Canceling…";
+        Display(OperationStatus, () => Loc.Get("Settings_Canceling"));
         UpdateActions();
     }
 

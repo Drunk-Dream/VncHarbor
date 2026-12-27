@@ -19,7 +19,7 @@ try {
         dotnet publish src/VncHarbor.App/VncHarbor.App.csproj -c Release -r win-x64 --self-contained false -o $stage.FullName
         if ($LASTEXITCODE -ne 0) { throw "Portable publish failed." }
         $exe = Join-Path $stage.FullName 'VncHarbor.exe'
-        $required = @('VncHarbor.exe','VncHarbor.dll','VncHarbor.Core.dll','VncHarbor.runtimeconfig.json','VncHarbor.deps.json','Microsoft.Windows.SDK.NET.dll','WinRT.Runtime.dll')
+        $required = @('VncHarbor.exe','VncHarbor.dll','VncHarbor.Core.dll','zh-Hans/VncHarbor.resources.dll','VncHarbor.runtimeconfig.json','VncHarbor.deps.json','Microsoft.Windows.SDK.NET.dll','WinRT.Runtime.dll')
         foreach ($file in $required) {
             if (!(Test-Path -LiteralPath (Join-Path $stage.FullName $file) -PathType Leaf)) { throw "Portable package is missing $file." }
         }

@@ -52,6 +52,11 @@ public sealed record ConnectionProfile(
     }
 }
 
+public enum CatalogueValidationIssue
+{
+    MissingData, InvalidGroupId, GroupNameRequired, GroupNameReservedOrInUse, InvalidConnectionId, ConnectionNameRequired, ConnectionNameInUse, InvalidHost, InvalidPort, UnknownGroup, InvalidAdvancedSettings, InvalidCredentialReference
+}
+
 public sealed record Catalogue(int Version, IReadOnlyList<ConnectionGroup> Groups,
     IReadOnlyList<ConnectionProfile> Connections)
 {
@@ -69,31 +74,48 @@ public sealed record Catalogue(int Version, IReadOnlyList<ConnectionGroup> Group
         Connections = Connections.Select(c => c.GroupId == id ? c with { GroupId = null } : c).ToArray()
     };
 
-    public string? ValidationError()
+    public string? ValidationError() => ValidationIssue() switch
     {
-        if (Groups is null || Connections is null) return "Missing catalogue data.";
+        CatalogueValidationIssue.MissingData => "Missing catalogue data.",
+        CatalogueValidationIssue.InvalidGroupId => "Invalid group ID.",
+        CatalogueValidationIssue.GroupNameRequired => "Enter a group name.",
+        CatalogueValidationIssue.GroupNameReservedOrInUse => "That group name is reserved or already in use.",
+        CatalogueValidationIssue.InvalidConnectionId => "Invalid connection ID.",
+        CatalogueValidationIssue.ConnectionNameRequired => "Enter a connection name.",
+        CatalogueValidationIssue.ConnectionNameInUse => "That connection name is already in use.",
+        CatalogueValidationIssue.InvalidHost => "Enter a hostname, IPv4 or bare IPv6 address without a port.",
+        CatalogueValidationIssue.InvalidPort => "Enter a port from 1 to 65535.",
+        CatalogueValidationIssue.UnknownGroup => "Unknown group.",
+        CatalogueValidationIssue.InvalidAdvancedSettings => "Invalid advanced settings.",
+        CatalogueValidationIssue.InvalidCredentialReference => "Invalid credential reference.",
+        _ => null
+    };
+
+    public CatalogueValidationIssue? ValidationIssue()
+    {
+        if (Groups is null || Connections is null) return CatalogueValidationIssue.MissingData;
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { All, Favorites, Ungrouped };
         var groups = new HashSet<Guid>();
         foreach (var group in Groups)
         {
-            if (group is null || group.Id == Guid.Empty || !groups.Add(group.Id)) return "Invalid group ID.";
-            if (!ValidName(group.Name)) return "Enter a group name.";
-            if (!names.Add(group.Name)) return "That group name is reserved or already in use.";
+            if (group is null || group.Id == Guid.Empty || !groups.Add(group.Id)) return CatalogueValidationIssue.InvalidGroupId;
+            if (!ValidName(group.Name)) return CatalogueValidationIssue.GroupNameRequired;
+            if (!names.Add(group.Name)) return CatalogueValidationIssue.GroupNameReservedOrInUse;
         }
 
         names.Clear();
         var ids = new HashSet<Guid>();
         foreach (var entry in Connections)
         {
-            if (entry is null || entry.Id == Guid.Empty || !ids.Add(entry.Id)) return "Invalid connection ID.";
-            if (!ValidName(entry.Name)) return "Enter a connection name.";
-            if (!names.Add(entry.Name)) return "That connection name is already in use.";
-            if (!ConnectionProfile.ValidHost(entry.Host)) return "Enter a hostname, IPv4 or bare IPv6 address without a port.";
-            if (entry.Port is < 1 or > 65535) return "Enter a port from 1 to 65535.";
-            if (entry.GroupId is Guid group && !groups.Contains(group)) return "Unknown group.";
-            if (entry.Quality is < 0 or > 9 || entry.Compression is < 0 or > 9) return "Invalid advanced settings.";
+            if (entry is null || entry.Id == Guid.Empty || !ids.Add(entry.Id)) return CatalogueValidationIssue.InvalidConnectionId;
+            if (!ValidName(entry.Name)) return CatalogueValidationIssue.ConnectionNameRequired;
+            if (!names.Add(entry.Name)) return CatalogueValidationIssue.ConnectionNameInUse;
+            if (!ConnectionProfile.ValidHost(entry.Host)) return CatalogueValidationIssue.InvalidHost;
+            if (entry.Port is < 1 or > 65535) return CatalogueValidationIssue.InvalidPort;
+            if (entry.GroupId is Guid group && !groups.Contains(group)) return CatalogueValidationIssue.UnknownGroup;
+            if (entry.Quality is < 0 or > 9 || entry.Compression is < 0 or > 9) return CatalogueValidationIssue.InvalidAdvancedSettings;
             if (entry.RememberPassword != entry.CredentialId.HasValue || entry.CredentialId == Guid.Empty)
-                return "Invalid credential reference.";
+                return CatalogueValidationIssue.InvalidCredentialReference;
         }
         return null;
     }

@@ -1,15 +1,21 @@
 using System.Windows;
 using VncHarbor.Core;
+using VncHarbor.App.Localization;
 
 namespace VncHarbor.App;
 
-/// <summary>One applied manager preference snapshot. Changes are applied only after persistence succeeds.</summary>
+// Persistence succeeded; the presentation update did not. Do not imply a rollback.
+internal sealed class PreferencePresentationException(Exception inner)
+    : InvalidOperationException("Saved preferences could not be applied to the presentation.", inner) { }
+
+/// <summary>One persisted manager preference snapshot. Presentation changes follow a successful write.</summary>
 internal sealed class ApplicationPreferenceState
 {
     private readonly ApplicationSettings? store;
     private readonly LocalDiagnostics? diagnostics;
     public ApplicationPreferences Current { get; private set; } = new();
-    public string? LoadWarning { get; private set; }
+    private bool loadFailed;
+    public string? LoadWarning => loadFailed ? Loc.Get("Settings_LoadFailed") : null;
 
     public ApplicationPreferenceState(ApplicationSettings? store = null, LocalDiagnostics? diagnostics = null)
     {
@@ -26,7 +32,7 @@ internal sealed class ApplicationPreferenceState
         catch (Exception ex)
         {
             diagnostics?.WriteOutcome(DiagnosticLevel.Warning, DiagnosticEvent.SettingsRead, DiagnosticStatus.Failed, ex);
-            LoadWarning = "Application settings could not be read. System theme and direct exit are in use until a preference is successfully changed.";
+            loadFailed = true;
         }
     }
 
@@ -34,19 +40,32 @@ internal sealed class ApplicationPreferenceState
     {
         if (!ApplicationPreferences.ValidTheme(value.Theme))
             throw new ArgumentException("Invalid theme.", nameof(value));
-        // No live change until the durable write has succeeded.
+        if (!Enum.IsDefined(value.Language))
+            throw new ArgumentException("Invalid language.", nameof(value));
+        // Persistence and presentation failure have different recovery paths.
         try
         {
             store?.Save(value);
-            Current = value;
-            LoadWarning = null;
-            ApplyTheme();
-            if (store != null) diagnostics?.WriteOutcome(DiagnosticLevel.Info, DiagnosticEvent.SettingsWrite, DiagnosticStatus.Succeeded);
         }
         catch (Exception ex)
         {
             diagnostics?.WriteOutcome(DiagnosticLevel.Warning, DiagnosticEvent.SettingsWrite, DiagnosticStatus.Failed, ex);
             throw;
+        }
+
+        var themeChanged = Current.Theme != value.Theme;
+        var languageChanged = Current.Language != value.Language;
+        Current = value;
+        loadFailed = false;
+        if (store != null) diagnostics?.WriteOutcome(DiagnosticLevel.Info, DiagnosticEvent.SettingsWrite, DiagnosticStatus.Succeeded);
+        try
+        {
+            if (themeChanged) ApplyTheme();
+            if (languageChanged) Loc.Apply(value.Language);
+        }
+        catch (Exception ex)
+        {
+            throw new PreferencePresentationException(ex);
         }
     }
 

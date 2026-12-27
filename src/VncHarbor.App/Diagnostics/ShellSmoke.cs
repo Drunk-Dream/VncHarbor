@@ -11,6 +11,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using VncHarbor.Core;
+using VncHarbor.App.Localization;
 
 namespace VncHarbor.App;
 
@@ -174,6 +175,31 @@ internal static class ShellSmoke
         Require(model.IsEmpty && model.EmptyTitle == "No matching connections" && !window.ConnectionList.IsVisible,"Search empty state");
         Capture("08-no-results.png");
         Query("");
+        // Language changes must not affect catalogue data or command identities.
+        var beforeLanguage = model.Items.Select(t => t.Profile).ToArray();
+        model.Preferences.Save(model.Preferences.Current with { Language = LanguagePreference.SimplifiedChinese }); Sync();
+        Require(model.Items.Select(t => t.Profile).SequenceEqual(beforeLanguage) &&
+            window.SectionTitle.Text == Loc.Get("Main_All") &&
+            window.Language.IetfLanguageTag == "zh-CN", "Language changed catalogue identity or failed to update heading.");
+        foreach (var theme in new[] { ShellViewModel.LightTheme, ShellViewModel.DarkTheme })
+        {
+            model.Preferences.SetTheme(theme); Sync();
+            Size(1070,680); CheckRealized("Chinese cards");
+            Capture($"zh-shell-{theme.ToLowerInvariant()}-cards.png");
+            Size(800,570); CheckRealized("Chinese compact cards");
+            Capture($"zh-shell-{theme.ToLowerInvariant()}-compact.png");
+            window.ListButton.Command.Execute(window.ListButton.CommandParameter); Sync();
+            CheckRealized("Chinese list");
+            window.CardsButton.Command.Execute(window.CardsButton.CommandParameter); Sync();
+        }
+        SaveDetached(model,screenshots,"zh-shell-150.png",1054,641,new DpiScale(1.5,1.5));
+        Query("tidepool.lab");
+        Require(model.Items.Count == 1 && model.Items.Single().Name == "Tidepool", "Chinese UI changed host search behavior.");
+        Query("");
+        model.Preferences.Save(model.Preferences.Current with { Language = LanguagePreference.English }); Sync();
+        Require(model.Items.Select(t => t.Profile).SequenceEqual(beforeLanguage), "Switching back changed stored catalogue data.");
+        model.Preferences.Save(model.Preferences.Current with { Language = LanguagePreference.System }); Sync();
+        Loc.Apply(LanguagePreference.English); Sync();
         CheckEditors(window, model, screenshots);
         CredentialSmoke.Run();
         model.Preferences.SetTheme(ShellViewModel.SystemTheme); Sync();
@@ -194,9 +220,9 @@ internal static class ShellSmoke
         }
 
         static void Press(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, button));
-        void Choose(string header)
+        void Choose(string tag)
         {
-            var item = window.ConnectionList.ContextMenu!.Items.OfType<MenuItem>().Single(i => Equals(i.Header, header));
+            var item = window.ConnectionList.ContextMenu!.Items.OfType<MenuItem>().Single(i => Equals(i.Tag, tag));
             item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent, item));
         }
         void Modal<T>(Action open, Action<T> inspect) where T : Window
@@ -327,7 +353,7 @@ internal static class ShellSmoke
             Require(first.Address == "[2001:db8::42]:6101" && first.Quality == 6, "Created profile");
             shell.Preferences.SetTheme(ShellViewModel.DarkTheme);
             window.ConnectionList.SelectedItem = model.Items.Single(t => t.Profile.Id == first.Id);
-            Modal<ConnectionDialog>(() => Choose("Edit or move…"), d =>
+            Modal<ConnectionDialog>(() => Choose("EditItem"), d =>
             {
                 Require(!d.Advanced.IsExpanded && Equals(d.Quality.SelectedItem, "6"), "Saved settings missing");
                 Require(d.Remember.IsChecked == true && Blank(d.SecretBox) && d.PasswordHint.Text.Contains("Leave blank"),
@@ -346,7 +372,7 @@ internal static class ShellSmoke
             });
             Require(model.Items.Single().Profile == first && services.CredentialCalls.Count == 0 && services.Writes == 2,
                 "Cancelled edit changed state");
-            Modal<ConnectionDialog>(() => Choose("Edit or move…"), d => Press(d.SaveButton));
+            Modal<ConnectionDialog>(() => Choose("EditItem"), d => Press(d.SaveButton));
             Require(model.Items.Single().Profile == first && services.CredentialCalls.Count == 0 && services.Writes == 2,
                 "Blank edit replaced a password");
             Modal<ConnectionDialog>(() => Press(window.NewButton), d =>
@@ -367,7 +393,7 @@ internal static class ShellSmoke
                     <= d.FormScroll.ActualHeight+1 && d.SaveButton.IsVisible && d.CancelButton.IsVisible,
                     "Small editor must keep advanced fields and actions reachable");
             });
-            Modal<ConnectionDialog>(() => Choose("Copy connection…"), d =>
+            Modal<ConnectionDialog>(() => Choose("DuplicateItem"), d =>
             {
                 Require(d.Remember.IsChecked == false && !d.SecretBox.IsEnabled && Blank(d.SecretBox), "Copy retained credentials");
                 d.NameBox.Text = "Orchid";
@@ -384,10 +410,10 @@ internal static class ShellSmoke
             var second = model.Selected!.Profile;
             Require(!second.RememberPassword && second.CredentialId is null, "Copy saved a password");
             Require(second.Name == "Iris" && second.Id != first.Id && second.Host == first.Host, "Independent copy");
-            Choose("Favorite");
+            Choose("FavoriteItem");
             Require(model.Selected?.Profile.Id == second.Id && model.Selected.IsFavorite, "Favorite switched same-address selection");
             shell.Preferences.SetTheme(ShellViewModel.LightTheme);
-            Modal<ConnectionDialog>(() => Choose("Edit or move…"), d =>
+            Modal<ConnectionDialog>(() => Choose("EditItem"), d =>
             {
                 d.Advanced.IsExpanded = true;
                 Shot(d, "14-edit-light.png");
@@ -420,7 +446,7 @@ internal static class ShellSmoke
             model = Restart();
             Require(model.Items.Single().Profile.Id == first.Id && model.Groups.Count == 0, "Deletion did not survive reload");
             window.ConnectionList.SelectedItem = model.Items.Single(t => t.Profile.Id == first.Id);
-            Modal<ConnectionDialog>(() => Choose("Edit or move…"), d =>
+            Modal<ConnectionDialog>(() => Choose("EditItem"), d =>
             {
                 Shot(d, "15-saved-light.png");
                 d.SecretBox.Password = Guid.NewGuid().ToString("N");
@@ -445,7 +471,7 @@ internal static class ShellSmoke
                 replaced.CredentialId != first.CredentialId && services.CredentialCalls.Last() == first.Id,
                 "Replacement did not retire the old credential");
             shell.Preferences.SetTheme(ShellViewModel.DarkTheme);
-            Modal<ConnectionDialog>(() => Choose("Edit or move…"), d =>
+            Modal<ConnectionDialog>(() => Choose("EditItem"), d =>
             {
                 d.PortBox.Text = "6102";
                 d.Remember.IsChecked = false;
@@ -470,7 +496,7 @@ internal static class ShellSmoke
         }
     }
 
-    private static void CheckEditorLayout(ConnectionDialog dialog)
+    internal static void CheckEditorLayout(ConnectionDialog dialog)
     {
         Rect Bounds(FrameworkElement field) => new(field.TranslatePoint(new Point(),dialog.Root),new Size(field.ActualWidth,field.ActualHeight));
         var name = Bounds(dialog.NameBox);
@@ -545,6 +571,7 @@ internal static class ShellSmoke
         shell.Adapt(width);
         var root = shell.Shell;
         shell.Content = null;
+        root.Language = shell.Language;
         root.DataContext = model;
         root.SetValue(TextElement.FontFamilyProperty,shell.FontFamily);
         root.SetValue(TextElement.FontSizeProperty,shell.FontSize);
@@ -592,7 +619,7 @@ internal static class ShellSmoke
         Require(secondaries.All(element => Math.Abs(CenterY(Bounds(element))-CenterY(search)) < 3),
             "Search and secondary controls must share a row");
         Require(window.SearchBox.ActualWidth > 80 && window.NewButton.ActualHeight >= 34 &&
-                window.SearchPlaceholder.Text == (compact ? "Search" : "Search connections") &&
+                window.SearchPlaceholder.Text == Loc.Get(compact ? "Main_Search" : "Main_SearchConnections") &&
                 Equals(window.SectionTitle.ToolTip,window.SectionTitle.Text) &&
                 AutomationProperties.GetName(window.SectionTitle) == window.SectionTitle.Text,
             "Readable or accessible command labels");
@@ -609,11 +636,11 @@ internal static class ShellSmoke
 
     private static void CheckNewButton(MainWindow window, bool compact)
     {
-        Require(window.NewButtonLabel.Text == "New" &&
+        Require(!string.IsNullOrWhiteSpace(window.NewButtonLabel.Text) &&
                 window.NewButtonLabel.Visibility == (compact ? Visibility.Collapsed : Visibility.Visible) &&
                 window.NewButtonIcon.Visibility == Visibility.Visible &&
-                AutomationProperties.GetName(window.NewButton) == "New connection" &&
-                Equals(window.NewButton.ToolTip,"New connection") && window.NewButton.Focusable &&
+                AutomationProperties.GetName(window.NewButton) == Loc.Get("Main_NewConnection") &&
+                Equals(window.NewButton.ToolTip,Loc.Get("Main_NewConnection")) && window.NewButton.Focusable &&
                 (!compact || Math.Abs(window.NewButton.ActualWidth - window.NewButton.ActualHeight) < 1),
                 "Responsive new connection command");
     }

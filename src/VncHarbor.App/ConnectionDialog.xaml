@@ -1,54 +1,55 @@
 <Window x:Class="VncHarbor.App.ConnectionDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:loc="clr-namespace:VncHarbor.App.Localization" Language="{loc:Culture}"
         Style="{StaticResource EditorWindow}" WindowStartupLocation="CenterOwner"
         Width="552" MinWidth="480" SizeToContent="Height" MinHeight="370">
   <Grid x:Name="Root" Background="{DynamicResource Canvas}">
     <DockPanel Margin="{StaticResource PageInset}">
       <TextBlock DockPanel.Dock="Top" Text="{Binding Title, RelativeSource={RelativeSource AncestorType=Window}}" Style="{StaticResource Title}"/>
       <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
-        <Button DockPanel.Dock="Right" x:Name="SaveButton" Content="Save" MinWidth="88" IsDefault="True"
+        <Button DockPanel.Dock="Right" x:Name="SaveButton" Content="{loc:Text Main_Save}" MinWidth="88" IsDefault="True"
                 Click="Save" Style="{StaticResource PrimaryButton}"/>
-        <Button DockPanel.Dock="Right" x:Name="CancelButton" Content="Cancel" Margin="8,0" IsCancel="True"
+        <Button DockPanel.Dock="Right" x:Name="CancelButton" Content="{loc:Text Main_Cancel}" Margin="8,0" IsCancel="True"
                 Style="{StaticResource CommandButton}"/>
         <TextBlock x:Name="Feedback" TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
       </DockPanel>
       <ScrollViewer x:Name="FormScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel>
           <StackPanel>
-            <TextBlock Text="Name" Style="{StaticResource FieldLabel}"/>
-            <TextBox x:Name="NameBox" AutomationProperties.Name="Connection name" Style="{StaticResource Field}"/>
+            <TextBlock Text="{loc:Text Main_Name}" Style="{StaticResource FieldLabel}"/>
+            <TextBox x:Name="NameBox" AutomationProperties.Name="{loc:Text Main_ConnectionName}" Style="{StaticResource Field}"/>
           </StackPanel>
           <DockPanel>
             <StackPanel DockPanel.Dock="Right" Width="100" Margin="16,0,0,0">
-              <TextBlock Text="TCP port" Style="{StaticResource FieldLabel}"/>
-              <TextBox x:Name="PortBox" AutomationProperties.Name="TCP port" Style="{StaticResource Field}"/>
+              <TextBlock Text="{loc:Text Main_Port}" Style="{StaticResource FieldLabel}"/>
+              <TextBox x:Name="PortBox" AutomationProperties.Name="{loc:Text Main_Port}" Style="{StaticResource Field}"/>
             </StackPanel>
             <StackPanel>
-              <TextBlock Text="Hostname or IP address" Style="{StaticResource FieldLabel}"/>
-              <TextBox x:Name="HostBox" AutomationProperties.Name="Hostname or IP address" Style="{StaticResource Field}"/>
+              <TextBlock Text="{loc:Text Main_Host}" Style="{StaticResource FieldLabel}"/>
+              <TextBox x:Name="HostBox" AutomationProperties.Name="{loc:Text Main_Host}" Style="{StaticResource Field}"/>
             </StackPanel>
           </DockPanel>
           <Grid>
             <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/></Grid.ColumnDefinitions>
             <StackPanel>
-              <TextBlock Text="Group" Style="{StaticResource FieldLabel}"/>
-              <ComboBox x:Name="GroupBox" AutomationProperties.Name="Group" Style="{StaticResource Picker}"/>
+              <TextBlock Text="{loc:Text Main_Group}" Style="{StaticResource FieldLabel}"/>
+              <ComboBox x:Name="GroupBox" AutomationProperties.Name="{loc:Text Main_Group}" Style="{StaticResource Picker}"/>
             </StackPanel>
             <StackPanel Grid.Column="2">
-              <TextBlock Text="Username (optional)" Style="{StaticResource FieldLabel}"/>
-              <TextBox x:Name="UserBox" AutomationProperties.Name="Username" Style="{StaticResource Field}"/>
+              <TextBlock Text="{loc:Text Main_UsernameOptional}" Style="{StaticResource FieldLabel}"/>
+              <TextBox x:Name="UserBox" AutomationProperties.Name="{loc:Text Main_Username}" Style="{StaticResource Field}"/>
             </StackPanel>
           </Grid>
           <!-- Keep authentication together without adding another decorative panel. -->
           <StackPanel Margin="0,20,0,0">
-            <TextBlock Text="Password" Style="{StaticResource FieldLabel}" Margin="0,0,0,4"/>
-            <PasswordBox x:Name="SecretBox" AutomationProperties.Name="Password"
+            <TextBlock Text="{loc:Text Main_Password}" Style="{StaticResource FieldLabel}" Margin="0,0,0,4"/>
+            <PasswordBox x:Name="SecretBox" AutomationProperties.Name="{loc:Text Main_Password}"
                          AutomationProperties.HelpText="{Binding Text, ElementName=PasswordHint}"
                          IsEnabled="False" Style="{StaticResource Field}"/>
             <DockPanel Margin="0,8,0,0">
-              <CheckBox x:Name="Remember" DockPanel.Dock="Left" Content="Save password"
-                        AutomationProperties.Name="Save password"
+              <CheckBox x:Name="Remember" DockPanel.Dock="Left" Content="{loc:Text Main_Remember}"
+                        AutomationProperties.Name="{loc:Text Main_Remember}"
                         AutomationProperties.HelpText="{Binding Text, ElementName=PasswordHint}"
                         IsChecked="False" Style="{StaticResource FormCheckBox}" Margin="0,0,16,0"/>
               <TextBlock x:Name="PasswordHint" Style="{StaticResource Caption}" TextWrapping="Wrap" TextTrimming="None"
@@ -56,20 +57,20 @@
             </DockPanel>
           </StackPanel>
           <Expander x:Name="Advanced" Margin="0,16,0,0" IsExpanded="False"
-                    Header="Advanced options" Style="{StaticResource FormExpander}">
+                    Header="{loc:Text Main_Advanced}" Style="{StaticResource FormExpander}">
             <Grid Margin="0,0,0,4">
               <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="12"/><ColumnDefinition/><ColumnDefinition Width="12"/><ColumnDefinition/></Grid.ColumnDefinitions>
               <StackPanel>
-                <TextBlock Text="Quality" Style="{StaticResource FieldLabel}"/>
-                <ComboBox x:Name="Quality" AutomationProperties.Name="Quality" Style="{StaticResource Picker}"/>
+                <TextBlock Text="{loc:Text Main_Quality}" Style="{StaticResource FieldLabel}"/>
+                <ComboBox x:Name="Quality" AutomationProperties.Name="{loc:Text Main_Quality}" Style="{StaticResource Picker}"/>
               </StackPanel>
               <StackPanel Grid.Column="2">
-                <TextBlock Text="Compression" Style="{StaticResource FieldLabel}"/>
-                <ComboBox x:Name="Compression" AutomationProperties.Name="Compression" Style="{StaticResource Picker}"/>
+                <TextBlock Text="{loc:Text Main_Compression}" Style="{StaticResource FieldLabel}"/>
+                <ComboBox x:Name="Compression" AutomationProperties.Name="{loc:Text Main_Compression}" Style="{StaticResource Picker}"/>
               </StackPanel>
               <StackPanel Grid.Column="4">
-                <TextBlock Text="View only" Style="{StaticResource FieldLabel}"/>
-                <ComboBox x:Name="ViewOnly" AutomationProperties.Name="View only" Style="{StaticResource Picker}"/>
+                <TextBlock Text="{loc:Text Main_ViewOnly}" Style="{StaticResource FieldLabel}"/>
+                <ComboBox x:Name="ViewOnly" AutomationProperties.Name="{loc:Text Main_ViewOnly}" Style="{StaticResource Picker}"/>
               </StackPanel>
             </Grid>
           </Expander>
