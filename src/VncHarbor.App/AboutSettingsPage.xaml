@@ -47,9 +47,9 @@
           <TextBlock Text="GPL-3.0-only" Style="{StaticResource Caption}" Margin="0,4,0,0"/>
         </StackPanel>
         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-          <Button x:Name="LicenseButton" Content="{loc:Text Settings_License}" Style="{StaticResource CommandButton}"
+          <Button x:Name="LicenseButton" MinWidth="56" Content="{loc:Text Settings_License}" Style="{StaticResource CommandButton}"
                   AutomationProperties.Name="{loc:Text Settings_LicenseName}" Click="OpenLicense"/>
-          <Button x:Name="NoticesButton" Content="{loc:Text Settings_Notices}" Style="{StaticResource CommandButton}"
+          <Button x:Name="NoticesButton" MinWidth="56" Content="{loc:Text Settings_Notices}" Style="{StaticResource CommandButton}"
                   AutomationProperties.Name="{loc:Text Settings_NoticesName}" Click="OpenNotices" Margin="8,0,0,0"/>
         </StackPanel>
       </Grid>
@@ -64,7 +64,7 @@
           <TextBlock Text="{loc:Text Settings_LogsHelp}" Style="{StaticResource Caption}"
                      TextWrapping="Wrap" TextTrimming="None" Margin="0,4,0,0"/>
         </StackPanel>
-        <Button x:Name="LogsButton" Grid.Column="1" Content="{loc:Text Settings_OpenLogs}" Style="{StaticResource CommandButton}"
+        <Button x:Name="LogsButton" MinWidth="56" Grid.Column="1" Content="{loc:Text Settings_OpenLogs}" Style="{StaticResource CommandButton}"
                 VerticalAlignment="Center" AutomationProperties.Name="{loc:Text Settings_OpenLogs}" Click="OpenLogs"/>
       </Grid>
       <TextBlock x:Name="LogsFeedback" Foreground="{DynamicResource ErrorText}" TextWrapping="Wrap"

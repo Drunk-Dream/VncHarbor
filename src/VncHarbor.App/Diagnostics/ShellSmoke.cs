@@ -183,7 +183,7 @@ internal static class ShellSmoke
         model.Preferences.Save(model.Preferences.Current with { Language = LanguagePreference.SimplifiedChinese }); Sync();
         Require(model.Items.Select(t => t.Profile).SequenceEqual(beforeLanguage) &&
             window.SectionTitle.Text == Loc.Get("Main_All") &&
-            window.Language.IetfLanguageTag == "zh-CN" && CultureInfo.CurrentCulture.Equals(originalNumericCulture) &&
+            window.Language.GetEquivalentCulture().Name == "zh-CN" && CultureInfo.CurrentCulture.Equals(originalNumericCulture) &&
             usedTile.LastUsed == usedTile.Profile.LastConnected!.Value.ToLocalTime().ToString("d", CultureInfo.GetCultureInfo("zh-CN")),
             "Language changed catalogue/numeric identity or failed to update heading and display dates.");
         foreach (var theme in new[] { ShellViewModel.LightTheme, ShellViewModel.DarkTheme })

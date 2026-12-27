@@ -197,14 +197,15 @@ internal static class SettingsThemeSmoke
                 try
                 {
                     localizedEditor.Show(); Sync();
-                    Require(localizedEditor.Language.IetfLanguageTag == "zh-CN" && localizedEditor.NameBox.Focusable &&
-                        localizedEditor.PortBox.Text == "5900", "Chinese editor changed stable field values or keyboard targets.");
+                    Require(localizedEditor.Language.GetEquivalentCulture().Name == "zh-CN" && localizedEditor.Title == Loc.Get("Main_NewConnection") &&
+                        localizedEditor.NameBox.Focusable && localizedEditor.PortBox.Text == "5900",
+                        $"Chinese editor: UI language {localizedEditor.Language.IetfLanguageTag}, name focusable {localizedEditor.NameBox.Focusable}, port {localizedEditor.PortBox.Text}, title {localizedEditor.Title}.");
                     localizedEditor.Advanced.IsExpanded = true; localizedEditor.UpdateLayout(); Sync();
                     ShellSmoke.CheckEditorLayout(localizedEditor);
                     screenshots.Capture(localizedEditor.Root, $"editor-{theme.ToLowerInvariant()}-zh.png", SmokeScreenshots.Kind.Editor);
                     localizedEditor.NameBox.Text = "Example 用户连接";
                     SetLanguage(LanguagePreference.English);
-                    Require(localizedEditor.Language.IetfLanguageTag == "en-US" &&
+                    Require(localizedEditor.Language.GetEquivalentCulture().Name == "en-US" &&
                         localizedEditor.NameBox.Text == "Example 用户连接" && localizedEditor.PortBox.Text == "5900",
                         "Live editor localization erased user input.");
                 }

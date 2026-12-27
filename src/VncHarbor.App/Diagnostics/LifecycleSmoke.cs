@@ -136,7 +136,7 @@ internal static class LifecycleSmoke
                     menu.Items[0].Text == Loc.Get("Main_TrayOpen") &&
                     menu.Items[2].Text == Loc.Get("Main_TrayExit"),
                     "Language did not durably update open Settings and existing native tray menu; neutral resource fallback missing.");
-                Require(window.Language.IetfLanguageTag == "zh-CN" &&
+                Require(window.Language.GetEquivalentCulture().Name == "zh-CN" &&
                     AutomationProperties.GetName(window.NewButton) == Loc.Get("Main_NewConnection"),
                     "Live language did not update main window/accessibility.");
                 File.Delete(preference);

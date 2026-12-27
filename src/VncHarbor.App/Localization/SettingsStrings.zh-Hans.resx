@@ -5,7 +5,7 @@
   <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
   <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
   <data name="Settings_About" xml:space="preserve"><value>关于</value></data>
-  <data name="Settings_Appearance" xml:space="preserve"><value>外观</value></data>
+  <data name="Settings_Interface" xml:space="preserve"><value>界面</value></data>
   <data name="Settings_ApplyViewerFailed" xml:space="preserve"><value>无法应用 Viewer 选择。请检查文件权限后重试。</value></data>
   <data name="Settings_AutoDetectAgain" xml:space="preserve"><value>打开连接时将再次自动检测。</value></data>
   <data name="Settings_AutomaticVersion" xml:space="preserve"><value>{0} · {1} · 版本 {2}</value></data>

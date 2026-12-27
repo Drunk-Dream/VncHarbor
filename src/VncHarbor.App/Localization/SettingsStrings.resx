@@ -5,7 +5,7 @@
   <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
   <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
   <data name="Settings_About" xml:space="preserve"><value>About</value></data>
-  <data name="Settings_Appearance" xml:space="preserve"><value>Appearance</value></data>
+  <data name="Settings_Interface" xml:space="preserve"><value>Interface</value></data>
   <data name="Settings_ApplyViewerFailed" xml:space="preserve"><value>Could not apply Viewer selection. Check file permissions and retry.</value></data>
   <data name="Settings_AutoDetectAgain" xml:space="preserve"><value>Automatic detection will run again when opening a connection.</value></data>
   <data name="Settings_AutomaticVersion" xml:space="preserve"><value>{0} · {1} · Version {2}</value></data>

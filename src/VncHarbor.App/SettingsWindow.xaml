@@ -61,7 +61,7 @@
       <TabItem x:Name="GeneralTab" Header="{loc:Text Settings_General}" Style="{StaticResource SettingsTab}" AutomationProperties.Name="{loc:Text Settings_General}">
         <ScrollViewer x:Name="GeneralScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
           <StackPanel Margin="0,0,4,0">
-            <TextBlock Text="{loc:Text Settings_Appearance}" FontSize="{StaticResource TileTitleSize}" FontWeight="SemiBold" Margin="0,0,0,8"/>
+            <TextBlock Text="{loc:Text Settings_Interface}" FontSize="{StaticResource TileTitleSize}" FontWeight="SemiBold" Margin="0,0,0,8"/>
             <Grid x:Name="ThemeRow" MinHeight="60" Margin="0,0,0,8">
               <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="168"/></Grid.ColumnDefinitions>
               <StackPanel Margin="0,0,20,0" VerticalAlignment="Center">
