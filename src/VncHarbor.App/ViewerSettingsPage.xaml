@@ -25,7 +25,7 @@
           <TextBlock x:Name="Location" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis" Margin="0,4,0,0"
                      ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" AutomationProperties.Name="{loc:Text Settings_EffectivePath}"/>
         </StackPanel>
-        <Button x:Name="BrowseButton" Grid.Column="1" Content="{loc:Text Settings_Browse}" Click="Browse"
+        <Button x:Name="BrowseButton" MinWidth="56" Grid.Column="1" Content="{loc:Text Settings_Browse}" Click="Browse"
                 Style="{StaticResource SecondaryButton}" VerticalAlignment="Center"
                 ToolTip="{loc:Text Settings_BrowseTip}" AutomationProperties.Name="{loc:Text Settings_BrowseName}"/>
       </Grid>
@@ -44,9 +44,9 @@
                      Margin="0,4,0,0"/>
         </StackPanel>
         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-          <Button x:Name="UseManagedButton" Content="{loc:Text Settings_UseManaged}" Click="UseManaged" Style="{StaticResource SecondaryButton}" Margin="0,0,8,0"
+          <Button x:Name="UseManagedButton" MinWidth="56" Content="{loc:Text Settings_UseManaged}" Click="UseManaged" Style="{StaticResource SecondaryButton}" Margin="0,0,8,0"
                   ToolTip="{loc:Text Settings_UseManagedTip}" IsEnabled="False"/>
-          <Button x:Name="RemoveManagedButton" Content="{loc:Text Settings_Remove}" Click="RemoveManaged" Style="{StaticResource CommandButton}"
+          <Button x:Name="RemoveManagedButton" MinWidth="56" Content="{loc:Text Settings_Remove}" Click="RemoveManaged" Style="{StaticResource CommandButton}"
                   ToolTip="{loc:Text Settings_RemoveTip}" AutomationProperties.Name="{loc:Text Settings_RemoveManaged}" IsEnabled="False"/>
         </StackPanel>
       </Grid>
@@ -59,15 +59,15 @@
                      TextWrapping="Wrap" TextTrimming="None" Margin="0,4,0,0" AutomationProperties.LiveSetting="Polite"/>
         </StackPanel>
         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-          <Button x:Name="CheckReleaseButton" Content="{loc:Text Settings_CheckRelease}" Click="CheckRelease" Style="{StaticResource CommandButton}"
+          <Button x:Name="CheckReleaseButton" MinWidth="56" Content="{loc:Text Settings_CheckRelease}" Click="CheckRelease" Style="{StaticResource CommandButton}"
                   ToolTip="{loc:Text Settings_CheckReleaseTip}" Margin="0,0,8,0"/>
-          <Button x:Name="DownloadButton" Content="{loc:Text Settings_Download}" Click="Download" Style="{StaticResource SecondaryButton}"
+          <Button x:Name="DownloadButton" MinWidth="56" Content="{loc:Text Settings_Download}" Click="Download" Style="{StaticResource SecondaryButton}"
                   AutomationProperties.Name="{loc:Text Settings_DownloadName}" IsEnabled="False"/>
         </StackPanel>
       </Grid>
       <StackPanel x:Name="OperationPanel" Visibility="Collapsed" Margin="0,8,0,0">
         <DockPanel LastChildFill="True">
-          <Button x:Name="CancelOperationButton" DockPanel.Dock="Right" Content="{loc:Text Settings_CancelDownload}" Click="CancelOperation"
+          <Button x:Name="CancelOperationButton" MinWidth="56" DockPanel.Dock="Right" Content="{loc:Text Settings_CancelDownload}" Click="CancelOperation"
                   Style="{StaticResource CommandButton}" Margin="8,0,0,0"/>
           <TextBlock x:Name="OperationStatus" Style="{StaticResource Caption}" TextWrapping="Wrap" TextTrimming="None" VerticalAlignment="Center"
                      AutomationProperties.LiveSetting="Polite"/>

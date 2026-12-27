@@ -20,10 +20,9 @@ public interface ICredentialStore : ICredentialCleanup
 {
     /// <summary>
     /// Only for a user-initiated connection. Dispose immediately after handoff.
-    /// Null means use the Viewer's prompt. If RememberPassword is set, also show ManualFallback.
+    /// Null means use the Viewer's prompt. If RememberPassword is set, notify the user that the saved credential was unavailable.
     /// </summary>
     SecureString? ReadPassword(ConnectionProfile profile);
-    const string ManualFallback = "Saved password unavailable. Enter it in TigerVNC or edit the connection to save it again.";
 
     void SavePassword(ConnectionProfile profile, SecureString replacement);
 }

@@ -343,7 +343,7 @@ internal static class SettingsThemeSmoke
                 Require(bounds.Width >= 56 && bounds.Height >= 32 && bounds.Left >= previous + 3 &&
                     bounds.Right <= region.Right + .75 && bounds.Top >= region.Top - .75 &&
                     bounds.Bottom <= region.Bottom + .75,
-                    "Viewer setting controls overlap or clip at current width/DPI.");
+                     $"Viewer {action.Name}: bounds {bounds}, prior edge {previous:F1}, row {region}; control overlaps or clips at current width/DPI.");
                 previous = bounds.Right;
             }
         }
