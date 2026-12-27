@@ -145,6 +145,26 @@ public sealed class JsonConnectionRepository(string directory, ICredentialStore?
         Persist(catalogue, changes, newPasswords);
     }
 
+    /// <summary>Remove precisely the intended profiles in one snapshot. Retire their
+    /// passwords only after the catalogue commit; interrupted cleanup is retried
+    /// from the existing durable credential marker, never by rolling back a
+    /// partially retired group of revisions.</summary>
+    public void DeleteConnections(Catalogue catalogue, IReadOnlyCollection<Guid> ids)
+    {
+        EnsureValid(catalogue);
+        var old = loaded!;
+        var removed = ids.ToHashSet();
+        if (removed.Count == 0 || removed.Count != ids.Count ||
+            !removed.IsSubsetOf(old.Connections.Select(c => c.Id)) ||
+            !old.Groups.SequenceEqual(catalogue.Groups) ||
+            !old.Connections.Where(c => !removed.Contains(c.Id)).SequenceEqual(catalogue.Connections))
+            throw new InvalidDataException("Batch deletion must remove only intended profiles.");
+        var changes = CredentialChange.Find(old, catalogue);
+        if (changes.Any(c => c.Before is null || c.After is not null))
+            throw new InvalidDataException("Batch deletion cannot add or replace a credential.");
+        Persist(catalogue, changes, new Dictionary<Guid, SecureString>(), retireAfterCommit: true);
+    }
+
     /// <summary>Only call for an explicit password-enabled export. The returned secret
     /// is owned and disposed by the exchange codec.</summary>
     public SecureString? ReadPasswordForExport(ConnectionProfile profile)
@@ -160,7 +180,8 @@ public sealed class JsonConnectionRepository(string directory, ICredentialStore?
             throw new InvalidDataException("Invalid catalogue.");
     }
 
-    private void Persist(Catalogue catalogue, CredentialChange[] changes, IReadOnlyDictionary<Guid, SecureString> passwords)
+    private void Persist(Catalogue catalogue, CredentialChange[] changes, IReadOnlyDictionary<Guid, SecureString> passwords,
+        bool retireAfterCommit = false)
     {
         if (changes.Length != 0 && credentials is null) throw new CredentialSaveException();
         var data = JsonSerializer.SerializeToUtf8Bytes(catalogue, Options);
@@ -171,7 +192,8 @@ public sealed class JsonConnectionRepository(string directory, ICredentialStore?
         if (CleanupPending) throw new CredentialSaveException();
 
         // The marker contains only revision IDs, never secret material. Persist every
-        // addition before touching the vault so interrupted multi-imports can be reconciled.
+        // change before touching the vault or catalogue so interrupted imports and
+        // multi-deletions can be reconciled against the live snapshot.
         if (changes.Length != 0)
             Publish(Pending, changes.Length == 1
                 ? JsonSerializer.SerializeToUtf8Bytes(changes[0])
@@ -199,8 +221,10 @@ public sealed class JsonConnectionRepository(string directory, ICredentialStore?
             throw;
         }
 
-        // The only operation that retires an existing revision remains single-profile Save.
-        if (changes.Length == 1 && changes[0].Before is Guid old)
+        // Preserve the existing single-profile rollback semantics. A batch deletion
+        // instead commits the whole catalogue first: after retiring even one old
+        // password, rolling back all profiles would leave a partial credential state.
+        if (!retireAfterCommit && changes.Length == 1 && changes[0].Before is Guid old)
         {
             try { credentials!.DeletePassword(changes[0].ConnectionId, old); }
             catch (Exception)
@@ -219,7 +243,13 @@ public sealed class JsonConnectionRepository(string directory, ICredentialStore?
         loaded = catalogue;
         original = data;
         Recovery = null;
-        if (changes.Length != 0)
+        if (changes.Length != 0 && retireAfterCommit)
+        {
+            // A failed retirement does not undo a committed deletion. Leave the
+            // marker for the existing scoped retry path and expose CleanupPending.
+            TryCleanup(catalogue);
+        }
+        else if (changes.Length != 0)
         {
             try { File.Delete(Pending); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { CleanupPending = true; }
@@ -251,7 +281,9 @@ public sealed class JsonConnectionRepository(string directory, ICredentialStore?
                     changes.Any(c => c is null || c.ConnectionId == Guid.Empty || c.Before == Guid.Empty ||
                         c.After == Guid.Empty || c.Before == c.After) ||
                     changes.Select(c => c!.ConnectionId).Distinct().Count() != changes.Length ||
-                    (changes.Length > 1 && changes.Any(c => c!.Before is not null || c.After is null)))
+                    (changes.Length > 1 &&
+                        !changes.All(c => c!.Before is null && c.After is not null) &&
+                        !changes.All(c => c!.Before is not null && c.After is null)))
                     throw new InvalidDataException();
                 bool failed = false;
                 foreach (var item in changes)

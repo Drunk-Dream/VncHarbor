@@ -139,7 +139,7 @@ internal sealed partial class ShellViewModel : INotifyPropertyChanged
     {
         foreach (var nav in PrimaryNav) nav.RefreshLanguage();
         foreach (var tile in connections) tile.RefreshLanguage();
-        foreach (var property in new[] { nameof(Heading), nameof(CountLabel), nameof(SortLabel), nameof(EmptyTitle), nameof(EmptyHint), nameof(Notice), nameof(BatchCountLabel) })
+        foreach (var property in new[] { nameof(Heading), nameof(CountLabel), nameof(SortLabel), nameof(EmptyTitle), nameof(EmptyHint), nameof(Notice), nameof(BatchCountLabel), nameof(BatchDeleteReason) })
             Notify(property);
         // Localized ungrouped text can be searched, without changing stable data or filter identity.
         if (query.Trim().Length > 0) Refresh();
@@ -341,6 +341,7 @@ internal sealed partial class ShellViewModel : INotifyPropertyChanged
             }
         }
         tile.SetState(state);
+        if (batchIds.Contains(id)) RefreshBatchState();
         if (notice != null)
         {
             Func<string> render = () => $"{tile.Name} · {notice.Render()}";
@@ -351,11 +352,16 @@ internal sealed partial class ShellViewModel : INotifyPropertyChanged
 
     private static MainMessage CleanupWarning => new MainMessage("Main_Cleanup");
 
-    private MainMessage? Commit(Catalogue next, string? newSection = null, SecureString? replacement = null)
+    private MainMessage? Commit(Catalogue next, string? newSection = null, SecureString? replacement = null,
+        IReadOnlyCollection<Guid>? removed = null)
     {
         if (readOnly) return new MainMessage("Main_ReadOnly");
         if (next.ValidationIssue() is { } error) return MainMessage.Validation(error);
-        try { repository?.Save(next, replacement); }
+        try
+        {
+            if (removed is null) repository?.Save(next, replacement);
+            else repository?.DeleteConnections(next, removed);
+        }
         catch (CredentialSaveException ex)
         {
             diagnostics?.WriteOutcome(DiagnosticLevel.Warning, DiagnosticEvent.ConnectionWrite, DiagnosticStatus.Failed, ex);
@@ -364,7 +370,7 @@ internal sealed partial class ShellViewModel : INotifyPropertyChanged
             return repository is JsonConnectionRepository { CleanupPending: true } && !readOnly
                 ? CleanupWarning : new MainMessage(ex.ReloadRequired ? "Main_SaveUnconfirmed" : "Main_CredentialUpdateFailed");
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             diagnostics?.WriteOutcome(DiagnosticLevel.Warning, DiagnosticEvent.ConnectionWrite, DiagnosticStatus.Failed, ex);
             if (repository is JsonConnectionRepository { CleanupPending: true }) return new MainMessage("Main_SaveCleanup", CleanupWarning);

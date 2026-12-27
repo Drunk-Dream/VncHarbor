@@ -8,6 +8,9 @@ public interface IConnectionRepository
     Catalogue Load();
     // A replacement is supplied separately and is never part of the serializable snapshot.
     void Save(Catalogue catalogue, SecureString? replacement = null);
+    // Whole-snapshot deletion; stores with separate credentials can defer
+    // post-commit retirement through their existing durable cleanup mechanism.
+    void DeleteConnections(Catalogue catalogue, IReadOnlyCollection<Guid> ids) => Save(catalogue);
 }
 
 public interface ICredentialCleanup
