@@ -67,6 +67,25 @@ internal static class SmokePaths
 
     // The fixture allowlist exists only for the integration harness, not for
     // user-installed Viewer discovery or application downloads.
+    // Script-driven smoke runs wait until the supervising process has placed
+    // the manager in an owned Windows Job Object. Direct developer invocation
+    // without a supervisor is still allowed on isolated test data.
+    internal static bool WaitForJobGate()
+    {
+        string? name = Environment.GetEnvironmentVariable("VNCHARBOR_SMOKE_JOB_GATE");
+        if (string.IsNullOrEmpty(name)) return true;
+        const string prefix = @"Local\VncHarbor.SmokeJob.";
+        if (!name.StartsWith(prefix, StringComparison.Ordinal) ||
+            !Guid.TryParseExact(name[prefix.Length..], "N", out _)) return false;
+        try
+        {
+            using var gate = EventWaitHandle.OpenExisting(name);
+            return gate.WaitOne(TimeSpan.FromSeconds(15));
+        }
+        catch (Exception ex) when (ex is WaitHandleCannotBeOpenedException or UnauthorizedAccessException)
+        { return false; }
+    }
+
     internal static bool FixturesValid()
     {
         const string primary = "VNCHARBOR_TEST_VIEWER", legacy = "VNCHARBOR_TEST_LEGACY_VIEWER";

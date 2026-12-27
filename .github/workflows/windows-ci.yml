@@ -131,7 +131,7 @@ jobs:
             # CI-only pins. The application does not restrict user-installed Viewer versions.
             $viewer = Join-Path $env:RUNNER_TEMP "vncviewer64-$version.exe"
             if (Test-OfficialViewer $viewer $expected) {
-              Write-Host "Viewer fixture $version: verified cache hit (SHA256 $expected)."
+              Write-Host "Viewer fixture ${version}: verified cache hit (SHA256 $expected)."
               return $viewer
             }
             if (Test-Path -LiteralPath $viewer) {
@@ -153,7 +153,7 @@ jobs:
                   continue
                 }
                 Move-Item -LiteralPath $candidate -Destination $viewer
-                Write-Host "Viewer fixture $version: official HTTPS download verified (SHA256 $expected)."
+                Write-Host "Viewer fixture ${version}: official HTTPS download verified (SHA256 $expected)."
                 return $viewer
               }
               Write-Host "FIXTURE $kind SKIP unavailable"

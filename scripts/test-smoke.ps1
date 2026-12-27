@@ -6,6 +6,101 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+
+# This supervisor owns an unnamed Windows Job Object. Its non-inheritable
+# handle has KILL_ON_JOB_CLOSE and does not permit children to break away.
+# That also covers a child whose parent crashes before the harness can join it.
+if (-not ('VncHarborSmokeJob' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+
+public sealed class VncHarborSmokeJob : IDisposable
+{
+    [StructLayout(LayoutKind.Sequential)]
+    private struct BasicLimits
+    {
+        public long ProcessTime, JobTime;
+        public uint LimitFlags;
+        public UIntPtr MinimumWorkingSet, MaximumWorkingSet;
+        public uint ActiveProcessLimit;
+        public UIntPtr Affinity;
+        public uint PriorityClass, SchedulingClass;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct IoCounters
+    {
+        public ulong ReadOperations, WriteOperations, OtherOperations, ReadBytes, WriteBytes, OtherBytes;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ExtendedLimits
+    {
+        public BasicLimits Basic;
+        public IoCounters Io;
+        public UIntPtr ProcessMemory, JobMemory, PeakProcessMemory, PeakJobMemory;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Accounting
+    {
+        public long TotalUser, TotalKernel, PeriodUser, PeriodKernel;
+        public uint PageFaults, TotalProcesses, ActiveProcesses, TerminatedProcesses;
+    }
+
+    private readonly SafeFileHandle job;
+    public VncHarborSmokeJob()
+    {
+        job = CreateJobObjectW(IntPtr.Zero, null);
+        if (job.IsInvalid) throw new Win32Exception(Marshal.GetLastWin32Error());
+        var limits = new ExtendedLimits();
+        limits.Basic.LimitFlags = 0x2000; // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        if (!SetInformationJobObject(job, 9, ref limits, (uint)Marshal.SizeOf<ExtendedLimits>()))
+        {
+            int error = Marshal.GetLastWin32Error();
+            job.Dispose();
+            throw new Win32Exception(error);
+        }
+    }
+
+    public void Include(Process process)
+    {
+        if (!AssignProcessToJobObject(job, process.SafeHandle))
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+    }
+
+    public uint ActiveProcesses
+    {
+        get
+        {
+            if (!QueryInformationJobObject(job, 1, out Accounting result,
+                (uint)Marshal.SizeOf<Accounting>(), out _))
+                throw new Win32Exception(Marshal.GetLastWin32Error());
+            return result.ActiveProcesses;
+        }
+    }
+
+    public void Dispose() => job.Dispose();
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+    private static extern SafeFileHandle CreateJobObjectW(IntPtr attributes, string name);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool SetInformationJobObject(SafeFileHandle job, int infoClass, ref ExtendedLimits limits, uint size);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool AssignProcessToJobObject(SafeFileHandle job, SafeProcessHandle process);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool QueryInformationJobObject(SafeFileHandle job, int infoClass, out Accounting result, uint size, out uint returned);
+}
+'@
+}
+
 $ZipPath = (Resolve-Path -LiteralPath $ZipPath).Path
 $requested = $ScreenshotSelection.Trim()
 if (!$requested) { $requested = 'none' }
@@ -32,6 +127,9 @@ $rfb = $null
 $primary = $env:VNCHARBOR_TEST_VIEWER
 $legacy = $env:VNCHARBOR_TEST_LEGACY_VIEWER
 $previousPorts = $env:VNCHARBOR_TEST_RFB_PORTS
+$previousGate = $env:VNCHARBOR_SMOKE_JOB_GATE
+$job = $null
+$jobGate = $null
 $privatePaths = @($isolated.FullName,$shots,$fixtureRoot.FullName,$rfbRoot.FullName,$env:RUNNER_TEMP,
     $env:USERPROFILE,[IO.Path]::GetTempPath(),(Get-Location).Path,$primary,$legacy) |
     Where-Object { $_ } | Sort-Object -Unique | Sort-Object Length -Descending
@@ -79,6 +177,7 @@ function Copy-Fixture([string] $path, [string] $version) {
 }
 
 try {
+    $job = [VncHarborSmokeJob]::new()
     $expectedHash = (Get-Content "$ZipPath.sha256" -Raw).Split(' ')[0]
     if ((Get-FileHash -LiteralPath $ZipPath -Algorithm SHA256).Hash -ne $expectedHash) { throw 'Portable checksum mismatch.' }
     Expand-Archive -LiteralPath $ZipPath -DestinationPath $dir
@@ -109,6 +208,7 @@ try {
             Write-Host 'RFB readiness guard: wrong output filename rejected.'
         } finally { Stop-OwnedProcess $guard }
         $rfb = Start-Process dotnet -ArgumentList @(('"{0}"' -f $fixture), ('"{0}"' -f $ready)) -RedirectStandardOutput $rfbOut -RedirectStandardError $rfbErr -PassThru
+        $job.Include($rfb)
         for ($i = 0; $i -lt 100 -and !(Test-Path $ready); $i++) {
             if ($rfb.HasExited) { throw 'Loopback test peer exited before readiness.' }
             Start-Sleep -Milliseconds 100
@@ -116,7 +216,12 @@ try {
         if (!(Test-Path $ready)) { throw 'Loopback test peer did not start.' }
         $env:VNCHARBOR_TEST_RFB_PORTS = (Get-Content $ready -Raw).Trim()
     }
+    $gateName = 'Local\VncHarbor.SmokeJob.' + [Guid]::NewGuid().ToString('N')
+    $jobGate = [Threading.EventWaitHandle]::new($false,[Threading.EventResetMode]::ManualReset,$gateName)
+    $env:VNCHARBOR_SMOKE_JOB_GATE = $gateName
     $proc = Start-Process -FilePath $exe -ArgumentList $arguments -WorkingDirectory $dir -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru
+    $job.Include($proc)
+    $null = $jobGate.Set()
     if (!$proc.WaitForExit(240000)) {
         # The finally block preserves and prints sanitized logs before removing
         # the temp workspace and stops only our owned process tree.
@@ -184,6 +289,11 @@ try {
             $summary += '| Legacy official Viewer 1.13.1 | PASS | — |'
         }
     }
+    # Normal smoke completion must not leave any descendant alive. The job
+    # will still terminate residual members on exceptional completion.
+    for ($i = 0; $i -lt 20 -and $job.ActiveProcesses -ne 0; $i++) { Start-Sleep -Milliseconds 100 }
+    if ($job.ActiveProcesses -ne 0) { throw 'Owned test process group still contains a descendant after completion.' }
+    Write-Host 'Owned smoke process group: no remaining descendants.'
     $previewStorage = Select-String -LiteralPath $stdout -SimpleMatch 'Preview smoke: storage and window-identity checks passed.' -Quiet
     $previewCaptured = Select-String -LiteralPath $stdout -SimpleMatch 'Preview smoke: WGC synthetic HWND captured.' -Quiet
     $previewUnavailable = Select-String -LiteralPath $stdout -SimpleMatch 'Preview smoke: WGC unavailable in this desktop environment.' -Quiet
@@ -242,6 +352,8 @@ try {
         try { Stop-OwnedProcess $proc }
         finally { Stop-OwnedProcess $rfb }
     } finally {
+        if ($job) { $job.Dispose() }
+        if ($jobGate) { $jobGate.Dispose() }
         Write-SanitizedOutput 'manager stdout' $stdout
         Write-SanitizedOutput 'manager stderr' $stderr
         Write-SanitizedOutput 'RFB peer stdout' $rfbOut
@@ -249,6 +361,7 @@ try {
         $env:VNCHARBOR_TEST_VIEWER = $primary
         $env:VNCHARBOR_TEST_LEGACY_VIEWER = $legacy
         $env:VNCHARBOR_TEST_RFB_PORTS = $previousPorts
+        $env:VNCHARBOR_SMOKE_JOB_GATE = $previousGate
         foreach ($folder in @($shotsRoot,$fixtureRoot,$rfbRoot,$isolated)) {
             if ($folder -and $folder.Exists) { $folder.Delete($true) }
         }

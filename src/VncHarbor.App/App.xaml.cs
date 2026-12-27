@@ -39,7 +39,7 @@ public partial class App : Application
         SmokeScreenshots? screenshots = null;
         if (smokeTest)
         {
-            if (!SmokePaths.TryScreenshotOptions(e.Args, out screenshot, out directory, out selection) ||
+            if (!SmokePaths.WaitForJobGate() || !SmokePaths.TryScreenshotOptions(e.Args, out screenshot, out directory, out selection) ||
                 !SmokePaths.FixturesValid())
             { RejectSmoke(); return; }
             try { screenshots = new SmokeScreenshots(directory, selection); }
