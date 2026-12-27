@@ -35,14 +35,14 @@
 
     <Grid x:Name="Workspace" Grid.Column="1" Margin="{StaticResource PageInset}">
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-      <Grid x:Name="Header" Margin="0,0,0,18"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+      <Grid x:Name="Header" Margin="0,0,0,18"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
         <Grid.ColumnDefinitions><ColumnDefinition x:Name="TitleLane" Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
         <DockPanel x:Name="SectionHeading" VerticalAlignment="Center" Margin="0,0,14,0" LastChildFill="True" MaxWidth="245">
           <TextBlock DockPanel.Dock="Right" Text="{Binding CountLabel}" VerticalAlignment="Center" Margin="8,3,0,0" Foreground="{DynamicResource MutedText}"/>
           <TextBlock x:Name="SectionTitle" Text="{Binding Heading}" ToolTip="{Binding Heading}" AutomationProperties.Name="{Binding Heading}" Style="{StaticResource Title}"/>
         </DockPanel>
         <Grid Grid.Column="1" x:Name="Commands"><Grid.ColumnDefinitions>
-          <ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
+          <ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
         </Grid.ColumnDefinitions>
           <Grid x:Name="SearchLane">
           <Border x:Name="SearchFrame" Height="{StaticResource ControlHeight}" Width="290" MaxWidth="{Binding ActualWidth, ElementName=SearchLane}" HorizontalAlignment="Right" Background="{DynamicResource Surface}"
@@ -85,17 +85,39 @@
               </Style></Button.Style><Path Style="{StaticResource LineIcon}" Data="{StaticResource ListIcon}" />
             </Button></StackPanel>
           </Border>
-          <Button x:Name="NewButton" Grid.Column="3" Margin="9,0,0,0" Style="{StaticResource PrimaryButton}" Click="NewConnection"
+          <Button x:Name="NewButton" Grid.Column="3" Margin="9,0,0,0" Click="NewConnection"
                   AutomationProperties.Name="{loc:Text Main_NewConnection}" ToolTip="{loc:Text Main_NewConnection}">
+            <Button.Style><Style TargetType="Button" BasedOn="{StaticResource PrimaryButton}">
+              <Style.Triggers><DataTrigger Binding="{Binding IsBatchMode}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers>
+            </Style></Button.Style>
             <StackPanel Orientation="Horizontal"><Path x:Name="NewButtonIcon" Style="{StaticResource LineIcon}" Data="{StaticResource AddIcon}" Width="13" Height="13" Stroke="{DynamicResource OnAccent}"/>
               <TextBlock x:Name="NewButtonLabel" Text="{loc:Text Main_New}" VerticalAlignment="Center" Margin="6,0,0,0"/>
             </StackPanel>
           </Button>
-          <Button x:Name="AppearanceButton" Grid.Column="4" Margin="4,0,0,0" Style="{StaticResource IconButton}" ToolTip="{loc:Text Main_Settings}"
+          <Button x:Name="MoreButton" Grid.Column="4" Margin="4,0,0,0" Style="{StaticResource IconButton}" Click="ShowMenu"
+                  AutomationProperties.Name="{loc:Text Main_More}" ToolTip="{loc:Text Main_More}">
+            <Button.ContextMenu><ContextMenu Style="{StaticResource ConnectionMenuSurface}" Opened="RefreshExchangeMenu">
+              <MenuItem x:Name="ImportConnectionsItem" Header="{loc:Text Main_ImportConnections}" Tag="ImportConnections" Click="ImportConnections"><MenuItem.Icon><Path Style="{StaticResource LineIcon}" Data="{StaticResource ImportIcon}"/></MenuItem.Icon></MenuItem>
+              <MenuItem x:Name="ExportAllItem" Header="{loc:Text Main_ExportAll}" Tag="ExportAll" Click="ExportAll"><MenuItem.Icon><Path Style="{StaticResource LineIcon}" Data="{StaticResource ExportIcon}"/></MenuItem.Icon></MenuItem>
+              <Separator Style="{StaticResource ConnectionMenuSeparator}"/>
+              <MenuItem x:Name="SelectConnectionsItem" Header="{loc:Text Main_SelectConnections}" Tag="SelectConnections" Click="SelectConnections"><MenuItem.Icon><Path Style="{StaticResource LineIcon}" Data="{StaticResource SelectIcon}"/></MenuItem.Icon></MenuItem>
+            </ContextMenu></Button.ContextMenu><Path Style="{StaticResource LineIcon}" Data="{StaticResource MoreIcon}"/>
+          </Button>
+          <Button x:Name="AppearanceButton" Grid.Column="5" Margin="4,0,0,0" Style="{StaticResource IconButton}" ToolTip="{loc:Text Main_Settings}"
                   AutomationProperties.Name="{loc:Text Main_Settings}" Click="ConfigureSettings">
             <Path Style="{StaticResource LineIcon}" Data="{StaticResource SettingsIcon}" />
           </Button>
         </Grid>
+        <DockPanel x:Name="BatchBar" Grid.Row="2" Grid.ColumnSpan="2" Margin="0,10,0,0" LastChildFill="True"
+                   Visibility="{Binding IsBatchMode,Converter={StaticResource BoolToVisibility}}">
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+            <Button x:Name="BatchSelectAllButton" Content="{loc:Text Main_BatchSelectAll}" Style="{StaticResource CommandButton}" Click="SelectAllBatch" IsEnabled="{Binding HasItems}"/>
+            <Button x:Name="BatchClearButton" Content="{loc:Text Main_BatchClear}" Style="{StaticResource CommandButton}" Margin="3,0,0,0" Click="ClearBatch" IsEnabled="{Binding HasBatchSelection}"/>
+            <Button x:Name="BatchExportButton" Content="{loc:Text Main_BatchExport}" Style="{StaticResource PrimaryButton}" Margin="8,0,0,0" Click="ExportBatch" IsEnabled="{Binding CanExportBatch}"/>
+            <Button x:Name="BatchExitButton" Style="{StaticResource IconButton}" Margin="4,0,0,0" Click="ExitBatch" ToolTip="{loc:Text Main_BatchExit}" AutomationProperties.Name="{loc:Text Main_BatchExit}"><Path Style="{StaticResource LineIcon}" Data="{StaticResource CloseIcon}" Width="14" Height="14"/></Button>
+          </StackPanel>
+          <TextBlock Text="{Binding BatchCountLabel}" VerticalAlignment="Center" FontWeight="SemiBold" Margin="0,0,8,0" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite"/>
+        </DockPanel>
       </Grid>
       <Grid Grid.Row="1">
         <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
@@ -105,11 +127,12 @@
             <TextBlock DockPanel.Dock="Right" Text="{loc:Text Main_Window}" Width="75" Style="{StaticResource Caption}"/>
             <TextBlock x:Name="LastColumnHeader" DockPanel.Dock="Right" Text="{loc:Text Main_LastUsed}" Width="92" Style="{StaticResource Caption}"/>
             <TextBlock x:Name="GroupColumnHeader" DockPanel.Dock="Right" Text="{loc:Text Main_Group}" Width="112" Style="{StaticResource Caption}"/>
+            <Border DockPanel.Dock="Left" Width="28" Visibility="{Binding IsBatchMode,Converter={StaticResource BoolToVisibility}}"/>
             <TextBlock Text="{loc:Text Main_Connection}" Style="{StaticResource Caption}"/>
           </DockPanel>
           <ListBox Grid.Row="1" x:Name="ConnectionList" Style="{StaticResource Catalogue}" ItemsSource="{Binding Items}"
                    SelectedItem="{Binding Selected, Mode=TwoWay}" AutomationProperties.Name="{loc:Text Main_Connections}" ContextMenuOpening="BeforeConnectionMenu" SelectionChanged="ConnectionSelectionChanged" ScrollViewer.ScrollChanged="OnListScrollChanged"
-                   PreviewMouseRightButtonDown="SelectUnderPointer" MouseDoubleClick="OpenRow" PreviewKeyDown="RowKey">
+                   PreviewMouseLeftButtonDown="SelectBatchUnderPointer" PreviewMouseRightButtonDown="SelectUnderPointer" MouseDoubleClick="OpenRow" PreviewKeyDown="RowKey">
             <ListBox.ContextMenu>
               <ContextMenu x:Name="ConnectionMenu" Style="{StaticResource ConnectionMenuSurface}"
                            Opened="ConnectionMenuOpened" Closed="ConnectionMenuClosed">

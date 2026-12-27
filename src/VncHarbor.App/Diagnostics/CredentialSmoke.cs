@@ -91,5 +91,6 @@ internal static class CredentialSmoke
             if (failed) throw new InvalidOperationException("Synthetic credential cleanup failed.");
         }
         Console.WriteLine("Windows Credential Manager isolation, Unicode round trip, replacement, clear, deletion, JSON and backup checks passed.");
+        ConnectionExchangeSmoke.Run();
     }
 }

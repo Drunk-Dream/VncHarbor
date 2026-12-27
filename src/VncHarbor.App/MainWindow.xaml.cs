@@ -46,7 +46,7 @@ public partial class MainWindow : Window
         const double minimumHeading = 100;
         const double headingGap = 14;
         // Sort, segmented view, primary action and appearance, including inter-control margins.
-        var fixedCommands = compact ? 199d : 244d;
+        var fixedCommands = compact ? 239d : 284d;
         var wrap = available < minimumHeading + headingGap + minimumSearch + fixedCommands;
 
         TitleLane.Width = wrap ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
@@ -95,7 +95,13 @@ public partial class MainWindow : Window
         }
         else if (e.Key == Key.Escape && Model is { } model)
         {
-            if (model.HasNotice) model.DismissNotice.Execute(null);
+            if (model.IsBatchMode)
+            {
+                bool wasToolbar = BatchBar.IsKeyboardFocusWithin;
+                model.ExitBatch();
+                if (wasToolbar) MoreButton.Focus();
+            }
+            else if (model.HasNotice) model.DismissNotice.Execute(null);
             else if (model.SearchTerm.Length > 0) model.SearchTerm = "";
             else return;
             e.Handled = true;
@@ -127,6 +133,37 @@ public partial class MainWindow : Window
             item.IsChecked = Equals(item.Tag, vm.Sort);
     }
     private void ChooseSort(object sender, RoutedEventArgs e) => Model?.SetSort.Execute(((MenuItem)sender).Tag);
+
+    internal bool SelectBatchRow(ConnectionTile tile, ModifierKeys modifiers)
+    {
+        if (Model is not { } model) return false;
+        bool control = modifiers.HasFlag(ModifierKeys.Control), shift = modifiers.HasFlag(ModifierKeys.Shift);
+        if (!model.IsBatchMode && !control && !shift) return false;
+        if (!model.IsBatchMode && control && !shift && model.Selected is { } prior && prior.Profile.Id != tile.Profile.Id)
+            model.ToggleBatch(prior.Profile.Id);
+        if (shift) model.SelectBatchRange(tile.Profile.Id, control);
+        else model.ToggleBatch(tile.Profile.Id);
+        return true;
+    }
+
+    private void SelectBatchUnderPointer(object sender, MouseButtonEventArgs e)
+    {
+        if (e.OriginalSource is not DependencyObject hit || ItemsControl.ContainerFromElement(ConnectionList, hit) is not ListBoxItem { DataContext: ConnectionTile tile } row) return;
+        // The discoverable checkbox owns its click/automation command. Ordinary
+        // rows keep the single focused target independent from checked IDs.
+        for (DependencyObject? element = hit; element is not null && !ReferenceEquals(element, row); )
+        {
+            if (element is CheckBox) return;
+            element = element is System.Windows.Media.Visual or System.Windows.Media.Media3D.Visual3D
+                ? System.Windows.Media.VisualTreeHelper.GetParent(element)
+                : (element as FrameworkContentElement)?.Parent;
+        }
+        if (e.ClickCount > 1 && Model?.IsBatchMode == true) { e.Handled = true; return; }
+        if (!SelectBatchRow(tile, Keyboard.Modifiers)) return;
+        row.IsSelected = true;
+        row.Focus();
+        e.Handled = true;
+    }
 
     private void SelectUnderPointer(object sender, MouseButtonEventArgs e)
     {
@@ -280,7 +317,7 @@ public partial class MainWindow : Window
 
     private async void OpenRow(object sender, MouseButtonEventArgs e)
     {
-        if (e.ChangedButton == MouseButton.Left && Model is { } model && e.OriginalSource is DependencyObject hit &&
+        if (e.ChangedButton == MouseButton.Left && Model is { IsBatchMode: false } model && e.OriginalSource is DependencyObject hit &&
             ItemsControl.ContainerFromElement(ConnectionList, hit) is ListBoxItem { DataContext: ConnectionTile tile })
             await model.OpenAsync(tile.Profile);
     }
@@ -298,6 +335,19 @@ public partial class MainWindow : Window
 
     private void RowKey(object sender, KeyEventArgs e)
     {
+        if (Model is { IsBatchMode: true } batch)
+        {
+            if (e.Key == Key.A && Keyboard.Modifiers == ModifierKeys.Control) { batch.SelectAllBatch(); e.Handled = true; return; }
+            if (e.Key == Key.Space && Keyboard.Modifiers == ModifierKeys.None)
+            {
+                var row = e.OriginalSource is DependencyObject origin
+                    ? ItemsControl.ContainerFromElement(ConnectionList, origin) as ListBoxItem : null;
+                if (row?.DataContext is ConnectionTile focused)
+                { batch.ToggleBatch(focused.Profile.Id); e.Handled = true; return; }
+                if (ReferenceEquals(Keyboard.FocusedElement, ConnectionList) && batch.Selected is { } selectedRow)
+                { batch.ToggleBatch(selectedRow.Profile.Id); e.Handled = true; return; }
+            }
+        }
         if (Keyboard.Modifiers != ModifierKeys.None || Model?.Selected is null) return;
         switch (e.Key)
         {

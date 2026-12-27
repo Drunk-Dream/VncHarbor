@@ -12,7 +12,7 @@ using System.Windows.Input;
 
 namespace VncHarbor.App;
 
-internal sealed class ShellViewModel : INotifyPropertyChanged
+internal sealed partial class ShellViewModel : INotifyPropertyChanged
 {
     public const string All = Catalogue.All, Favorites = Catalogue.Favorites;
     public const string CardMode = "Cards", ListMode = "List";
@@ -139,7 +139,7 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
     {
         foreach (var nav in PrimaryNav) nav.RefreshLanguage();
         foreach (var tile in connections) tile.RefreshLanguage();
-        foreach (var property in new[] { nameof(Heading), nameof(CountLabel), nameof(SortLabel), nameof(EmptyTitle), nameof(EmptyHint), nameof(Notice) })
+        foreach (var property in new[] { nameof(Heading), nameof(CountLabel), nameof(SortLabel), nameof(EmptyTitle), nameof(EmptyHint), nameof(Notice), nameof(BatchCountLabel) })
             Notify(property);
         // Localized ungrouped text can be searched, without changing stable data or filter identity.
         if (query.Trim().Length > 0) Refresh();
@@ -360,6 +360,7 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
         {
             diagnostics?.WriteOutcome(DiagnosticLevel.Warning, DiagnosticEvent.ConnectionWrite, DiagnosticStatus.Failed, ex);
             readOnly = ex.ReloadRequired;
+            RefreshBatchState();
             return repository is JsonConnectionRepository { CleanupPending: true } && !readOnly
                 ? CleanupWarning : new MainMessage(ex.ReloadRequired ? "Main_SaveUnconfirmed" : "Main_CredentialUpdateFailed");
         }
@@ -388,6 +389,7 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
             var image = artwork.GetValueOrDefault(c.Id);
             var tile = new ConnectionTile(c, c.GroupId is Guid id ? groups[id] : Catalogue.Ungrouped,
                 image?.Art ?? -1, image?.IsOpen ?? false);
+            tile.BatchSelectionRequested = checkedValue => SetBatchChecked(c.Id, checkedValue);
             if (viewer != null) tile.SetState(viewer.State(c.Id));
             if (previewStore is not null) ApplyPreview(tile,LoadPreview(c));
             return tile;
@@ -409,6 +411,7 @@ internal sealed class ShellViewModel : INotifyPropertyChanged
         items = new ObservableCollection<ConnectionTile>(sort == NameSort
             ? filtered.OrderBy(r => r.Name, StringComparer.OrdinalIgnoreCase)
             : filtered.OrderByDescending(r => r.Profile.LastConnected).ThenBy(r => r.Name, StringComparer.OrdinalIgnoreCase));
+        ReconcileBatchSelection();
         RefreshNavigation(term.Length == 0);
         foreach (var p in new[] { nameof(ActiveSection), nameof(Heading), nameof(CountLabel), nameof(Items), nameof(IsEmpty), nameof(HasItems), nameof(EmptyTitle), nameof(EmptyHint) }) Notify(p);
         Selected = Items.FirstOrDefault(r => r.Profile.Id == selectedId);
@@ -491,6 +494,15 @@ internal sealed class ConnectionTile(ConnectionProfile initial, string group, in
     public ViewerState Session { get; private set; } = initiallyOpen ? ViewerState.Open : ViewerState.Closed;
     public string State => Loc.Get(Session switch { ViewerState.Open => "Main_Open", ViewerState.Starting => "Main_Starting", _ => "Main_Closed" });
     public bool IsOpen => Session == ViewerState.Open;
+    private bool isInBatch;
+    internal Action<bool>? BatchSelectionRequested { get; set; }
+    public bool IsInBatch { get => isInBatch; set => BatchSelectionRequested?.Invoke(value); }
+    internal void SetBatchSelected(bool value)
+    {
+        if (isInBatch == value) return;
+        isInBatch = value;
+        PropertyChanged?.Invoke(this, new(nameof(IsInBatch)));
+    }
     public event PropertyChangedEventHandler? PropertyChanged;
     public void SetState(ViewerState state)
     {
