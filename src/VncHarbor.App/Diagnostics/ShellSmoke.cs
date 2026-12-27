@@ -205,6 +205,8 @@ internal static class ShellSmoke
         Require(model.Items.Select(t => t.Profile).SequenceEqual(beforeLanguage), "Switching back changed stored catalogue data.");
         model.Preferences.Save(model.Preferences.Current with { Language = LanguagePreference.System }); Sync();
         Loc.Apply(LanguagePreference.English); Sync();
+        BatchSelectionSmoke.Run(window, model, screenshots);
+        ExchangeDialogSmoke.Run(window, screenshots);
         CheckEditors(window, model, screenshots);
         CredentialSmoke.Run();
         model.Preferences.SetTheme(ShellViewModel.SystemTheme); Sync();
@@ -630,7 +632,7 @@ internal static class ShellSmoke
         var add=Bounds(window.NewButton);
         var settings=Bounds(window.AppearanceButton);
         var header=Bounds(window.Header);
-        var secondaries=new FrameworkElement[]{window.SearchFrame,window.SortButton,window.CardsButton,window.ListButton,window.AppearanceButton};
+        var secondaries=new FrameworkElement[]{window.SearchFrame,window.SortButton,window.CardsButton,window.ListButton,window.MoreButton,window.AppearanceButton};
         var controls=secondaries.Append(window.SectionHeading).Append(window.NewButton).ToArray();
         for (int i = 0; i < controls.Length; ++i)
         {

@@ -107,32 +107,81 @@ public sealed class JsonConnectionRepository(string directory, ICredentialStore?
 
     public void Save(Catalogue catalogue, SecureString? replacement = null)
     {
+        EnsureValid(catalogue);
+        var changes = CredentialChange.Find(loaded!, catalogue);
+        if (changes.Length > 1) throw new InvalidDataException("Edit one saved password at a time.");
+        var change = changes.SingleOrDefault();
+        if (change?.After.HasValue != true ? replacement is not null : replacement is null || replacement.Length == 0)
+            throw new InvalidDataException("A new credential reference requires a new password.");
+        var passwords = new Dictionary<Guid, SecureString>();
+        if (replacement is not null) passwords.Add(change!.ConnectionId, replacement);
+        Persist(catalogue, changes, passwords);
+    }
+
+    /// <summary>Add profiles in one atomic catalogue commit. Existing groups, profiles
+    /// and credential revisions must remain identical; the caller retains all secrets.</summary>
+    public void Import(Catalogue catalogue, IReadOnlyDictionary<Guid, SecureString> newPasswords)
+    {
+        EnsureValid(catalogue);
+        var old = loaded!;
+        var profiles = catalogue.Connections.ToDictionary(c => c.Id);
+        var groups = catalogue.Groups.ToDictionary(g => g.Id);
+        if (old.Connections.Any(c => !profiles.TryGetValue(c.Id, out var value) || value != c) ||
+            old.Groups.Any(g => !groups.TryGetValue(g.Id, out var value) || value != g))
+            throw new InvalidDataException("Import cannot change existing catalogue entries.");
+        var previousIds = old.Connections.Select(c => c.Id).ToHashSet();
+        var added = catalogue.Connections.Where(c => !previousIds.Contains(c.Id)).ToArray();
+        if (added.Length == 0 || added.Any(c => c.LastConnected is not null || c.ThumbnailTime is not null))
+            throw new InvalidDataException("Import requires new profiles without local history.");
+        var changes = CredentialChange.Find(old, catalogue);
+        if (changes.Any(c => c.Before is not null || c.After is null) ||
+            !changes.Select(c => c.ConnectionId).ToHashSet().SetEquals(newPasswords.Keys) ||
+            newPasswords.Values.Any(p => p is null || p.Length == 0))
+            throw new InvalidDataException("Import requires a password for each new credential reference.");
+        var revisions = old.Connections.Where(c => c.CredentialId.HasValue)
+            .Select(c => c.CredentialId!.Value).ToHashSet();
+        if (changes.Any(c => !revisions.Add(c.After!.Value)))
+            throw new InvalidDataException("Import credential revisions must be fresh.");
+        Persist(catalogue, changes, newPasswords);
+    }
+
+    /// <summary>Only call for an explicit password-enabled export. The returned secret
+    /// is owned and disposed by the exchange codec.</summary>
+    public SecureString? ReadPasswordForExport(ConnectionProfile profile)
+    {
+        if (loaded is null || !loaded.Connections.Contains(profile) || !profile.RememberPassword) return null;
+        return credentials?.ReadPassword(profile);
+    }
+
+    private void EnsureValid(Catalogue catalogue)
+    {
         if (loaded is null) throw new InvalidOperationException("Load the catalogue before saving.");
         if (catalogue.Version != Catalogue.Empty.Version || catalogue.ValidationIssue() is not null)
             throw new InvalidDataException("Invalid catalogue.");
+    }
 
-        var change = CredentialChange.Find(loaded, catalogue);
-        if (change?.After.HasValue != true ? replacement is not null : replacement is null || replacement.Length == 0)
-            throw new InvalidDataException("A new credential reference requires a new password.");
-        if (change is not null && credentials is null) throw new CredentialSaveException();
-
+    private void Persist(Catalogue catalogue, CredentialChange[] changes, IReadOnlyDictionary<Guid, SecureString> passwords)
+    {
+        if (changes.Length != 0 && credentials is null) throw new CredentialSaveException();
         var data = JsonSerializer.SerializeToUtf8Bytes(catalogue, Options);
         Directory.CreateDirectory(directory);
         using var lease = Lock();
         CheckUnchanged();
-        TryCleanup(loaded);
+        TryCleanup(loaded!);
         if (CleanupPending) throw new CredentialSaveException();
 
-        // Only one in-flight change under the existing writer lock. Persist both IDs
-        // before touching the vault so a crash on either side of Replace is retryable.
-        if (change is not null)
-            Publish(Pending, JsonSerializer.SerializeToUtf8Bytes(change), exists: false);
+        // The marker contains only revision IDs, never secret material. Persist every
+        // addition before touching the vault so interrupted multi-imports can be reconciled.
+        if (changes.Length != 0)
+            Publish(Pending, changes.Length == 1
+                ? JsonSerializer.SerializeToUtf8Bytes(changes[0])
+                : JsonSerializer.SerializeToUtf8Bytes(changes), exists: false);
 
         try
         {
-            if (replacement is not null)
+            foreach (var (id, replacement) in passwords)
             {
-                var profile = catalogue.Connections.Single(c => c.Id == change!.ConnectionId);
+                var profile = catalogue.Connections.Single(c => c.Id == id);
                 try { credentials!.SavePassword(profile, replacement); }
                 catch (Exception) { throw new CredentialSaveException(); }
             }
@@ -141,31 +190,28 @@ public sealed class JsonConnectionRepository(string directory, ICredentialStore?
         }
         catch
         {
-            // A failed publish normally leaves the old primary intact. Never discard a
-            // staged revision if the file system cannot confirm which revision is live.
-            if (change is not null)
+            if (changes.Length != 0)
             {
                 try { CheckUnchanged(); }
                 catch (Exception) { loaded = null; throw new CredentialSaveException(reload: true); }
-                TryCleanup(loaded);
+                TryCleanup(loaded!);
             }
             throw;
         }
 
-        if (change?.Before is Guid old)
+        // The only operation that retires an existing revision remains single-profile Save.
+        if (changes.Length == 1 && changes[0].Before is Guid old)
         {
-            try { credentials!.DeletePassword(change.ConnectionId, old); }
+            try { credentials!.DeletePassword(changes[0].ConnectionId, old); }
             catch (Exception)
             {
-                // Delete failed. Restore the prior primary, then discard the staged
-                // password. On double failure leave the marker and let reload decide.
                 try
                 {
                     if (original is null) File.Delete(path);
                     else Publish(path, original, exists: true);
                 }
                 catch (Exception) { loaded = null; throw new CredentialSaveException(reload: true); }
-                TryCleanup(loaded);
+                TryCleanup(loaded!);
                 throw new CredentialSaveException();
             }
         }
@@ -173,7 +219,7 @@ public sealed class JsonConnectionRepository(string directory, ICredentialStore?
         loaded = catalogue;
         original = data;
         Recovery = null;
-        if (change is not null)
+        if (changes.Length != 0)
         {
             try { File.Delete(Pending); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { CleanupPending = true; }
@@ -197,13 +243,27 @@ public sealed class JsonConnectionRepository(string directory, ICredentialStore?
             var bytes = Read(Pending);
             if (bytes is not null)
             {
-                var change = JsonSerializer.Deserialize<CredentialChange>(bytes, Options);
-                if (credentials is null || change is null || change.ConnectionId == Guid.Empty ||
-                    change.Before == Guid.Empty || change.After == Guid.Empty || change.Before == change.After)
+                using var marker = JsonDocument.Parse(bytes);
+                CredentialChange?[]? changes = marker.RootElement.ValueKind == JsonValueKind.Array
+                    ? marker.RootElement.Deserialize<CredentialChange?[]>(Options)
+                    : [marker.RootElement.Deserialize<CredentialChange>(Options)];
+                if (credentials is null || changes is null || changes.Length == 0 ||
+                    changes.Any(c => c is null || c.ConnectionId == Guid.Empty || c.Before == Guid.Empty ||
+                        c.After == Guid.Empty || c.Before == c.After) ||
+                    changes.Select(c => c!.ConnectionId).Distinct().Count() != changes.Length ||
+                    (changes.Length > 1 && changes.Any(c => c!.Before is not null || c.After is null)))
                     throw new InvalidDataException();
-                var live = current.Connections.SingleOrDefault(c => c.Id == change.ConnectionId)?.CredentialId;
-                if (change.Before is Guid old && live != old) credentials.DeletePassword(change.ConnectionId, old);
-                if (change.After is Guid staged && live != staged) credentials.DeletePassword(change.ConnectionId, staged);
+                bool failed = false;
+                foreach (var item in changes)
+                {
+                    var change = item!;
+                    var live = current.Connections.SingleOrDefault(c => c.Id == change.ConnectionId)?.CredentialId;
+                    if (change.Before is Guid old && live != old)
+                        try { credentials.DeletePassword(change.ConnectionId, old); } catch (Exception) { failed = true; }
+                    if (change.After is Guid staged && live != staged)
+                        try { credentials.DeletePassword(change.ConnectionId, staged); } catch (Exception) { failed = true; }
+                }
+                if (failed) throw new IOException("Credential cleanup pending.");
                 File.Delete(Pending);
             }
             CleanupPending = false;
@@ -235,11 +295,11 @@ public sealed class JsonConnectionRepository(string directory, ICredentialStore?
 
     private sealed record CredentialChange(Guid ConnectionId, Guid? Before, Guid? After)
     {
-        public static CredentialChange? Find(Catalogue current, Catalogue next)
+        public static CredentialChange[] Find(Catalogue current, Catalogue next)
         {
             var previous = current.Connections.ToDictionary(c => c.Id);
             var updated = next.Connections.ToDictionary(c => c.Id);
-            CredentialChange? change = null;
+            var changes = new List<CredentialChange>();
             foreach (var id in previous.Keys.Union(updated.Keys))
             {
                 var before = previous.GetValueOrDefault(id);
@@ -250,10 +310,9 @@ public sealed class JsonConnectionRepository(string directory, ICredentialStore?
                         throw new InvalidDataException("A changed address or account requires a new password or removal.");
                     continue;
                 }
-                if (change is not null) throw new InvalidDataException("Edit one saved password at a time.");
-                change = new(id, before?.CredentialId, after?.CredentialId);
+                changes.Add(new(id, before?.CredentialId, after?.CredentialId));
             }
-            return change;
+            return changes.ToArray();
         }
     }
 }

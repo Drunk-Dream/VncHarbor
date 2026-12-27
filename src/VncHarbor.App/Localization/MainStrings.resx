@@ -146,4 +146,28 @@
   <data name="Main_AutomaticUnavailable" xml:space="preserve"><value>Automatic sign-in is unavailable with this Viewer or security configuration. Enter the credentials in TigerVNC.</value></data>
   <data name="Main_PrefsWarning" xml:space="preserve"><value>Application settings could not be read. System theme, system language and direct exit are in use until a preference is successfully changed.</value></data>
   <data name="Main_CopyName" xml:space="preserve"><value>{0} (copy)</value></data>
+  <data name="Main_More" xml:space="preserve"><value>More connection actions</value></data>
+  <data name="Main_ImportConnections" xml:space="preserve"><value>Import connections…</value></data>
+  <data name="Main_ExportAll" xml:space="preserve"><value>Export all…</value></data>
+  <data name="Main_SelectConnections" xml:space="preserve"><value>Select connections</value></data>
+  <data name="Main_BatchCount" xml:space="preserve"><value>{0} selected</value></data>
+  <data name="Main_BatchSelectAll" xml:space="preserve"><value>Select all</value></data>
+  <data name="Main_BatchClear" xml:space="preserve"><value>Clear</value></data>
+  <data name="Main_BatchExport" xml:space="preserve"><value>Export…</value></data>
+  <data name="Main_BatchExit" xml:space="preserve"><value>Exit selection</value></data>
+  <data name="Main_ExportFile" xml:space="preserve"><value>Export connections</value></data>
+  <data name="Main_ImportFile" xml:space="preserve"><value>Import connections</value></data>
+  <data name="Main_ExchangeFilter" xml:space="preserve"><value>VncHarbor exchange (*.json)|*.json</value></data>
+  <data name="Main_ExportComplete" xml:space="preserve"><value>Exported {0} connections.</value></data>
+  <data name="Main_ExportPasswordUnavailable" xml:space="preserve"><value>A saved password could not be read. Nothing was exported.</value></data>
+  <data name="Main_ExportInvalid" xml:space="preserve"><value>The selected connections cannot be exported in the current format.</value></data>
+  <data name="Main_ExportFailed" xml:space="preserve"><value>Could not write the export. Check the destination and try again.</value></data>
+  <data name="Main_ImportAuthenticationFailed" xml:space="preserve"><value>Incorrect passphrase or damaged encrypted file. Nothing changed.</value></data>
+  <data name="Main_ImportInvalidFile" xml:space="preserve"><value>Invalid or unsupported connection file. Nothing changed.</value></data>
+  <data name="Main_ImportReadFailed" xml:space="preserve"><value>Could not read the connection file. Check the file and try again.</value></data>
+  <data name="Main_ImportComplete" xml:space="preserve"><value>Imported {0} connections.</value></data>
+  <data name="Main_ImportNone" xml:space="preserve"><value>No connections imported.</value></data>
+  <data name="Main_ImportStale" xml:space="preserve"><value>Connections changed during import. Start the import again.</value></data>
+  <data name="Main_ImportInvalidNames" xml:space="preserve"><value>Choose unique, valid connection names or skip conflicts.</value></data>
+  <data name="Main_ImportUnavailable" xml:space="preserve"><value>Import is not available while the connection catalogue is read-only.</value></data>
 </root>

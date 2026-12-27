@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
+  <data name="Exchange_ExportTitle" xml:space="preserve"><value>Export connections</value></data>
+  <data name="Exchange_ImportPasswordTitle" xml:space="preserve"><value>Unlock encrypted file</value></data>
+  <data name="Exchange_ExportPlainWarning" xml:space="preserve"><value>A standard export includes connection names, addresses, and settings. Keep the file private.</value></data>
+  <data name="Exchange_IncludePasswords" xml:space="preserve"><value>Include saved passwords</value></data>
+  <data name="Exchange_EncryptedHint" xml:space="preserve"><value>Encrypts the entire file. Choose a separate passphrase (at least 8 characters); it is required for future imports.</value></data>
+  <data name="Exchange_ImportPasswordHint" xml:space="preserve"><value>Enter the passphrase chosen when this file was exported.</value></data>
+  <data name="Exchange_Passphrase" xml:space="preserve"><value>Passphrase</value></data>
+  <data name="Exchange_ConfirmPassphrase" xml:space="preserve"><value>Confirm passphrase</value></data>
+  <data name="Exchange_PassphraseMismatch" xml:space="preserve"><value>The passphrases do not match.</value></data>
+  <data name="Exchange_PassphraseTooShort" xml:space="preserve"><value>Use at least 8 characters.</value></data>
+  <data name="Exchange_Export" xml:space="preserve"><value>Export</value></data>
+  <data name="Exchange_Unlock" xml:space="preserve"><value>Unlock</value></data>
+  <data name="Exchange_ConflictsTitle" xml:space="preserve"><value>Resolve name conflicts</value></data>
+  <data name="Exchange_ConflictsHint" xml:space="preserve"><value>Only connections with conflicting names are shown. Use a unique name or skip each connection. Existing connections will not be overwritten.</value></data>
+  <data name="Exchange_OriginalName" xml:space="preserve"><value>Original name</value></data>
+  <data name="Exchange_NewName" xml:space="preserve"><value>Import as</value></data>
+  <data name="Exchange_Skip" xml:space="preserve"><value>Skip</value></data>
+  <data name="Exchange_InvalidConflictNames" xml:space="preserve"><value>Enter unique, nonempty names for the connections being imported.</value></data>
+  <data name="Exchange_Import" xml:space="preserve"><value>Import</value></data>
+</root>

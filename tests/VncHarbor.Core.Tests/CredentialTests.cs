@@ -141,6 +141,59 @@ public sealed class CredentialTests : IDisposable
         Assert.False(vault.Has(first) || File.Exists(Marker));
     }
 
+    [Fact]
+    public void ImportCannotMutateExistingEntriesAndRequiresExactFreshCredentialReferences()
+    {
+        var repo = Seed();
+        var current = repo.Load();
+        var added = first with { Id = Guid.NewGuid(), Name = "Imported", CredentialId = Guid.NewGuid() };
+        using var password = Synthetic();
+        var passwords = new Dictionary<Guid, SecureString> { [added.Id] = password };
+        var original = File.ReadAllBytes(FilePath);
+        Assert.Throws<InvalidDataException>(() => repo.Import(current.WithConnection(first with { Host = "changed.example" })
+            .WithConnection(added), passwords));
+        Assert.Throws<InvalidDataException>(() => repo.Import(current.WithConnection(added),
+            new Dictionary<Guid, SecureString>()));
+        var reused = added with { CredentialId = first.CredentialId };
+        Assert.Throws<InvalidDataException>(() => repo.Import(current.WithConnection(reused), passwords));
+        Assert.Equal(original, File.ReadAllBytes(FilePath));
+        Assert.True(vault.Has(first));
+        Assert.False(vault.Has(added));
+        Assert.Equal(1, vault.Writes);
+
+        repo.Import(current.WithConnection(added), passwords);
+        Assert.Equal(new[] { first, added }, Open().Load().Connections);
+        Assert.True(vault.Has(first) && vault.Has(added));
+        Assert.False(File.Exists(Marker));
+    }
+
+    [Fact]
+    public void InterruptedMultiImportCleanupRetainsLiveRevisionsAndRetriesOnlyOrphans()
+    {
+        Seed();
+        var missingA = first with { Id = Guid.NewGuid(), Name = "Staged A", CredentialId = Guid.NewGuid() };
+        var missingB = first with { Id = Guid.NewGuid(), Name = "Staged B", CredentialId = Guid.NewGuid() };
+        vault.Keys.Add((missingA.Id, missingA.CredentialId!.Value));
+        vault.Keys.Add((missingB.Id, missingB.CredentialId!.Value));
+        File.WriteAllBytes(Marker, JsonSerializer.SerializeToUtf8Bytes(
+            new[] { missingA, first, missingB }.Select(p => new
+            {
+                ConnectionId = p.Id,
+                Before = (Guid?)null,
+                After = p.CredentialId
+            }).ToArray()));
+        vault.Refuse = missingA.CredentialId;
+        var restarted = Open();
+        Assert.Equal(first, Assert.Single(restarted.Load().Connections));
+        Assert.True(restarted.CleanupPending && File.Exists(Marker) && vault.Has(first) && vault.Has(missingA));
+        Assert.False(vault.Has(missingB)); // one unavailable delete must not stop compensation of other entries
+        vault.Refuse = null;
+        restarted = Open();
+        Assert.Equal(first, Assert.Single(restarted.Load().Connections));
+        Assert.True(vault.Has(first));
+        Assert.False(vault.Has(missingA) || vault.Has(missingB) || File.Exists(Marker) || restarted.CleanupPending);
+    }
+
     private sealed class Vault : ICredentialStore
     {
         public HashSet<(Guid, Guid)> Keys { get; } = [];

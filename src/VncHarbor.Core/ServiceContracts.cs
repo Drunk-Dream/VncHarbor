@@ -19,7 +19,7 @@ public interface ICredentialCleanup
 public interface ICredentialStore : ICredentialCleanup
 {
     /// <summary>
-    /// Only for a user-initiated connection. Dispose immediately after handoff.
+    /// Only for a user-initiated connection or explicitly password-enabled export. Dispose immediately after use.
     /// Null means use the Viewer's prompt. If RememberPassword is set, notify the user that the saved credential was unavailable.
     /// </summary>
     SecureString? ReadPassword(ConnectionProfile profile);

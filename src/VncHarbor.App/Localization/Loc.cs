@@ -15,7 +15,7 @@ internal sealed class Loc : INotifyPropertyChanged
     private static readonly CultureInfo Chinese = CultureInfo.GetCultureInfo("zh-CN");
     private static readonly CultureInfo WindowsUi = CultureInfo.CurrentUICulture;
     private static readonly ResourceManager[] Catalogues =
-        new[] { "AppStrings", "MainStrings", "SettingsStrings" }
+        new[] { "AppStrings", "MainStrings", "SettingsStrings", "ExchangeStrings" }
             .Select(name => new ResourceManager("VncHarbor.App.Localization." + name, typeof(Loc).Assembly))
             .ToArray();
     internal static Loc Source { get; } = new();

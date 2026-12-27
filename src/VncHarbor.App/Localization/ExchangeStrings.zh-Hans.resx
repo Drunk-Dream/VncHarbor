@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
+  <data name="Exchange_ExportTitle" xml:space="preserve"><value>导出连接</value></data>
+  <data name="Exchange_ImportPasswordTitle" xml:space="preserve"><value>解锁加密文件</value></data>
+  <data name="Exchange_ExportPlainWarning" xml:space="preserve"><value>普通导出包含连接名称、地址和设置，请妥善保管文件。</value></data>
+  <data name="Exchange_IncludePasswords" xml:space="preserve"><value>包含已保存的密码</value></data>
+  <data name="Exchange_EncryptedHint" xml:space="preserve"><value>整个文件将被加密。请另设至少 8 个字符的口令，日后导入时需要此口令。</value></data>
+  <data name="Exchange_ImportPasswordHint" xml:space="preserve"><value>请输入导出此文件时设置的口令。</value></data>
+  <data name="Exchange_Passphrase" xml:space="preserve"><value>加密口令</value></data>
+  <data name="Exchange_ConfirmPassphrase" xml:space="preserve"><value>确认口令</value></data>
+  <data name="Exchange_PassphraseMismatch" xml:space="preserve"><value>两次输入的口令不一致。</value></data>
+  <data name="Exchange_PassphraseTooShort" xml:space="preserve"><value>请至少输入 8 个字符。</value></data>
+  <data name="Exchange_Export" xml:space="preserve"><value>导出</value></data>
+  <data name="Exchange_Unlock" xml:space="preserve"><value>解锁</value></data>
+  <data name="Exchange_ConflictsTitle" xml:space="preserve"><value>处理名称冲突</value></data>
+  <data name="Exchange_ConflictsHint" xml:space="preserve"><value>这里只显示名称冲突的连接。请为每条连接使用唯一名称或跳过；现有连接不会被覆盖。</value></data>
+  <data name="Exchange_OriginalName" xml:space="preserve"><value>原名称</value></data>
+  <data name="Exchange_NewName" xml:space="preserve"><value>导入为</value></data>
+  <data name="Exchange_Skip" xml:space="preserve"><value>跳过</value></data>
+  <data name="Exchange_InvalidConflictNames" xml:space="preserve"><value>请为要导入的连接填写唯一且非空的名称。</value></data>
+  <data name="Exchange_Import" xml:space="preserve"><value>导入</value></data>
+</root>

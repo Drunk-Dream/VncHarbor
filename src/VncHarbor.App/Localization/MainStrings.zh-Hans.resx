@@ -146,4 +146,28 @@
   <data name="Main_AutomaticUnavailable" xml:space="preserve"><value>此 Viewer 或安全设置不支持自动登录。请在 TigerVNC 中输入凭据。</value></data>
   <data name="Main_PrefsWarning" xml:space="preserve"><value>无法读取应用设置。成功更改设置前，将使用系统主题、系统语言并直接退出。</value></data>
   <data name="Main_CopyName" xml:space="preserve"><value>{0}（副本）</value></data>
+  <data name="Main_More" xml:space="preserve"><value>更多连接操作</value></data>
+  <data name="Main_ImportConnections" xml:space="preserve"><value>导入连接…</value></data>
+  <data name="Main_ExportAll" xml:space="preserve"><value>导出全部…</value></data>
+  <data name="Main_SelectConnections" xml:space="preserve"><value>选择连接</value></data>
+  <data name="Main_BatchCount" xml:space="preserve"><value>已选择 {0} 项</value></data>
+  <data name="Main_BatchSelectAll" xml:space="preserve"><value>全选</value></data>
+  <data name="Main_BatchClear" xml:space="preserve"><value>清除</value></data>
+  <data name="Main_BatchExport" xml:space="preserve"><value>导出…</value></data>
+  <data name="Main_BatchExit" xml:space="preserve"><value>退出选择</value></data>
+  <data name="Main_ExportFile" xml:space="preserve"><value>导出连接</value></data>
+  <data name="Main_ImportFile" xml:space="preserve"><value>导入连接</value></data>
+  <data name="Main_ExchangeFilter" xml:space="preserve"><value>VncHarbor 交换文件 (*.json)|*.json</value></data>
+  <data name="Main_ExportComplete" xml:space="preserve"><value>已导出 {0} 个连接。</value></data>
+  <data name="Main_ExportPasswordUnavailable" xml:space="preserve"><value>无法读取已保存的密码，未导出任何内容。</value></data>
+  <data name="Main_ExportInvalid" xml:space="preserve"><value>所选连接无法按当前格式导出。</value></data>
+  <data name="Main_ExportFailed" xml:space="preserve"><value>无法写入导出文件，请检查保存位置后重试。</value></data>
+  <data name="Main_ImportAuthenticationFailed" xml:space="preserve"><value>口令错误或加密文件已损坏，现有连接未更改。</value></data>
+  <data name="Main_ImportInvalidFile" xml:space="preserve"><value>连接文件无效或格式不受支持，现有连接未更改。</value></data>
+  <data name="Main_ImportReadFailed" xml:space="preserve"><value>无法读取连接文件，请检查文件后重试。</value></data>
+  <data name="Main_ImportComplete" xml:space="preserve"><value>已导入 {0} 个连接。</value></data>
+  <data name="Main_ImportNone" xml:space="preserve"><value>未导入连接。</value></data>
+  <data name="Main_ImportStale" xml:space="preserve"><value>导入期间连接列表发生变化，请重新导入。</value></data>
+  <data name="Main_ImportInvalidNames" xml:space="preserve"><value>请使用有效且不重复的连接名称，或跳过冲突。</value></data>
+  <data name="Main_ImportUnavailable" xml:space="preserve"><value>连接列表处于只读状态，无法导入。</value></data>
 </root>

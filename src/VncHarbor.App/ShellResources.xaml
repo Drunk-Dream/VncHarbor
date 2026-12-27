@@ -139,7 +139,11 @@
       </Grid>
       <ControlTemplate.Triggers>
         <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource MutedText}"/></Trigger>
-        <Trigger Property="IsSelected" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource Accent}"/><Setter TargetName="Frame" Property="Background" Value="{DynamicResource Selection}"/></Trigger>
+        <MultiDataTrigger><MultiDataTrigger.Conditions>
+          <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource TemplatedParent}}" Value="True"/>
+          <Condition Binding="{Binding DataContext.IsBatchMode, RelativeSource={RelativeSource AncestorType=ListBox}}" Value="False"/>
+        </MultiDataTrigger.Conditions><Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource Accent}"/><Setter TargetName="Frame" Property="Background" Value="{DynamicResource Selection}"/></MultiDataTrigger>
+        <DataTrigger Binding="{Binding IsInBatch}" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource Accent}"/><Setter TargetName="Frame" Property="Background" Value="{DynamicResource Selection}"/></DataTrigger>
         <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="FocusRing" Property="Visibility" Value="Visible"/></Trigger>
       </ControlTemplate.Triggers>
     </ControlTemplate></Setter.Value></Setter>
@@ -158,9 +162,53 @@
       <TextBlock Text="{Binding State}" Style="{StaticResource Caption}"/>
     </StackPanel>
   </DataTemplate>
+  <Style x:Key="FormCheckBox" TargetType="CheckBox">
+    <Setter Property="MinHeight" Value="28"/>
+    <Setter Property="Foreground" Value="{DynamicResource PrimaryText}"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
+      <Grid Background="Transparent" VerticalAlignment="Center">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="18"/><ColumnDefinition/></Grid.ColumnDefinitions>
+        <Border x:Name="Box" Width="16" Height="16" VerticalAlignment="Center" CornerRadius="4"
+                Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Outline}" BorderThickness="1">
+          <Path x:Name="Mark" Data="M1,6 L4,9 L10,2" Style="{StaticResource LineIcon}" Width="10" Height="9"
+                Stroke="{DynamicResource OnAccent}" Visibility="Collapsed"/>
+        </Border>
+        <ContentPresenter Grid.Column="1" Margin="7,0,0,0" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+      </Grid>
+      <ControlTemplate.Triggers>
+        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+        <Trigger Property="IsChecked" Value="True">
+          <Setter TargetName="Box" Property="Background" Value="{DynamicResource AccentStrong}"/>
+          <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource AccentStrong}"/>
+          <Setter TargetName="Mark" Property="Visibility" Value="Visible"/>
+        </Trigger>
+        <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+        <Trigger Property="IsEnabled" Value="False">
+          <Setter Property="Foreground" Value="{DynamicResource MutedText}"/>
+          <Setter TargetName="Box" Property="Background" Value="{DynamicResource SubtleSurface}"/>
+          <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Outline}"/>
+          <Setter TargetName="Mark" Property="Stroke" Value="{DynamicResource MutedText}"/>
+        </Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style x:Key="BatchCheck" TargetType="CheckBox" BasedOn="{StaticResource FormCheckBox}">
+    <Setter Property="Width" Value="22"/><Setter Property="Height" Value="28"/>
+    <Setter Property="Focusable" Value="False"/><Setter Property="IsTabStop" Value="False"/>
+    <Setter Property="Visibility" Value="Collapsed"/>
+    <Setter Property="AutomationProperties.Name" Value="{Binding Name}"/>
+    <Setter Property="IsChecked" Value="{Binding IsInBatch, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+    <Style.Triggers><DataTrigger Binding="{Binding DataContext.IsBatchMode,RelativeSource={RelativeSource AncestorType=ListBox}}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers>
+  </Style>
   <DataTemplate x:Key="TileTemplate">
     <StackPanel>
-      <local:PreviewSurface Variant="{Binding Art}" Frame="{Binding PreviewImage}" IsHitTestVisible="False"/>
+      <Grid>
+        <local:PreviewSurface Variant="{Binding Art}" Frame="{Binding PreviewImage}" IsHitTestVisible="False"/>
+        <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="7" CornerRadius="5" Padding="3,0" Background="{DynamicResource Surface}"
+                Visibility="{Binding DataContext.IsBatchMode,RelativeSource={RelativeSource AncestorType=ListBox},Converter={StaticResource BoolToVisibility}}">
+          <CheckBox Style="{StaticResource BatchCheck}"/>
+        </Border>
+      </Grid>
       <Grid Margin="{StaticResource TileInset}"><Grid.RowDefinitions><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
         <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
         <TextBlock Grid.ColumnSpan="2" Text="{Binding Name}" ToolTip="{Binding Details}" TextTrimming="CharacterEllipsis"
@@ -177,15 +225,16 @@
   </Style>
   <DataTemplate x:Key="RowTemplate">
     <Grid Margin="10,0" Height="52"><Grid.ColumnDefinitions>
-      <ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="75"/>
+      <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="75"/>
     </Grid.ColumnDefinitions>
-      <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+      <CheckBox Style="{StaticResource BatchCheck}" Margin="0,0,6,0" VerticalAlignment="Center"/>
+      <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0">
         <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Details}"/>
         <TextBlock Text="{Binding Address}" Style="{StaticResource Caption}"/>
       </StackPanel>
-      <Border Grid.Column="1" Style="{StaticResource SecondaryColumn}" Width="112"><TextBlock Text="{Binding GroupLabel}" VerticalAlignment="Center" Style="{StaticResource Caption}"/></Border>
-      <Border Grid.Column="2" Style="{StaticResource SecondaryColumn}" Width="92"><TextBlock Text="{Binding LastUsed}" VerticalAlignment="Center" Style="{StaticResource Caption}"/></Border>
-      <ContentControl Grid.Column="3" Content="{Binding}" ContentTemplate="{StaticResource SessionState}" VerticalAlignment="Center" Focusable="False"/>
+      <Border Grid.Column="2" Style="{StaticResource SecondaryColumn}" Width="112"><TextBlock Text="{Binding GroupLabel}" VerticalAlignment="Center" Style="{StaticResource Caption}"/></Border>
+      <Border Grid.Column="3" Style="{StaticResource SecondaryColumn}" Width="92"><TextBlock Text="{Binding LastUsed}" VerticalAlignment="Center" Style="{StaticResource Caption}"/></Border>
+      <ContentControl Grid.Column="4" Content="{Binding}" ContentTemplate="{StaticResource SessionState}" VerticalAlignment="Center" Focusable="False"/>
     </Grid>
   </DataTemplate>
   <ItemsPanelTemplate x:Key="Tiles"><local:TilePanel Gap="{StaticResource TileGap}"/></ItemsPanelTemplate>
@@ -286,6 +335,11 @@
     <Setter Property="BorderBrush" Value="{DynamicResource Outline}"/>
   </Style>
 
+  <Geometry x:Key="MoreIcon">M2,8 A1,1 0 1 0 4,8 A1,1 0 1 0 2,8 M7,8 A1,1 0 1 0 9,8 A1,1 0 1 0 7,8 M12,8 A1,1 0 1 0 14,8 A1,1 0 1 0 12,8</Geometry>
+  <Geometry x:Key="ImportIcon">M3,9 V14 H13 V9 M8,2 V10 M4.5,6.5 L8,10 L11.5,6.5</Geometry>
+  <Geometry x:Key="ExportIcon">M3,9 V14 H13 V9 M8,10 V2 M4.5,5.5 L8,2 L11.5,5.5</Geometry>
+  <Geometry x:Key="SelectIcon">M2,2 H14 V14 H2 Z M4.5,8 L7,10.5 L11.5,5.5</Geometry>
+  <Geometry x:Key="CloseIcon">M3,3 L13,13 M13,3 L3,13</Geometry>
   <!-- Connection actions use line icons, unlike the checked sort-choice menu. -->
   <Geometry x:Key="KeyIcon">M1.5,6.5 A4,4 0 1 1 9,8.5 L15,14.5 M11.5,11 L13.5,9 M13.5,13 L15.5,11 M5,4.5 L5.05,4.5</Geometry>
   <Geometry x:Key="EditIcon">M2,11.5 L2,15 L5.5,15 L14,6.5 L10.5,3 Z M10.5,3 L12,1.5 Q13,0.5 14,1.5 L15.5,3 Q16.5,4 15.5,5 L14,6.5 M3.5,10 L7,13.5</Geometry>
@@ -399,36 +453,6 @@
     </ControlTemplate></Setter.Value></Setter>
   </Style>
   <!-- Editor controls reuse the shell's semantic surface, border, focus and icon styles. -->
-  <Style x:Key="FormCheckBox" TargetType="CheckBox">
-    <Setter Property="MinHeight" Value="28"/>
-    <Setter Property="Foreground" Value="{DynamicResource PrimaryText}"/>
-    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
-      <Grid Background="Transparent" VerticalAlignment="Center">
-        <Grid.ColumnDefinitions><ColumnDefinition Width="18"/><ColumnDefinition/></Grid.ColumnDefinitions>
-        <Border x:Name="Box" Width="16" Height="16" VerticalAlignment="Center" CornerRadius="4"
-                Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Outline}" BorderThickness="1">
-          <Path x:Name="Mark" Data="M1,6 L4,9 L10,2" Style="{StaticResource LineIcon}" Width="10" Height="9"
-                Stroke="{DynamicResource OnAccent}" Visibility="Collapsed"/>
-        </Border>
-        <ContentPresenter Grid.Column="1" Margin="7,0,0,0" VerticalAlignment="Center" RecognizesAccessKey="True"/>
-      </Grid>
-      <ControlTemplate.Triggers>
-        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
-        <Trigger Property="IsChecked" Value="True">
-          <Setter TargetName="Box" Property="Background" Value="{DynamicResource AccentStrong}"/>
-          <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource AccentStrong}"/>
-          <Setter TargetName="Mark" Property="Visibility" Value="Visible"/>
-        </Trigger>
-        <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
-        <Trigger Property="IsEnabled" Value="False">
-          <Setter Property="Foreground" Value="{DynamicResource MutedText}"/>
-          <Setter TargetName="Box" Property="Background" Value="{DynamicResource SubtleSurface}"/>
-          <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Outline}"/>
-          <Setter TargetName="Mark" Property="Stroke" Value="{DynamicResource MutedText}"/>
-        </Trigger>
-      </ControlTemplate.Triggers>
-    </ControlTemplate></Setter.Value></Setter>
-  </Style>
   <Style x:Key="FormExpanderHeader" TargetType="ToggleButton">
     <Setter Property="Height" Value="{StaticResource ControlHeight}"/>
     <Setter Property="Foreground" Value="{DynamicResource PrimaryText}"/>
