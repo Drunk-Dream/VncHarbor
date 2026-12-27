@@ -37,12 +37,7 @@ public partial class MainWindow
             ExportConnections(model.ExportableConnections.Select(profile => profile.Id).ToArray());
     }
 
-    private void ExportBatch(object sender, RoutedEventArgs e)
-    {
-        if (Model is { CanExportBatch: true } model) ExportConnections(model.BatchIds.ToArray());
-    }
-
-    private void ExportConnections(Guid[] ids)
+    private void ExportConnections(Guid[] ids, bool requireBatchTarget = false)
     {
         if (Model is not { CanExchange: true } model || ids.Length == 0) return;
         using var options = new ExchangePasswordDialog(exporting: true) { Owner = this };
@@ -56,6 +51,11 @@ public partial class MainWindow
             if (!IsExchangeDestinationAllowed(destination, DataDirectory ?? AppPaths.DataDirectory, AppContext.BaseDirectory))
             {
                 model.ShowNotice(new MainMessage("Main_ExportProtectedLocation"));
+                return;
+            }
+            if (requireBatchTarget && (!ReferenceEquals(Model, model) || !IsCurrentBatch(model, ids)))
+            {
+                model.ShowNotice(new MainMessage("Main_BatchChanged"));
                 return;
             }
             file = model.ExportConnections(ids, passphrase);

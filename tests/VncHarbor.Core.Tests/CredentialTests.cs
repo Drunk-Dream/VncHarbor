@@ -194,6 +194,81 @@ public sealed class CredentialTests : IDisposable
         Assert.False(vault.Has(missingA) || vault.Has(missingB) || File.Exists(Marker) || restarted.CleanupPending);
     }
 
+    [Fact]
+    public void BatchDeleteRejectsWrongTargetsAndFailedPublicationPreservesAllCredentials()
+    {
+        var repo = Seed();
+        var second = first with { Id = Guid.NewGuid(), Name = "B", CredentialId = Guid.NewGuid() };
+        var kept = first with { Id = Guid.NewGuid(), Name = "Kept", CredentialId = Guid.NewGuid() };
+        using var secret = Synthetic();
+        var current = repo.Load().WithConnection(second);
+        repo.Save(current, secret);
+        current = current.WithConnection(kept);
+        repo.Save(current, secret);
+        var original = File.ReadAllBytes(FilePath);
+        var next = current with { Connections = new[] { kept } };
+        Guid[] targets = [first.Id, second.Id];
+
+        Assert.Throws<InvalidDataException>(() => repo.DeleteConnections(next, [first.Id]));
+        Assert.Throws<InvalidDataException>(() => repo.DeleteConnections(next, [first.Id, second.Id, second.Id]));
+        Assert.Throws<InvalidDataException>(() => repo.DeleteConnections(next with
+            { Connections = new[] { kept with { IsFavorite = true } } }, targets));
+        Assert.Equal(original, File.ReadAllBytes(FilePath));
+        Assert.Equal(0, vault.Deletes);
+
+        // Force snapshot publication to fail after the pending marker is written.
+        File.Delete(FilePath + ".bak");
+        Directory.CreateDirectory(FilePath + ".bak");
+        try
+        {
+            var error = Record.Exception(() => repo.DeleteConnections(next, targets));
+            Assert.True(error is IOException or UnauthorizedAccessException);
+            Assert.Equal(original, File.ReadAllBytes(FilePath));
+            Assert.Equal(current.Connections.ToArray(), Open().Load().Connections.ToArray());
+            Assert.True(vault.Has(first) && vault.Has(second) && vault.Has(kept));
+            Assert.Equal(0, vault.Deletes);
+            Assert.False(File.Exists(Marker));
+        }
+        finally { Directory.Delete(FilePath + ".bak"); }
+
+        repo.DeleteConnections(next, targets);
+        Assert.Equal(kept, Assert.Single(Open().Load().Connections));
+        Assert.True(vault.Has(kept));
+        Assert.False(vault.Has(first) || vault.Has(second) || File.Exists(Marker));
+    }
+
+    [Fact]
+    public void BatchDeleteCommitsAllBeforeCredentialRetirementAndRetriesFailedCleanup()
+    {
+        var repo = Seed();
+        var second = first with { Id = Guid.NewGuid(), Name = "B", CredentialId = Guid.NewGuid() };
+        var kept = first with { Id = Guid.NewGuid(), Name = "Kept", CredentialId = Guid.NewGuid() };
+        using var secret = Synthetic();
+        var current = repo.Load().WithConnection(second);
+        repo.Save(current, secret);
+        current = current.WithConnection(kept);
+        repo.Save(current, secret);
+        var next = current with { Connections = new[] { kept } };
+
+        vault.Refuse = second.CredentialId;
+        repo.DeleteConnections(next, [first.Id, second.Id]);
+        // Vault may partially fail, but catalogue never contains only half the requested deletion.
+        // The durable record is retained for retry, and unrelated credentials are untouched.
+        Assert.True(repo.CleanupPending && File.Exists(Marker));
+        Assert.False(vault.Has(first));
+        Assert.True(vault.Has(second) && vault.Has(kept));
+        var restarted = Open();
+        Assert.Equal(kept, Assert.Single(restarted.Load().Connections));
+        Assert.True(restarted.CleanupPending && File.Exists(Marker));
+        Assert.True(vault.Has(second) && vault.Has(kept));
+
+        vault.Refuse = null;
+        restarted = Open();
+        Assert.Equal(kept, Assert.Single(restarted.Load().Connections));
+        Assert.True(vault.Has(kept));
+        Assert.False(vault.Has(first) || vault.Has(second) || File.Exists(Marker) || restarted.CleanupPending);
+    }
+
     private sealed class Vault : ICredentialStore
     {
         public HashSet<(Guid, Guid)> Keys { get; } = [];

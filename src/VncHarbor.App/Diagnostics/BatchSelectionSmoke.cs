@@ -8,6 +8,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using VncHarbor.App.Localization;
 using VncHarbor.Core;
@@ -25,7 +26,8 @@ internal static class BatchSelectionSmoke
         var previousPreference = original.Preferences.Current;
         var previousCopy = window.CopyAddressOverride;
         var previousPicker = window.ExchangeFilePickerOverride;
-        var model = new ShellViewModel(new JsonConnectionRepository(folder.FullName, new NoCredentials()));
+        var previewStore = new PreviewStore(folder.FullName);
+        var model = new ShellViewModel(new JsonConnectionRepository(folder.FullName, new NoCredentials()),previews:previewStore);
         void Sync()
         {
             window.Shell.UpdateLayout();
@@ -96,22 +98,35 @@ internal static class BatchSelectionSmoke
         {
             Exception? failure = null;
             bool visited = false;
-            window.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(() =>
+            Console.WriteLine("Batch smoke: opening " + typeof(T).Name + ".");
+            var watch=System.Diagnostics.Stopwatch.StartNew();
+            var timer=new DispatcherTimer(DispatcherPriority.ContextIdle,window.Dispatcher)
+                { Interval=TimeSpan.FromMilliseconds(25) };
+            timer.Tick+=(_,_) =>
             {
-                var dialog = window.OwnedWindows.OfType<T>().SingleOrDefault(d => d.IsVisible);
+                var visible=window.OwnedWindows.Cast<Window>().Where(d=>d.IsVisible).ToArray();
+                var dialog=visible.OfType<T>().FirstOrDefault();
+                if(dialog is null && visible.Length==0 && watch.Elapsed.TotalSeconds<5) return;
+                timer.Stop();
                 try
                 {
-                    Require(dialog is not null, "Exchange command did not open its actual modal window.");
-                    visited = true;
+                    Require(dialog is not null && visible.Length==1, "Exchange command did not open exactly its expected modal dialog.");
+                    visited=true;
                     interact(dialog!);
                 }
-                catch (Exception ex) { failure = ex; }
-                finally { if (dialog?.IsVisible == true) dialog.Close(); }
-            }));
-            invoke();
-            Sync();
+                catch(Exception ex){failure=ex;}
+                finally
+                {
+                    foreach(var child in visible)
+                        if(child.IsVisible) child.Close();
+                }
+            };
+            timer.Start();
+            try { invoke(); Sync(); }
+            finally { timer.Stop(); }
             if (failure is not null) throw new InvalidOperationException("Exchange modal smoke failed.",failure);
             Require(visited, "Exchange modal window was not visited.");
+            Console.WriteLine("Batch smoke: completed " + typeof(T).Name + ".");
         }
         void ChooseMore(ContextMenu menu,string tag)
         {
@@ -140,6 +155,69 @@ internal static class BatchSelectionSmoke
                 choices.All(i => i.IsEnabled && i.Focusable && new MenuItemAutomationPeer(i).GetPattern(PatternInterface.Invoke) is IInvokeProvider),
                 "More menu choices are missing, disabled, or not keyboard-accessible.");
             return menu;
+        }
+
+        ContextMenu OpenBatchToolbar()
+        {
+            Press(window.BatchActionsButton);
+            var menu = window.BatchMenu;
+            Require(menu.IsOpen && menu.IsVisible && PresentationSource.FromVisual(menu) is HwndSource,
+                "Batch toolbar did not open the shared actual popup.");
+            return menu;
+        }
+        ContextMenu OpenBatchRow(ConnectionTile tile, bool keyboard)
+        {
+            window.ConnectionList.ScrollIntoView(tile); Sync();
+            var row = window.ConnectionList.ItemContainerGenerator.ContainerFromItem(tile) as ListBoxItem
+                ?? throw new InvalidOperationException("Batch menu row missing.");
+            if (keyboard) { window.Activate(); row.Focus(); Sync(); }
+            else
+            {
+                window.ConnectionList.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Right)
+                    { RoutedEvent = UIElement.PreviewMouseRightButtonDownEvent, Source = row });
+                Sync();
+            }
+            Require(!window.PrepareRowContextMenu(tile, keyboard),"Checked row did not suppress the native single menu.");
+            Sync();
+            Require(window.BatchMenu.IsOpen && window.BatchMenu.IsVisible &&
+                PresentationSource.FromVisual(window.BatchMenu) is HwndSource && !window.ConnectionMenu.IsOpen,
+                "Selected row did not open the actual shared batch menu.");
+            return window.BatchMenu;
+        }
+        MenuItem BatchItem(ContextMenu menu,string tag) =>
+            menu.Items.OfType<MenuItem>().Single(i => Equals(i.Tag,tag));
+        void ChooseBatch(ContextMenu menu,string tag)
+        {
+            var item = BatchItem(menu,tag);
+            Require(item.IsEnabled && item.IsVisible, "Batch command unavailable: " + tag);
+            menu.IsOpen=false;
+            item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent,item));
+            Sync();
+        }
+        void MoveBatch(ContextMenu menu,Guid? group)
+        {
+            var move=BatchItem(menu,"BatchMoveItem");
+            Require(move.IsEnabled && move.IsVisible, "Batch move command unavailable.");
+            move.IsSubmenuOpen=true;Sync();
+            var item=move.Items.OfType<MenuItem>().Single(i=>Equals(i.Tag,group));
+            Require(item.IsEnabled && item.IsVisible, "Batch group destination unavailable.");
+            menu.IsOpen=false;
+            item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent,item));Sync();
+        }
+        void CheckBatchMenu(ContextMenu menu,bool favorite,bool unfavorite,bool deletable=true)
+        {
+            Require(ReferenceEquals(menu,window.BatchMenu), "Toolbar and row menus do not share one instance.");
+            Require(BatchItem(menu,"BatchExportItem").IsEnabled && BatchItem(menu,"BatchMoveItem").IsEnabled &&
+                BatchItem(menu,"BatchFavoriteItem").IsVisible==favorite &&
+                BatchItem(menu,"BatchUnfavoriteItem").IsVisible==unfavorite &&
+                BatchItem(menu,"BatchDeleteItem").IsEnabled==deletable,
+                "Batch action availability is inconsistent with selected profiles.");
+            Require(menu.Items.Cast<object>().Select(i=>i is MenuItem item ? item.Tag as string : i is Separator ? "|" : null)
+                .SequenceEqual(new[]{"BatchExportItem","BatchMoveItem","BatchFavoriteItem","BatchUnfavoriteItem","|","BatchDeleteItem"}),
+                "Batch commands or destructive separator are not in intended order.");
+            var items=menu.Items.OfType<MenuItem>().Where(i=>i.IsVisible).ToArray();
+            Require(items.All(i=>i.ActualHeight>=25 && i.Focusable && !string.IsNullOrWhiteSpace(new MenuItemAutomationPeer(i).GetName())),
+                "Batch popup controls are clipped or inaccessible.");
         }
 
         try
@@ -230,14 +308,14 @@ internal static class BatchSelectionSmoke
             more.IsOpen = false;
             select.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent,select));
             Sync();
-            Require(model.IsBatchMode && window.BatchBar.IsVisible && !window.BatchExportButton.IsEnabled,
+            Require(model.IsBatchMode && window.BatchBar.IsVisible && !window.BatchActionsButton.IsEnabled,
                 "Explicit batch mode was not entered or empty selection can export.");
             AssertBatch();
             ToggleCheck(rows[0],true);
             AssertBatch(rows[0]);
             ToggleCheck(rows[2],true);
             AssertBatch(rows[0],rows[2]);
-            Require(window.BatchExportButton.IsEnabled, "Nonempty selection cannot export.");
+            Require(window.BatchActionsButton.IsEnabled, "Nonempty selection cannot export.");
             ToggleCheck(rows[0],false);
             AssertBatch(rows[2]);
             ToggleCheck(rows[0],true);
@@ -264,7 +342,8 @@ internal static class BatchSelectionSmoke
             screenshots.Capture(window.Shell,"exchange-batch-en-light-list.png");
             string selectedPath = Path.Combine(folder.FullName,"selected-exchange.json");
             window.ExchangeFilePickerOverride = exporting => exporting ? selectedPath : throw new InvalidOperationException("Unexpected import picker.");
-            Modal<ExchangePasswordDialog>(() => Press(window.BatchExportButton), ConfirmPlainExport);
+            var exportMenu=OpenBatchToolbar();
+            Modal<ExchangePasswordDialog>(() => ChooseBatch(exportMenu,"BatchExportItem"), ConfirmPlainExport);
             Require(File.Exists(selectedPath), "Selected export did not create its exchange file.");
             using (var selected = ConnectionExchange.Read(File.ReadAllBytes(selectedPath)))
                 Require(!selected.IsEncrypted && selected.Connections.Select(c => c.Name).ToHashSet(StringComparer.OrdinalIgnoreCase)
@@ -283,7 +362,7 @@ internal static class BatchSelectionSmoke
             Require(!model.BatchIds.Contains(rows[2].Profile.Id), "Clearing a filter resurrected a hidden selection.");
             AssertBatch(rows[0]);
             Press(window.BatchClearButton);
-            Require(model.IsBatchMode && !window.BatchExportButton.IsEnabled, "Clear left the batch or retained an exportable selection.");
+            Require(model.IsBatchMode && !window.BatchActionsButton.IsEnabled, "Clear left the batch or retained an exportable selection.");
             AssertBatch();
 
             // Use the actual routed keyboard entry while explicit batch mode owns input.
@@ -347,10 +426,136 @@ internal static class BatchSelectionSmoke
             Modal<ImportConflictsDialog>(() => ChooseMore(conflictMenu,"ImportConnections"), d => d.Close());
             Require(model.Items.Select(t => t.Profile).SequenceEqual(beforeCancel),
                 "Cancelled conflict import changed the catalogue.");
+            // Batch management operates on a stable visible set and the same
+            // actual popup whether invoked from the toolbar or a checked row.
+            model.Preferences.Save(model.Preferences.Current with { Language = LanguagePreference.English });
+            model.Preferences.SetTheme(ShellViewModel.LightTheme);
+            Size(1070,680);
+            var aId=rows[0].Profile.Id;var bId=rows[1].Profile.Id;var cId=rows[2].Profile.Id;
+            ConnectionTile Tile(Guid id)=>model.Items.Single(t=>t.Profile.Id==id);
+            ConnectionProfile Persisted(Guid id)=>new JsonConnectionRepository(folder.FullName).Load().Connections.Single(c=>c.Id==id);
+            Require(model.SaveConnection(Tile(aId).Profile with { IsFavorite=true }) is null,"Mixed favorite fixture failed.");
+            model.BeginBatch();model.ToggleBatch(aId);model.ToggleBatch(cId);Sync();
+            var toolbar=OpenBatchToolbar();
+            CheckBatchMenu(toolbar,true,true);
+            screenshots.Capture(toolbar,"batch-actions-en-light.png",SmokeScreenshots.Kind.Menu);
+            toolbar.IsOpen=false;Sync();
+            var checkedMenu=OpenBatchRow(Tile(cId),keyboard:false);
+            CheckBatchMenu(checkedMenu,true,true);
+            ChooseBatch(checkedMenu,"BatchFavoriteItem");
+            Require(Persisted(aId).IsFavorite && Persisted(cId).IsFavorite && !Persisted(bId).IsFavorite &&
+                model.BatchIds.ToHashSet().SetEquals(new[]{aId,cId}),"Favorite batch altered wrong profiles or selection.");
+            var contextFavorite=OpenBatchRow(Tile(aId),keyboard:true);
+            CheckBatchMenu(contextFavorite,false,true);
+            ChooseBatch(contextFavorite,"BatchUnfavoriteItem");
+            Require(!Persisted(aId).IsFavorite && !Persisted(cId).IsFavorite && model.BatchCount==2,
+                "Unfavorite did not apply to the entire stable batch.");
+
+            // An unselected row still obtains the single menu; its action must not affect the checked set.
+            var unselected=Tile(bId);
+            window.ConnectionList.SelectedItem=unselected;Sync();
+            Require(window.PrepareRowContextMenu(unselected,keyboard:false),"Unselected row did not retain single context menu.");
+            using(var single=ConnectionMenuSmoke.Open(window,unselected))
+            {
+                single.Check(preview:false);
+                Require(!window.BatchMenu.IsOpen && model.BatchIds.ToHashSet().SetEquals(new[]{aId,cId}),
+                    "Unselected row changed batch context.");
+            }
+
+            var secondGroup=new ConnectionGroup(Guid.NewGuid(),"Synthetic destination");
+            Require(model.SaveGroup(secondGroup) is null,"Destination group fixture failed.");Sync();
+            MoveBatch(OpenBatchToolbar(),secondGroup.Id);
+            Require(Persisted(aId).GroupId==secondGroup.Id && Persisted(cId).GroupId==secondGroup.Id &&
+                Persisted(bId).GroupId==lab.Id && model.BatchCount==2,"Batch move changed unrelated groups.");
+            model.Navigate.Execute(secondGroup.Name);Sync();
+            MoveBatch(OpenBatchRow(Tile(aId),keyboard:false),null);
+            Require(Persisted(aId).GroupId is null && Persisted(cId).GroupId is null &&
+                model.BatchCount==0 && model.Items.Count==0,"Moving outside current filter retained hidden checked IDs.");
+            model.Navigate.Execute(ShellViewModel.All);Sync();
+            model.ToggleBatch(aId);model.ToggleBatch(cId);Sync();
+
+            // Open a popup, change the checked IDs, then attempt its delayed command:
+            // no stale command may apply to the replacement visible set.
+            var staleMenu=OpenBatchToolbar();
+            var delayed=BatchItem(staleMenu,"BatchFavoriteItem");
+            model.ToggleBatch(cId);model.ToggleBatch(bId);Sync();
+            staleMenu.IsOpen=false;
+            delayed.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent,delayed));Sync();
+            Require(!Persisted(aId).IsFavorite && !Persisted(bId).IsFavorite && !Persisted(cId).IsFavorite,
+                "Delayed batch command changed a replacement selection.");
+            model.ClearBatch();model.ToggleBatch(aId);model.ToggleBatch(cId);Sync();
+
+            // A stale on-disk catalogue makes the existing transaction fail without changing any row.
+            string actualPath=Path.Combine(folder.FullName,"connections.json");
+            byte[] beforeFailure=File.ReadAllBytes(actualPath);
+            var pixels=new byte[32*32*4];Array.Fill(pixels,(byte)0xA0);
+            var bitmap=BitmapSource.Create(32,32,96,96,PixelFormats.Bgra32,null,pixels,32*4);
+            var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(bitmap));
+            using var previewPng=new MemoryStream();encoder.Save(previewPng);
+            var snapshot=new PreviewSnapshot(Png:previewPng.ToArray(),CapturedAt:DateTimeOffset.UtcNow);
+            var previewA=Tile(aId).Profile;var previewC=Tile(cId).Profile;
+            Require(previewStore.Save(previewA,snapshot)==PreviewStatus.Saved && previewStore.Save(previewC,snapshot)==PreviewStatus.Saved,
+                "Batch preview fixture failed.");Sync();
+            File.AppendAllText(actualPath," ");
+            byte[] obstructed=File.ReadAllBytes(actualPath);
+            var failedConfirm=window.ConfirmOverride;
+            try
+            {
+                ChooseBatch(OpenBatchToolbar(),"BatchFavoriteItem");
+                Require(!Tile(aId).IsFavorite && !Tile(cId).IsFavorite && model.BatchCount==2 &&
+                    !Persisted(aId).IsFavorite && !Persisted(cId).IsFavorite,
+                    "Failed batch persistence changed a partial subset or cleared selection.");
+                window.ConfirmOverride=_=>true;
+                ChooseBatch(OpenBatchToolbar(),"BatchDeleteItem");
+                Require(File.ReadAllBytes(actualPath).SequenceEqual(obstructed) && model.BatchCount==2 &&
+                    model.Items.Any(t=>t.Profile.Id==aId) && model.Items.Any(t=>t.Profile.Id==cId) &&
+                    previewStore.Load(previewA) is { } preservedA && preservedA.Png.SequenceEqual(snapshot.Png) &&
+                    previewStore.Load(previewC) is { } preservedC && preservedC.Png.SequenceEqual(snapshot.Png),
+                    "Failed batch deletion removed catalogue entries or existing previews.");
+            }
+            finally{window.ConfirmOverride=failedConfirm;File.WriteAllBytes(actualPath,beforeFailure);}
+            model.ShowNotice(null);
+
+            model.Preferences.Save(model.Preferences.Current with { Language = LanguagePreference.SimplifiedChinese });
+            model.Preferences.SetTheme(ShellViewModel.DarkTheme);
+            Size(800,570);
+            var zh=OpenBatchRow(Tile(cId),keyboard:true);
+            CheckBatchMenu(zh,true,false);
+            screenshots.Capture(zh,"batch-actions-zh-dark.png",SmokeScreenshots.Kind.Menu);
+            zh.IsOpen=false;Sync();
+            var previousConfirm=window.ConfirmOverride;
+            int confirms=0;bool confirm=false,changeSelection=false;
+            window.ConfirmOverride=_=>{confirms++;if(changeSelection){model.ToggleBatch(cId);model.ToggleBatch(bId);}return confirm;};
+            try
+            {
+                ChooseBatch(OpenBatchToolbar(),"BatchDeleteItem");
+                Require(confirms==1 && model.BatchCount==2 && Persisted(aId).Id==aId && Persisted(cId).Id==cId,
+                    "Canceled batch deletion mutated catalogue or selection.");
+                confirm=true;changeSelection=true;
+                ChooseBatch(OpenBatchToolbar(),"BatchDeleteItem");
+                Require(confirms==2 && Persisted(aId).Id==aId && Persisted(cId).Id==cId && Persisted(bId).Id==bId &&
+                    previewStore.Load(previewA) is not null && previewStore.Load(previewC) is not null,
+                    "Batch deletion did not recheck exact selection after confirmation.");
+                changeSelection=false;model.ClearBatch();model.ToggleBatch(aId);model.ToggleBatch(cId);Sync();
+                ChooseBatch(OpenBatchRow(Tile(aId),keyboard:true),"BatchDeleteItem");
+                var deleteClock=System.Diagnostics.Stopwatch.StartNew();
+                while((model.Items.Any(t=>t.Profile.Id==aId||t.Profile.Id==cId) || previewStore.Load(previewA) is not null || previewStore.Load(previewC) is not null) && deleteClock.Elapsed.TotalSeconds<5)
+                { Thread.Sleep(20);Sync(); }
+                var remaining=new JsonConnectionRepository(folder.FullName).Load().Connections;
+                Require(confirms==3 && remaining.All(c=>c.Id!=aId && c.Id!=cId) &&
+                    remaining.Any(c=>c.Id==bId) && model.BatchCount==0 &&
+                    model.Items.All(t=>t.Profile.Id!=aId && t.Profile.Id!=cId) &&
+                    previewStore.Load(previewA) is null && previewStore.Load(previewC) is null,
+                    "Confirmed batch Delete did not remove exactly the checked set.");
+            }
+            finally{window.ConfirmOverride=previousConfirm;}
+            if(model.IsBatchMode)model.ExitBatch();
+            Console.WriteLine("Batch management smoke: shared toolbar/selected-row popup, independent unselected row, mixed favorite/unfavorite, group and ungrouped move, filtered selection, stale target, failed persistence and all-or-none delete passed.");
             Console.WriteLine("Batch selection smoke: actual More popup, Ctrl/Shift gesture routing, accessible checkboxes, independent context target, view/filter/group scope, select/clear/exit, English/light and Chinese/dark compact layout, actual export all/selected and direct import/conflict cancellation passed.");
         }
         finally
         {
+            window.BatchMenu.IsOpen = false;
             if (window.MoreButton.ContextMenu is { } more) more.IsOpen = false;
             if (window.ConnectionList.ContextMenu is { } context) context.IsOpen = false;
             window.CopyAddressOverride = previousCopy;
@@ -375,7 +580,7 @@ internal static class BatchSelectionSmoke
             window.ListButton,window.AppearanceButton,window.MoreButton };
         bool selecting = window.BatchBar.IsVisible;
         Require(window.NewButton.Visibility == (selecting ? Visibility.Collapsed : Visibility.Visible),
-            "New must be hidden only during batch selection, leaving Export as the sole primary command.");
+            "New must be hidden only during batch selection, leaving Batch actions as the sole primary command.");
         CheckContained(selecting ? controls : controls.Append(window.NewButton).ToArray(),root,header,"normal toolbar");
     }
 
@@ -383,7 +588,7 @@ internal static class BatchSelectionSmoke
     {
         var root = window.Shell;
         var bounds = Bounds(window.BatchBar,root);
-        var controls = new FrameworkElement[] { window.BatchSelectAllButton,window.BatchExportButton,
+        var controls = new FrameworkElement[] { window.BatchSelectAllButton,window.BatchActionsButton,
             window.BatchClearButton,window.BatchExitButton };
         CheckContained(controls,root,bounds,"batch bar");
         Require(window.BatchBar.IsVisible && window.BatchBar.ActualHeight < 100,

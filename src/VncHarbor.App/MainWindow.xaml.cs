@@ -18,12 +18,20 @@ public partial class MainWindow : Window
         NativeWindowTheme.Attach(this);
         AttachKeyboardRouting();
         Loc.LanguageChanged += OnLanguageChanged;
+        DataContextChanged += (_, _) =>
+        {
+            if (BatchMenu.IsOpen) BatchMenu.IsOpen = false;
+            presentedBatchModel = null;
+            presentedBatchIds = null;
+            DetachBatchMenu();
+        };
         Closed += (_, _) =>
         {
             Loc.LanguageChanged -= OnLanguageChanged;
             pendingMenuTile = presentedMenuTile = null;
             pendingGroupId = presentedGroupId = null;
             DetachMenuTile();
+            DetachBatchMenu();
         };
     }
 
@@ -31,6 +39,7 @@ public partial class MainWindow : Window
     {
         Model?.RefreshLanguage();
         if (menuTile is not null) RefreshConnectionMenu(menuTile);
+        if (BatchMenu.IsOpen) RefreshBatchMenu(buildDestinations: true);
         Adapt(Shell.ActualWidth);
     }
 
@@ -174,7 +183,7 @@ public partial class MainWindow : Window
             tile = composing ? null : ConnectionUnder(Keyboard.FocusedElement as DependencyObject,
                 select: true, allowListFocus: true);
         }
-        e.Handled = tile is null || !PrepareConnectionMenu(tile);
+        e.Handled = tile is null || !PrepareRowContextMenu(tile, keyboard: e.CursorLeft < 0);
     }
 
     internal bool PrepareConnectionMenu(ConnectionTile tile)

@@ -54,7 +54,7 @@ public partial class MainWindow
         var target = focus as DependencyObject ?? this;
         if (!ReferenceEquals(target, this) && !ReferenceEquals(Window.GetWindow(target), this))
             return false;
-        if (ConnectionMenu.IsOpen || GroupItems.ContextMenu?.IsOpen == true ||
+        if (ConnectionMenu.IsOpen || BatchMenu.IsOpen || GroupItems.ContextMenu?.IsOpen == true ||
             SortButton.ContextMenu?.IsOpen == true || MoreButton.ContextMenu?.IsOpen == true ||
             Ancestor<MenuItem>(target) is not null || Ancestor<ContextMenu>(target) is not null ||
             Ancestor<ComboBox>(target) is { IsDropDownOpen: true })

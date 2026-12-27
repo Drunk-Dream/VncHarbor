@@ -153,7 +153,6 @@
   <data name="Main_BatchCount" xml:space="preserve"><value>已选择 {0} 项</value></data>
   <data name="Main_BatchSelectAll" xml:space="preserve"><value>全选</value></data>
   <data name="Main_BatchClear" xml:space="preserve"><value>清除</value></data>
-  <data name="Main_BatchExport" xml:space="preserve"><value>导出…</value></data>
   <data name="Main_BatchExit" xml:space="preserve"><value>退出选择</value></data>
   <data name="Main_ExportFile" xml:space="preserve"><value>导出连接</value></data>
   <data name="Main_ImportFile" xml:space="preserve"><value>导入连接</value></data>
@@ -177,4 +176,13 @@
   <data name="Main_BatchExitTip" xml:space="preserve"><value>退出选择（{0}）</value></data>
   <data name="Main_BatchToggleTip" xml:space="preserve"><value>切换当前焦点连接的选择状态（{0}）</value></data>
   <data name="Main_ConnectionMenuTip" xml:space="preserve"><value>打开当前焦点连接的菜单（{0}）</value></data>
+  <data name="Main_BatchActions" xml:space="preserve"><value>批量操作</value></data>
+  <data name="Main_BatchExportSelected" xml:space="preserve"><value>导出所选…</value></data>
+  <data name="Main_BatchMove" xml:space="preserve"><value>移动到分组</value></data>
+  <data name="Main_BatchDelete" xml:space="preserve"><value>删除所选…</value></data>
+  <data name="Main_BatchDeletePrompt" xml:space="preserve"><value>删除所选的全部 {0} 个连接？</value></data>
+  <data name="Main_BatchChanged" xml:space="preserve"><value>所选连接已发生变化，请重新打开批量操作。</value></data>
+  <data name="Main_BatchGroupUnavailable" xml:space="preserve"><value>目标分组已不可用。</value></data>
+  <data name="Main_BatchCloseToDelete" xml:space="preserve"><value>请先关闭所选连接的 Viewer 窗口。</value></data>
+  <data name="Main_BatchPreviewCleanupFailed" xml:space="preserve"><value>连接已删除，但部分本地预览未能清除。</value></data>
 </root>

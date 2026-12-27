@@ -120,7 +120,37 @@
           <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
             <Button x:Name="BatchSelectAllButton" Content="{loc:Text Main_BatchSelectAll}" ToolTip="{loc:Text Main_BatchSelectAllTip, Hint={x:Static local:KeyboardShortcuts.SelectAllHint}}" Style="{StaticResource CommandButton}" Click="SelectAllBatch" IsEnabled="{Binding HasItems}"/>
             <Button x:Name="BatchClearButton" Content="{loc:Text Main_BatchClear}" Style="{StaticResource CommandButton}" Margin="3,0,0,0" Click="ClearBatch" IsEnabled="{Binding HasBatchSelection}"/>
-            <Button x:Name="BatchExportButton" Content="{loc:Text Main_BatchExport}" Style="{StaticResource PrimaryButton}" Margin="8,0,0,0" Click="ExportBatch" IsEnabled="{Binding CanExportBatch}"/>
+            <Button x:Name="BatchActionsButton" Style="{StaticResource PrimaryButton}" Margin="8,0,0,0"
+                    Click="ShowBatchActions" IsEnabled="{Binding HasBatchSelection}"
+                    AutomationProperties.Name="{loc:Text Main_BatchActions}" ToolTip="{loc:Text Main_BatchActions}">
+              <Button.ContextMenu>
+                <ContextMenu x:Name="BatchMenu" Style="{StaticResource ConnectionMenuSurface}" Opened="BatchMenuOpened" Closed="BatchMenuClosed">
+                  <MenuItem x:Name="BatchExportItem" Header="{loc:Text Main_BatchExportSelected}" Tag="BatchExportItem" Click="ExportBatch">
+                    <MenuItem.Icon><Path Style="{StaticResource LineIcon}" Data="{StaticResource ExportIcon}"/></MenuItem.Icon>
+                  </MenuItem>
+                  <MenuItem x:Name="BatchMoveItem" Header="{loc:Text Main_BatchMove}" Tag="BatchMoveItem"
+                            Style="{StaticResource BatchMoveMenuChoice}">
+                    <MenuItem.Icon><Path Style="{StaticResource LineIcon}" Data="{StaticResource MoveGroupIcon}"/></MenuItem.Icon>
+                  </MenuItem>
+                  <MenuItem x:Name="BatchFavoriteItem" Header="{loc:Text Main_Favorite}" Tag="BatchFavoriteItem" Click="FavoriteBatch">
+                    <MenuItem.Icon><Path Style="{StaticResource LineIcon}" Data="{StaticResource FavoriteIcon}"/></MenuItem.Icon>
+                  </MenuItem>
+                  <MenuItem x:Name="BatchUnfavoriteItem" Header="{loc:Text Main_Unfavorite}" Tag="BatchUnfavoriteItem" Click="UnfavoriteBatch">
+                    <MenuItem.Icon><Path Style="{StaticResource LineIcon}" Data="{StaticResource UnfavoriteIcon}"/></MenuItem.Icon>
+                  </MenuItem>
+                  <Separator Style="{StaticResource ConnectionMenuSeparator}"/>
+                  <MenuItem x:Name="BatchDeleteItem" Header="{loc:Text Main_BatchDelete}" Tag="BatchDeleteItem" Click="DeleteBatch"
+                            ToolTipService.ShowOnDisabled="True">
+                    <MenuItem.Icon><Path Style="{StaticResource LineIcon}" Data="{StaticResource DeleteIcon}"/></MenuItem.Icon>
+                  </MenuItem>
+                </ContextMenu>
+              </Button.ContextMenu>
+              <StackPanel Orientation="Horizontal">
+                <TextBlock Text="{loc:Text Main_BatchActions}" VerticalAlignment="Center"/>
+                <Path Style="{StaticResource LineIcon}" Data="{StaticResource DownChevronIcon}" Width="10" Height="6"
+                      Stroke="{DynamicResource OnAccent}" Margin="8,0,0,0"/>
+              </StackPanel>
+            </Button>
             <Button x:Name="BatchExitButton" Style="{StaticResource IconButton}" Margin="4,0,0,0" Click="ExitBatch" ToolTip="{loc:Text Main_BatchExitTip, Hint={x:Static local:KeyboardShortcuts.ExitBatchHint}}" AutomationProperties.Name="{loc:Text Main_BatchExit}"><Path Style="{StaticResource LineIcon}" Data="{StaticResource CloseIcon}" Width="14" Height="14"/></Button>
           </StackPanel>
           <TextBlock Text="{Binding BatchCountLabel}" VerticalAlignment="Center" FontWeight="SemiBold" Margin="0,0,8,0" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite"/>
