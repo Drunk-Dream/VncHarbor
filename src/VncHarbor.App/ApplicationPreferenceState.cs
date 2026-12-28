@@ -42,6 +42,8 @@ internal sealed class ApplicationPreferenceState
             throw new ArgumentException("Invalid theme.", nameof(value));
         if (!Enum.IsDefined(value.Language))
             throw new ArgumentException("Invalid language.", nameof(value));
+        if (!ApplicationPreferences.ValidSortOrder(value.SortOrder))
+            throw new ArgumentException("Invalid connection sort order.", nameof(value));
         // Persistence and presentation failure have different recovery paths.
         try
         {

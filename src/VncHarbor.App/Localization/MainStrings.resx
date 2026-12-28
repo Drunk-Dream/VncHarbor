@@ -13,6 +13,7 @@
   <data name="Main_SearchTip" xml:space="preserve"><value>Search connections ({0})</value></data>
   <data name="Main_SortConnections" xml:space="preserve"><value>Sort connections</value></data>
   <data name="Main_SortTip" xml:space="preserve"><value>Sort: {0}</value></data>
+  <data name="Main_SortSaveFailed" xml:space="preserve"><value>Could not save the sort order. The previous order is still in use. Check disk space and permissions, then retry.</value></data>
   <data name="Main_Recent" xml:space="preserve"><value>Recently used</value></data>
   <data name="Main_Name" xml:space="preserve"><value>Name</value></data>
   <data name="Main_Cards" xml:space="preserve"><value>Cards view</value></data>
@@ -143,7 +144,7 @@
   <data name="Main_EditBeforeOpen" xml:space="preserve"><value>Edit the address or advanced settings before opening TigerVNC.</value></data>
   <data name="Main_ManagedMissing" xml:space="preserve"><value>Managed TigerVNC Viewer missing or failed integrity verification. Open Settings to remove and download again or select another Viewer.</value></data>
   <data name="Main_AutomaticUnavailable" xml:space="preserve"><value>Automatic sign-in is unavailable with this Viewer or security configuration. Enter the credentials in TigerVNC.</value></data>
-  <data name="Main_PrefsWarning" xml:space="preserve"><value>Application settings could not be read. System theme, system language and direct exit are in use until a preference is successfully changed.</value></data>
+  <data name="Main_PrefsWarning" xml:space="preserve"><value>Application settings could not be read. System theme, system language, direct exit and recently used sorting are in use until a preference is successfully changed.</value></data>
   <data name="Main_CopyName" xml:space="preserve"><value>{0} (copy)</value></data>
   <data name="Main_More" xml:space="preserve"><value>More connection actions</value></data>
   <data name="Main_ImportConnections" xml:space="preserve"><value>Import connections…</value></data>

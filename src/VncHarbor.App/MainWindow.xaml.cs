@@ -121,7 +121,12 @@ public partial class MainWindow : Window
         foreach (var item in menu.Items.OfType<MenuItem>().Where(i => i.IsCheckable))
             item.IsChecked = Equals(item.Tag, vm.Sort);
     }
-    private void ChooseSort(object sender, RoutedEventArgs e) => Model?.SetSort.Execute(((MenuItem)sender).Tag);
+    private void ChooseSort(object sender, RoutedEventArgs e)
+    {
+        Model?.SetSort.Execute(((MenuItem)sender).Tag);
+        // A checkable menu item toggles itself before Click; reflect the actual saved choice.
+        if (SortButton.ContextMenu is { } menu) ReflectChoices(menu, e);
+    }
 
     internal bool SelectBatchRow(ConnectionTile tile, ModifierKeys modifiers)
     {

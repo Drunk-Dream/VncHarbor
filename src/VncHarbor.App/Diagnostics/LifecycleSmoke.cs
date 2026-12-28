@@ -32,8 +32,18 @@ internal static class LifecycleSmoke
         var state = new ApplicationPreferenceState(settings, diagnostics);
         Require(state.Current == new ApplicationPreferences() && state.HasLoadWarning &&
             File.ReadAllText(preference) == malformed, "Invalid settings should retain file and use safe defaults.");
+        var repository = new JsonConnectionRepository(folder.Path);
+        repository.Load();
+        repository.Save(Catalogue.Empty with
+        {
+            Connections = [
+                new(Guid.NewGuid(), "Alpha", "alpha.example", LastConnected: DateTimeOffset.UnixEpoch),
+                new(Guid.NewGuid(), "Zulu", "zulu.example", LastConnected: DateTimeOffset.UnixEpoch.AddDays(1))
+            ]
+        });
         var previousModel = window.DataContext;
-        window.DataContext = new ShellViewModel(installation: new ViewerInstallation(folder.Path), preferences: state);
+        var sortModel = new ShellViewModel(repository, installation: new ViewerInstallation(folder.Path), preferences: state);
+        window.DataContext = sortModel;
         using var manager = new ManagerLifecycle(window, state, model.ShowNotice);
         void Sync() => window.Dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
         static void Press(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, button));
@@ -218,6 +228,7 @@ internal static class LifecycleSmoke
             Require(!manager.MinimizeToTray && state.Current.Theme == ApplicationPreferences.Dark &&
                 settings.Read() == state.Current && Equals(Application.Current.Resources["ThemeName"],ApplicationPreferences.Dark),
                 "Retried preferences were not applied and persisted.");
+            CheckSortPreferences(window, sortModel, settings, preference);
         }
         finally
         {
@@ -233,7 +244,61 @@ internal static class LifecycleSmoke
             records.All(line => !line.Contains(folder.Path, StringComparison.OrdinalIgnoreCase)),
             "Preference persistence failure/recovery diagnostics missing or disclosed data path.");
         CheckProcesses(folder.Path);
-        Console.WriteLine("Lifecycle smoke: unified gear settings, language/theme/close immediate application/rollback/restart, real window close/hide/restore, native tray menu callbacks, duplicate launch and release passed.");
+        Console.WriteLine("Lifecycle smoke: unified gear settings, language/theme/close/sort immediate application/rollback/restart, real window close/hide/restore, native tray menu callbacks, duplicate launch and release passed.");
+    }
+
+    private static void CheckSortPreferences(MainWindow window, ShellViewModel model, ApplicationSettings settings, string preference)
+    {
+        var menu = window.SortButton.ContextMenu!.Items.OfType<MenuItem>().ToArray();
+        void Sync() => window.Dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+        void Choose(string tag)
+        {
+            var item = menu.Single(i => Equals(i.Tag, tag));
+            // Simulate the checkable item toggle as well as the real click route.
+            item.IsChecked = !item.IsChecked;
+            item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent, item));
+            Sync();
+        }
+        void Check(string tag, string expected, bool checkMenu = true)
+        {
+            Require(model.Sort == tag && string.Join(",", model.Items.Select(t => t.Name)) == expected &&
+                string.Join(",", window.ConnectionList.Items.Cast<ConnectionTile>().Select(t => t.Name)) == expected,
+                "Selected sort choice did not match the displayed catalogue order.");
+            if (checkMenu)
+                Require(menu.All(i => i.IsChecked == Equals(i.Tag, tag)), "Sort menu did not reflect the effective preference.");
+        }
+
+        Check(ShellViewModel.RecentSort, "Zulu,Alpha", checkMenu: false);
+        Choose(ShellViewModel.NameSort);
+        Check(ShellViewModel.NameSort, "Alpha,Zulu");
+        Require(settings.Read() == model.Preferences.Current && settings.Read().SortOrder == ShellViewModel.NameSort,
+            "Name sort did not persist with the other application preferences.");
+        window.ListButton.Command.Execute(window.ListButton.CommandParameter); Sync();
+        Check(ShellViewModel.NameSort, "Alpha,Zulu");
+        window.CardsButton.Command.Execute(window.CardsButton.CommandParameter); Sync();
+
+        // Force an atomic replacement failure without destroying the valid file.
+        var saved = preference + ".saved";
+        File.Move(preference, saved);
+        Directory.CreateDirectory(preference);
+        try
+        {
+            Choose(ShellViewModel.RecentSort);
+            Check(ShellViewModel.NameSort, "Alpha,Zulu");
+            Require(model.Notice.Contains(Loc.Get("Main_SortSaveFailed")), "Failed sort write did not report an actionable error.");
+        }
+        finally
+        {
+            Directory.Delete(preference);
+            File.Move(saved, preference);
+        }
+        Choose(ShellViewModel.RecentSort);
+        Check(ShellViewModel.RecentSort, "Zulu,Alpha");
+        Require(settings.Read() == model.Preferences.Current && settings.Read().SortOrder == ShellViewModel.RecentSort &&
+            !model.Notice.Contains(Loc.Get("Main_SortSaveFailed")), "Successful retry did not persist Recent or clear its error.");
+        // The extracted manager process below must restart using the menu-saved Name value.
+        Choose(ShellViewModel.NameSort);
+        Require(settings.Read().SortOrder == ShellViewModel.NameSort, "Name preference was not retained for restart.");
     }
 
     private static void CheckProcesses(string directory)
@@ -247,6 +312,8 @@ internal static class LifecycleSmoke
                 Wait(() => MainHandle(first) != 0, "Default manager startup");
                 Require(File.ReadAllText(System.IO.Path.Combine(directory,"smoke-theme.txt")) == "Dark/Dark", "Extracted restart did not apply saved dark theme.");
                 Require(File.ReadAllText(System.IO.Path.Combine(directory,"smoke-language.txt")) == "SimplifiedChinese/zh-CN", "Extracted restart did not apply saved language.");
+                Require(File.ReadAllText(System.IO.Path.Combine(directory,"smoke-sort.txt")) == "Name/Alpha,Zulu",
+                    "Extracted restart did not apply the menu-saved Name sort.");
                 Require(first.CloseMainWindow() && first.WaitForExit(10000) && first.ExitCode == 0,
                     "Default close did not exit extracted app.");
             }
@@ -260,6 +327,8 @@ internal static class LifecycleSmoke
             var systemAppearance = ThemePalette.SystemPrefersDark() ? ApplicationPreferences.Dark : ApplicationPreferences.Light;
             Require(File.ReadAllText(System.IO.Path.Combine(directory,"smoke-theme.txt")) == "System/" + systemAppearance,
                 "Extracted restart did not apply saved System theme using Windows appearance.");
+            Require(File.ReadAllText(System.IO.Path.Combine(directory,"smoke-sort.txt")) == "Recent/Zulu,Alpha",
+                "Extracted restart did not apply saved Recent sort.");
             nint hwnd = MainHandle(primary);
             Require(primary.CloseMainWindow(), "Could not request main close.");
             Wait(() => !primary.HasExited && !IsWindowVisible(hwnd), "Main window did not hide in tray mode.");
@@ -294,12 +363,14 @@ internal static class LifecycleSmoke
         private readonly EventWaitHandle signal;
         private readonly RegisteredWaitHandle listener;
 
-        public ChildControl(string directory, Dispatcher dispatcher, ManagerLifecycle manager, ApplicationPreferenceState preferences)
+        public ChildControl(string directory, Dispatcher dispatcher, ManagerLifecycle manager, ShellViewModel model)
         {
-            // Record applied resources only for the isolated packaged smoke.
+            // Record applied resources and catalogue order only for the isolated packaged smoke.
+            var preferences = model.Preferences;
             File.WriteAllText(System.IO.Path.Combine(directory,"smoke-theme.txt"),
                 preferences.Current.Theme + "/" + Application.Current.Resources["ThemeName"]);
             File.WriteAllText(System.IO.Path.Combine(directory,"smoke-language.txt"), preferences.Current.Language + "/" + Loc.CurrentCulture.Name);
+            File.WriteAllText(System.IO.Path.Combine(directory,"smoke-sort.txt"), model.Sort + "/" + string.Join(",", model.Items.Select(t => t.Name)));
             signal = new EventWaitHandle(false, EventResetMode.AutoReset, ExitSignal(directory));
             listener = ThreadPool.RegisterWaitForSingleObject(signal, (_, _) =>
             {

@@ -5,10 +5,12 @@ namespace VncHarbor.Core;
 public enum LanguagePreference { System, English, SimplifiedChinese }
 
 public sealed record ApplicationPreferences(string Theme = ApplicationPreferences.System, bool MinimizeToTray = false,
-    LanguagePreference Language = LanguagePreference.System)
+    LanguagePreference Language = LanguagePreference.System, string SortOrder = ApplicationPreferences.RecentSort)
 {
     public const string System = "System", Light = "Light", Dark = "Dark";
+    public const string RecentSort = "Recent", NameSort = "Name";
     public static bool ValidTheme(string? value) => value is System or Light or Dark;
+    public static bool ValidSortOrder(string? value) => value is RecentSort or NameSort;
 }
 
 /// <summary>Portable manager preferences, independent of connection data.</summary>
@@ -44,7 +46,15 @@ public sealed class ApplicationSettings(string directory)
                     _ => throw new InvalidDataException("Invalid application language.")
                 } : throw new InvalidDataException("Invalid application language.");
             }
-            return new(value.GetString()!, setting.GetBoolean(), language);
+            var sortOrder = ApplicationPreferences.RecentSort;
+            if (root.TryGetProperty("sortOrder", out var sortValue))
+            {
+                if (sortValue.ValueKind != JsonValueKind.String ||
+                    !ApplicationPreferences.ValidSortOrder(sortValue.GetString()))
+                    throw new InvalidDataException("Invalid connection sort order.");
+                sortOrder = sortValue.GetString()!;
+            }
+            return new(value.GetString()!, setting.GetBoolean(), language, sortOrder);
         }
         catch (FileNotFoundException) { return new(); }
         catch (DirectoryNotFoundException) { return new(); }
@@ -56,13 +66,15 @@ public sealed class ApplicationSettings(string directory)
             throw new ArgumentException("Invalid application theme.", nameof(preferences));
         if (!Enum.IsDefined(preferences.Language))
             throw new ArgumentException("Invalid application language.", nameof(preferences));
+        if (!ApplicationPreferences.ValidSortOrder(preferences.SortOrder))
+            throw new ArgumentException("Invalid connection sort order.", nameof(preferences));
         Directory.CreateDirectory(directory);
         var temporary = FileName + "." + Guid.NewGuid().ToString("N");
         try
         {
             using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
-                JsonSerializer.Serialize(stream, new { theme = preferences.Theme, minimizeToTray = preferences.MinimizeToTray, language = preferences.Language.ToString() });
+                JsonSerializer.Serialize(stream, new { theme = preferences.Theme, minimizeToTray = preferences.MinimizeToTray, language = preferences.Language.ToString(), sortOrder = preferences.SortOrder });
                 stream.Flush(true);
             }
             File.Move(temporary, FileName, true);

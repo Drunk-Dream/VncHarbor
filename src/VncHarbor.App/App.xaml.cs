@@ -128,7 +128,7 @@ public partial class App : Application
             lifecycle = manager;
             instance?.Listen(() => Dispatcher.Invoke(manager.Restore));
             if (lifecycleTestDirectory != null)
-                smokeControl = new LifecycleSmoke.ChildControl(lifecycleTestDirectory, Dispatcher, manager, preferences);
+                smokeControl = new LifecycleSmoke.ChildControl(lifecycleTestDirectory, Dispatcher, manager, model);
         }
         if (smokeTest)
         {
