@@ -75,7 +75,7 @@
           <Button x:Name="SortButton" Grid.Column="1" Margin="5,0,3,0" Style="{StaticResource IconButton}" AutomationProperties.Name="{loc:Text Main_SortConnections}"
                   ToolTip="{Binding SortLabel}" Click="ShowMenu">
             <Button.ContextMenu><ContextMenu Style="{StaticResource MenuSurface}" Opened="ReflectChoices">
-              <MenuItem Header="{loc:Text Main_Recent}" Tag="Recently used" IsCheckable="True" Click="ChooseSort"/>
+              <MenuItem Header="{loc:Text Main_Recent}" Tag="Recent" IsCheckable="True" Click="ChooseSort"/>
               <MenuItem Header="{loc:Text Main_Name}" Tag="Name" IsCheckable="True" Click="ChooseSort"/>
             </ContextMenu></Button.ContextMenu><Path Style="{StaticResource LineIcon}" Data="{StaticResource SortIcon}" />
           </Button>

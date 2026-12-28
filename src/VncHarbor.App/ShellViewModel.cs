@@ -16,10 +16,10 @@ internal sealed partial class ShellViewModel : INotifyPropertyChanged
     public const string All = Catalogue.All, Favorites = Catalogue.Favorites;
     public const string CardMode = "Cards", ListMode = "List";
     public const string SystemTheme = ApplicationPreferences.System, LightTheme = ApplicationPreferences.Light, DarkTheme = ApplicationPreferences.Dark;
-    public const string RecentSort = "Recently used", NameSort = "Name";
+    public const string RecentSort = ApplicationPreferences.RecentSort, NameSort = ApplicationPreferences.NameSort;
 
     private IReadOnlyList<ConnectionTile> connections = [];
-    private string section = All, view = CardMode, sort = RecentSort, query = "";
+    private string section = All, view = CardMode, query = "";
     private MainMessage? notice;
     private Func<string>? noticeDisplay;
     private bool preferenceWarning;
@@ -63,7 +63,19 @@ internal sealed partial class ShellViewModel : INotifyPropertyChanged
         });
         SetSort = new ActionCommand(p =>
         {
-            if (p is string value && value is NameSort or RecentSort && Set(ref sort, value, nameof(Sort))) { Notify(nameof(SortLabel)); Refresh(); }
+            if (p is not string value || !ApplicationPreferences.ValidSortOrder(value) || value == Sort) return;
+            try { Preferences.Save(Preferences.Current with { SortOrder = value }); }
+            catch (Exception)
+            {
+                ShowNotice(new MainMessage("Main_SortSaveFailed"));
+                SetPreferenceLoadWarning(Preferences.HasLoadWarning);
+                return;
+            }
+            if (notice?.Key == "Main_SortSaveFailed") ShowNotice(null);
+            else if (preferenceWarning) SetPreferenceLoadWarning(false);
+            Notify(nameof(Sort));
+            Notify(nameof(SortLabel));
+            Refresh();
         });
         DismissNotice = new ActionCommand(_ => ShowNotice(null));
         if (repository is not null)
@@ -107,8 +119,8 @@ internal sealed partial class ShellViewModel : INotifyPropertyChanged
         All => Loc.Get("Main_All"), Favorites => Loc.Get("Main_Favorites"), _ => section
     };
     public string CountLabel => Items.Count.ToString(Loc.CurrentCulture);
-    public string Sort => sort;
-    public string SortLabel => Loc.Format("Main_SortTip", Loc.Get(sort == NameSort ? "Main_Name" : "Main_Recent"));
+    public string Sort => Preferences.Current.SortOrder;
+    public string SortLabel => Loc.Format("Main_SortTip", Loc.Get(Sort == NameSort ? "Main_Name" : "Main_Recent"));
     public ApplicationPreferenceState Preferences { get; }
     public string View => view;
     public bool IsListView => view == ListMode;
@@ -434,7 +446,7 @@ internal sealed partial class ShellViewModel : INotifyPropertyChanged
         else if (section != All)
             filtered = filtered.Where(r => section == Favorites ? r.IsFavorite : r.Group == section);
 
-        items = new ObservableCollection<ConnectionTile>(sort == NameSort
+        items = new ObservableCollection<ConnectionTile>(Sort == NameSort
             ? filtered.OrderBy(r => r.Name, StringComparer.OrdinalIgnoreCase)
             : filtered.OrderByDescending(r => r.Profile.LastConnected).ThenBy(r => r.Name, StringComparer.OrdinalIgnoreCase));
         ReconcileBatchSelection();
